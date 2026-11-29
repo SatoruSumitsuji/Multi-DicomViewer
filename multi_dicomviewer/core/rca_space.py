@@ -32,12 +32,23 @@ from scipy import ndimage
 class RcaSpaceParams:
     h_mm: float = 1.0
     margin_mm: float = 40.0
-    rca_sector_deg: float = 260.0
-    rca_sector_back_deg: float = 45.0
+    # round the LV axis from the RCA ostium away from the LCA: the right AV
+    # groove → the crux → the inferior wall (PD / PL); NOT the lateral wall
+    # (the LCX's — an RCA there would take the LCX branches / the GCV;
+    # user 2026-11-29)
+    rca_sector_deg: float = 215.0
+    rca_sector_back_deg: float = 60.0
     rca_below_base_mm: float = 80.0
-    rca_above_base_mm: float = 30.0
-    rca_core_mm: float = 25.0
-    rca_epi_mm: float = 35.0
+    rca_above_base_mm: float = 40.0
+    rca_core_mm: float = 35.0
+    rca_epi_mm: float = 50.0
+    # the right heart even when hardly enhanced: the heart's soft tissue +
+    # blood (> tissue_hu) opened by tissue_core_mm, kept where it joins
+    # the LV; the RCA runs in the fat within rca_heart_mm of it
+    tissue_hu: float = -20.0
+    tissue_core_mm: float = 5.0
+    rca_heart_mm: float = 20.0
+    rca_max_epi_mm: float = 75.0
     big_radius_mm: float = 3.5
     shell_in_mm: float = 3.0
     shell_out_mm: float = 15.0
@@ -269,6 +280,21 @@ def build_rca_space(vol, dims, rca_ost, lca_ost=(), epi=None,
     dcore = (ndimage.distance_transform_edt(~core) * h if core.any()
              else np.full(V.shape, 1e4, np.float32))
     del Ed, core, Lm
+    # the whole heart (soft tissue + blood, even a faint right heart)
+    T = ndimage.gaussian_filter(V, 1.0 / h) > prm.tissue_hu
+    Te = ndimage.distance_transform_edt(T) * h > prm.tissue_core_mm
+    del T
+    lab, nlab = ndimage.label(Te)
+    dheart = np.full(V.shape, 1e4, np.float32)
+    if nlab:
+        hit = np.bincount(lab[sd < -3.0].ravel(), minlength=nlab + 1)
+        hit[0] = 0
+        if hit.max() > 0:
+            blob = lab == int(np.argmax(hit))
+            dheart = (ndimage.distance_transform_edt(~blob) * h
+                      - prm.tissue_core_mm).astype(np.float32)
+            del blob
+    del lab, Te
     # the LV axis (apex → base), the base plane
     c = epts.mean(0)
     if axis_dir is not None and np.linalg.norm(axis_dir) > 0:
@@ -310,10 +336,13 @@ def build_rca_space(vol, dims, rca_ost, lca_ost=(), epi=None,
                                              - prm.rca_sector_back_deg)
     else:
         sect = np.ones(V.shape, bool)
-    corr = (sect & (sd > 0) & (hh >= hb - prm.rca_below_base_mm)
+    corr = (sect & (sd > 0) & (sd <= prm.rca_max_epi_mm)
+            & (hh >= hb - prm.rca_below_base_mm)
             & (hh <= hb + prm.rca_above_base_mm)
-            & ((dcore <= prm.rca_core_mm) | (sd <= prm.rca_epi_mm)))
-    shell = (sd >= -prm.shell_in_mm) & (sd <= prm.shell_out_mm)
+            & ((dcore <= prm.rca_core_mm) | (sd <= prm.rca_epi_mm)
+               | (dheart <= prm.rca_heart_mm)))
+    # the LV shell only on the RCA's side (the inferior wall: PD / PL)
+    shell = sect & (sd >= -prm.shell_in_mm) & (sd <= prm.shell_out_mm)
     zz, yy, xx = np.ogrid[:V.shape[0], :V.shape[1], :V.shape[2]]
     ball = ((zz - kz) ** 2 + (yy - ky) ** 2 + (xx - kx) ** 2
             <= (prm.ostium_ball_mm / h) ** 2)

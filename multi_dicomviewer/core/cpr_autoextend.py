@@ -110,6 +110,10 @@ class ExtendParams:
     # traced as a branch, exactly like a side branch (over-extraction is
     # accepted; the user deletes what is not wanted)
     fork_follow_straight: bool = False
+    # a guided start that CONTINUES the same vessel (after a fork / a jump,
+    # 全冠動脈描出): its first mm still see side branches (user 2026-11-29:
+    # LCX proximal branches missed)
+    seed_while_starting: bool = False
     # PEAK rescue (user 2026-11-26): when nothing is found with the
     # thresholds of the lumen so far (a vessel suddenly fainter / thinner,
     # or merged with the myocardium beside it at a low threshold), the HU
@@ -1038,6 +1042,8 @@ class _Tracer:
                 # predicted point, no new branches yet
                 main = min(cands, key=lambda c: c["ang"])
                 others, amb = [], False
+                if starting and prm.seed_while_starting and depth == 0:
+                    others = [c for c in cands if c is not main]
             else:
                 main, others, amb = self._choose(cands)
                 big_enough = [c for c in cands
@@ -1122,7 +1128,7 @@ class _Tracer:
                 self.log.append(rec)
                 break
             # side branches leaving sideways at this step
-            if not starting:
+            if not starting or (prm.seed_while_starting and depth == 0):
                 for c in self._ray_cands(P, d, thr, lumen,
                                          prm.side_ray_min_deg,
                                          prm.side_ray_max_deg, own):

@@ -95,7 +95,16 @@ class TrackTreeParams:
     # … or below the line's own recent lumen (median of its last 10 points)
     # by dark_rel_frac · contrast (a vein a little darker, crossing over)
     dark_rel_frac: float = 0.18
+    # a branch darker than its parent by more than branch_dark_frac x the
+    # contrast is a vein; a THIN branch (radius < thin_branch_r_mm) reads
+    # darker by partial volume, so it may be darker by up to
+    # thin_dark_frac (user 2026-11-29: small LCX branches were dropped)
     branch_dark_frac: float = 0.25
+    thin_dark_frac: float = 0.4
+    thin_branch_r_mm: float = 1.0
+    seed_min_r_mm: float = 0.6      # side branches this thin are traced too
+    dark_own_steps: int = 4         # a branch's own steps before 'darker'
+    fold_chord_frac: float = 0.3    # end-to-start chord / length below → drop
     # a plate (an atrial wall rim / trabeculae, Hessian at 1 mm: one strong
     # negative eigenvalue, |l2| < plate_ratio · |l3|) on more than
     # plate_frac of a branch (sampled every 2 mm) → dropped
@@ -439,7 +448,11 @@ def _run(vol, dims, ostia, epi, epi_origin_mm, apex, axis_dir, prm,
     out.lca_space = lspace
     check()
     ep = ax.ExtendParams(ask_at_fork=True, trunk_only=True,
-                         max_len_mm=160.0, max_total_mm=160.0)
+                         max_len_mm=160.0, max_total_mm=160.0,
+                         branch_min_radius_mm=prm.seed_min_r_mm)
+    from dataclasses import replace as _replace
+    ep_cont = _replace(ep, seed_while_starting=True)
+    dropped = []        # why a branch was not kept (autotree_log.json)
     lines = []          # {pts, parent, role, sys, stop, depth, ...}
     queue = []          # (depth, order, item)
     order = [0]
@@ -479,8 +492,14 @@ def _run(vol, dims, ostia, epi, epi_origin_mm, apex, axis_dir, prm,
         return out_
 
     # ---- the search-space guard (on every Auto-Track step) ---------------
-    def make_guard(sysname, ost_pt, ref_hu):
-        st = {"hit": None, "low": 0, "hist": [float(ref_hu)]}
+    def make_guard(sysname, ost_pt, ref_hu, branch=False):
+        # a THIN branch (start radius < thin_branch_r_mm) is judged darker
+        # against ITS OWN first mm, not against its parent: it reads darker
+        # than a big parent by partial volume (user 2026-11-29: LCX proximal
+        # branches stopped at once as "darker"); a wide darker one (a vein)
+        # still against the parent; the absolute floor always applies
+        st = {"hit": None, "low": 0,
+              "hist": [] if branch else [float(ref_hu)]}
         lim = prm.rca_out_mm if sysname == "RCA" else prm.lca_out_mm
         floor = ep.bg_hu + prm.dark_frac * (ref_hu - ep.bg_hu)
 
@@ -520,9 +539,10 @@ def _run(vol, dims, ostia, epi, epi_origin_mm, apex, axis_dir, prm,
                 st["hit"] = why
                 return False
             hu = float(_peak_hu(V, q[None])[0])
-            rec = float(np.median(st["hist"][-10:]))
-            if hu < floor or hu < rec - prm.dark_rel_frac * (
-                    ref_hu - ep.bg_hu):
+            own = not branch or len(st["hist"]) >= prm.dark_own_steps
+            rec = float(np.median(st["hist"][-10:])) if own else hu
+            if hu < floor or (own and hu < rec - prm.dark_rel_frac * (
+                    ref_hu - ep.bg_hu)):
                 st["low"] += 1
                 if st["low"] >= prm.dark_steps:
                     st["hit"] = "darker"
@@ -594,7 +614,7 @@ def _run(vol, dims, ostia, epi, epi_origin_mm, apex, axis_dir, prm,
         return None
 
     def follow(start, guided, sysname, ost_pt, is_lm, label, excl=None,
-               ref_hu=400.0):
+               ref_hu=400.0, thin=False):
         """One line from *start* (≥ 2 points). Returns (pts, stop, forks
         [(P, [cand])], seeds, info)."""
         pts = [np.asarray(p, float) for p in start]
@@ -602,8 +622,9 @@ def _run(vol, dims, ostia, epi, epi_origin_mm, apex, axis_dir, prm,
         fails = jumps = restarts = 0
         stop = ""
         info = {"restarts": 0, "recentred": 0, "jumps": 0, "forks": 0}
-        st, on_step, bad = make_guard(sysname, ost_pt, ref_hu)
+        st, on_step, bad = make_guard(sysname, ost_pt, ref_hu, branch=thin)
         cur["label"] = label
+        first = True
         while True:
             check()
             if time.time() - t0 > prm.max_seconds:
@@ -616,14 +637,15 @@ def _run(vol, dims, ostia, epi, epi_origin_mm, apex, axis_dir, prm,
             st["hit"] = None
             known = known_lines(excl)
             try:
-                res = ax.extend_vessel(vol, dims, np.asarray(pts), ep,
+                res = ax.extend_vessel(vol, dims, np.asarray(pts),
+                                       ep if first else ep_cont,
                                        cancel=cancelled, progress=prog,
                                        on_step=on_step, guided=guided,
                                        known=known)
             except Exception as exc:                     # noqa: BLE001
                 stop = f"error: {type(exc).__name__}"
                 break
-            guided = False
+            guided = first = False
             add = (list(res.trunk.path[1:]) if res.trunk is not None
                    else [])
             if st["hit"] is not None and st["hit"] != "darker":
@@ -733,14 +755,26 @@ def _run(vol, dims, ostia, epi, epi_origin_mm, apex, axis_dir, prm,
                 push(depth + 1, {"start": [P, np.asarray(c["c"], float)],
                                  "parent": idx, "role": "branch",
                                  "sys": lines[idx]["sys"], "depth": depth + 1,
-                                 "guided": True})
+                                 "guided": True,
+                                 "r0": float(c.get("r", 99.0))})
         for s_ in seeds:
             Pq = np.asarray(s_["P"], float)
             Qq = np.asarray(s_["Q"], float)
             push(depth + 1, {"start": [Pq, Qq], "parent": idx,
                              "role": "branch", "sys": lines[idx]["sys"],
                              "depth": depth + 1, "guided": True,
-                             "probe": Qq + 2.0 * ax._unit(s_["w"])})
+                             "probe": Qq + 2.0 * ax._unit(s_["w"]),
+                             "r0": float(s_.get("r", 99.0))})
+
+    def note_drop(why, it, pts=None, **kw):
+        if len(dropped) >= 300:
+            return
+        d_ = {"why": why, "parent": it["parent"],
+              "at": [round(float(x), 1) for x in it["start"][0]]}
+        if pts is not None:
+            d_["mm"] = round(_arc(pts), 1)
+        d_.update(kw)
+        dropped.append(d_)
 
     # ---- the ostia ---------------------------------------------------------
     roots = []
@@ -787,6 +821,7 @@ def _run(vol, dims, ostia, epi, epi_origin_mm, apex, axis_dir, prm,
                 if K and float(np.linalg.norm(np.vstack(K) - probe,
                                               axis=1).min()) < 1.5:
                     stats["skipped_known"] += 1
+                    note_drop("known", it)
                     continue                      # already traced
         label = it["role"] if it["role"] != "branch" else \
             f"#{len(lines) + 1:02d}"
@@ -801,27 +836,53 @@ def _run(vol, dims, ostia, epi, epi_origin_mm, apex, axis_dir, prm,
             it["start"], it["guided"], it["sys"],
             it.get("ost") if it.get("ost") is not None
             else ost_of.get(it["sys"]), it["role"] == "LM", label, excl,
-            ref_hu=ref)
+            ref_hu=ref, thin=float(it.get("r0", 99.0)) < prm.thin_branch_r_mm)
         L = _arc(pts)
+        if it.get("r0") is not None:
+            info["r0"] = round(float(it["r0"]), 2)
         if parent is not None:
             if L < prm.min_branch_mm:
                 stats["dropped_short"] += 1
+                note_drop("short", it, pts, stop=stop)
                 continue
             sa = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(pts, axis=0),
                                                      axis=1))]
-            first = pts[(sa >= 2.0) & (sa <= 12.0)]
-            if len(first) and float(np.median(_peak_hu(V, first))) < \
-                    ref - prm.branch_dark_frac * (ref - ep.bg_hu):
-                stats["dropped_dark"] = stats.get("dropped_dark", 0) + 1
+            head = pts[(sa >= 2.0) & (sa <= 12.0)]
+            lim_hu = ref - prm.branch_dark_frac * (ref - ep.bg_hu)
+            if len(head):
+                hu_ = float(np.median(_peak_hu(V, head)))
+                info["hu"] = round(hu_, 1)
+                if hu_ < lim_hu:
+                    try:
+                        r_h = float(ax._lumen_stats(V, head, ep.dir_mm,
+                                                    ep.bg_hu)[2])
+                    except Exception:                    # noqa: BLE001
+                        r_h = 99.0
+                    info["r"] = round(r_h, 2)
+                    if r_h < prm.thin_branch_r_mm:
+                        lim_hu = ref - prm.thin_dark_frac * (ref - ep.bg_hu)
+                if hu_ < lim_hu:
+                    stats["dropped_dark"] = stats.get("dropped_dark", 0) + 1
+                    note_drop("dark", it, pts, hu=round(hu_, 1),
+                              limit=round(lim_hu, 1))
+                    continue
+            # a line folding back to where it left (wandering over a sheet /
+            # round a chamber wall), not a vessel
+            ch = float(np.linalg.norm(pts[-1] - pts[0]))
+            if L >= 20.0 and ch < prm.fold_chord_frac * L:
+                stats["dropped_fold"] = stats.get("dropped_fold", 0) + 1
+                note_drop("fold", it, pts, chord=round(ch, 1))
                 continue
             pf = _plate_frac(V, pts, prm)
             if pf > prm.plate_frac:
                 stats["dropped_plate"] = stats.get("dropped_plate", 0) + 1
+                note_drop("plate", it, pts, plate=round(pf, 2))
                 continue
             info["plate"] = round(pf, 2)
             others = [ln["pts"] for ln in lines]
             if ax._duplicate(pts, others):
                 stats["dropped_dup"] += 1
+                note_drop("dup", it, pts)
                 continue
         elif L < 3.0:
             continue
@@ -929,6 +990,6 @@ def _run(vol, dims, ostia, epi, epi_origin_mm, apex, axis_dir, prm,
                    "depth": ln["depth"], "stop": ln["stop"],
                    "length_mm": round(_arc(ln["pts"]), 1), **ln["info"]}
                   for ln in lines],
-        "stats": stats, "budget": budget["stop"],
+        "stats": stats, "dropped": dropped, "budget": budget["stop"],
         "total_mm": round(total[0], 1), "epi": emap is not None,
         "params": asdict(prm)})

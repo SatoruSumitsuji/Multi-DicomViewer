@@ -95,10 +95,17 @@ check("dotted: dashes of 1.5 mm, gaps of 1 mm", 20 <= len(dd) <= 30
 from multi_dicomviewer.core.rca_space import RcaSpaceParams  # noqa: E402
 from multi_dicomviewer.core.coronary_tracktree import TrackTreeParams  # noqa: E402
 rp, tp = RcaSpaceParams(), TrackTreeParams()
-check("RCA space widened (corridor 25 / 35 mm, shell 15 mm, 260 deg)",
-      rp.rca_core_mm >= 25 and rp.rca_epi_mm >= 35 and rp.shell_out_mm >= 15
-      and rp.rca_sector_deg >= 260 and rp.lumen_frac <= 0.35,
-      rp)
+check("RCA space widened again (chambers 35 / Epi 50 / the whole heart 20 mm,"
+      " shell 15 mm, 40 mm above the base)",
+      rp.rca_core_mm >= 35 and rp.rca_epi_mm >= 50 and rp.rca_heart_mm >= 20
+      and rp.shell_out_mm >= 15 and rp.rca_above_base_mm >= 40
+      and rp.lumen_frac <= 0.35, rp)
+# no RCA space on the LV lateral wall (the LCX's): only the RCA's side
+lat = surf(180, 60.0, off=5.0)               # lateral wall (LCX / OM)
+inf_ = surf(-90, 60.0, off=5.0)              # inferior wall (PD)
+check("the lateral wall (LCX side) is NOT in the RCA space, the inferior wall"
+      " (PD) is", not sp.inside(lat)[0] and bool(sp.inside(inf_)[0]),
+      (sp.inside(lat), sp.inside(inf_)))
 check("LCA widened (20 mm off the Epi, free 45 mm from the ostium)",
       tp.lca_out_mm >= 20 and tp.ostium_free_mm >= 45, tp)
 
@@ -144,6 +151,50 @@ check("全冠動脈描出 returns the LCA space too",
       getattr(res, "lca_space", None) is not None and "lca_space" in res.log)
 check("no Epi → no LCA space",
       build_lca_space(None, (0, 0, 0), (S, S, S), [PH["LM0"]]) is None)
+
+# ---- 2c. a small branch from the proximal LCX (user 2026-11-29) ------------
+# a thinner branch reads darker than its big parent (partial volume): it was
+# stopped at once as "darker" (judged against the parent); now against its
+# own first mm, and dropped as a vein only below 0.4 x the contrast
+# (at 154 deg it was stopped as darker; at 160 deg its measured radius was
+# under the old 0.75 mm seed limit — the tree now seeds from 0.6 mm)
+_g = np.arange(-3, 4)
+_G = np.stack(np.meshgrid(_g, _g, _g, indexing="ij"), -1).reshape(-1, 3)
+
+
+def om_case(th0):
+    v2 = PH["vol"].copy()
+    om = np.asarray([surf(th0, 81.0)] + [surf(th0 + 4 + k * 0.6, z) for k, z
+                                         in enumerate(np.arange(78, 40, -2.0))])
+    dd = [om[0]]
+    for a_, b_ in zip(om[:-1], om[1:]):
+        n_ = max(int(np.linalg.norm(b_ - a_) / 0.25), 1)
+        dd += [a_ + (b_ - a_) * k / n_ for k in range(1, n_ + 1)]
+    rg = np.random.default_rng(5)
+    for p_ in dd:
+        kk = np.rint(p_ / S).astype(int)[::-1] + _G               # zyx
+        kk = kk[np.linalg.norm(kk[:, ::-1] * S - p_, axis=1) <= 0.85]
+        v2[kk[:, 0], kk[:, 1], kk[:, 2]] = 330.0 + rg.normal(0, 12, len(kk))
+    r_ = track_coronary_tree(v2, (S, S, S),
+                             [("LM", PH["LM0"]), ("RCA", PH["RC0"])],
+                             epi=PH["epi"], epi_origin_mm=(0, 0, 0),
+                             apex=PH["apex"], axis_dir=(0, 0, 1))
+
+    def on_om(P_):
+        d_ = np.array([np.linalg.norm(om - q, axis=1).min() for q in P_])
+        return float((d_ < 1.5).mean())
+
+    return r_, [v_ for v_ in r_.vessels if on_om(v_.points) > 0.5]
+
+
+for th0 in (154.0, 160.0):
+    res2, got = om_case(th0)
+    check(f"the small OM from the proximal LCX ({th0:.0f} deg) is traced",
+          len(got) == 1 and got[0].length_mm > 25 and got[0].role == "branch",
+          [(v_.role, round(v_.length_mm)) for v_ in got])
+check("… the log says why any branch was dropped",
+      isinstance(res2.log.get("dropped"), list)
+      and all("why" in d_ and "at" in d_ for d_ in res2.log["dropped"]))
 
 # ---- 3. forks: followed, not asked ----------------------------------------
 mp = ax.manual_params()
