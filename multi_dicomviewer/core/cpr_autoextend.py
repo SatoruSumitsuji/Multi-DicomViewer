@@ -1447,7 +1447,7 @@ def trace_to_tree(vol, dims, seed, targets, prm: ExtendParams | None = None,
                   cancel=None, progress=None, reach_mm: float = 3.0,
                   near_mm: float = 4.5,
                   inside_mm: float = 1.6, orient=None,
-                  log=None) -> ToTreeResult:
+                  log=None, from_end: bool = False) -> ToTreeResult:
     """一括描出 (user 2026-11-25): a short line set at a branch's distal
     end (*seed*, 2–3 points, either order) is traced PROXIMALLY until it
     meets one of *targets* (the other lines of the tree, (N,3) each) — it
@@ -1469,6 +1469,11 @@ def trace_to_tree(vol, dims, seed, targets, prm: ExtendParams | None = None,
     ori = ([np.asarray(x, float).reshape(-1, 3) for x in orient]
            if orient is not None else tg)
     S = _proximal_first(seed, np.vstack(ori) if ori else stack)
+    if from_end:
+        # Draw(延長) (user 2026-11-29): always from the line's END (its last
+        # point), whichever way it was drawn; the result runs from the
+        # extension's tip back to the start
+        S = np.asarray(seed, float).reshape(-1, 3)[::-1]
 
     def nearest(p):
         if len(stack) == 0:

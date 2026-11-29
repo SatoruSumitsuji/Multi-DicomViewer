@@ -4562,7 +4562,8 @@ class MainWindow(QMainWindow):
             show_result(self, t("一括描出：未接続の枝（末梢に置いた CPR 線）が"
                                 "ありません。"), ok=False)
             return None
-        if not w._tree.roots():
+        plans = w.batch_plans() if hasattr(w, "batch_plans") else []
+        if not plans and not w._tree.roots():
             show_result(self, t("一括描出：先に LM / LAD / LCX / RCA の CPR 線を"
                                 "描いて役割を設定してください。"), ok=False)
             return None
@@ -4598,6 +4599,8 @@ class MainWindow(QMainWindow):
         done = out.get("done") or []
         show_result(self, txt, ok=bool(done) and all(
             d["reached"] for d in done) and not out.get("cancelled"))
+        if plans and hasattr(viewer, "_cpr_plans_done"):
+            viewer._cpr_plans_done(out)          # session lines: not pending
         return out
 
     def coronary_add_auto_branches(self, viewer, path: str, segments) -> list:

@@ -1,0 +1,184 @@
+# -*- coding: utf-8 -*-
+"""Draw(範囲内) / Draw(延長) (user 2026-11-29):
+- two exclusive Draw buttons on the Coronary row (both viewers); the armed
+  one is red; the other switches the mode and Draw stays armed;
+- each NEW line keeps the mode it was drawn in and waits for 一括描出
+  (pending) — saved in its .cpr.json, back on load, and in the Coronary
+  Tree (Vessel + .corotree.json, 「未描出（範囲内）/（延長）」);
+- the end points' right-click 「始点にする」/「終点にする」 swap start / end
+  (the point order is reversed).
+No image / patient data needed.
+
+    python tools/test_cpr_draw_modes.py
+"""
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+HOME = tempfile.mkdtemp()
+os.environ["HOME"] = HOME
+os.environ["USERPROFILE"] = HOME
+os.environ["QT_QPA_PLATFORM"] = ("windows" if sys.platform == "win32"
+                                 else os.environ.get("QT_QPA_PLATFORM", "offscreen"))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+import numpy as np  # noqa: E402
+from PyQt6.QtWidgets import QApplication, QMenu  # noqa: E402
+
+app = QApplication.instance() or QApplication([])
+from multi_dicomviewer.core import settings  # noqa: E402
+
+assert str(settings.SETTINGS_DIR).startswith(HOME), settings.SETTINGS_DIR
+from multi_dicomviewer.core.coronary_territory import (CoronaryTree,  # noqa: E402
+                                                       Vessel)
+from multi_dicomviewer.viewers.ct_viewer import CTViewer  # noqa: E402
+
+fails = []
+
+
+def check(name, ok, info=""):
+    print(("PASS " if ok else "FAIL ") + name, info if not ok else "")
+    if not ok:
+        fails.append(name)
+
+
+v = CTViewer()
+check("two Draw buttons: Draw(範囲内) / Draw(延長), checkable",
+      v._cpr_draw_btn is not None and v._cpr_draw_ext_btn is not None
+      and v._cpr_draw_btn.isCheckable() and v._cpr_draw_ext_btn.isCheckable())
+
+# arm / disarm without an image: stand-in for _coronary_draw's toggle
+calls = []
+
+
+def fake_draw():
+    calls.append(1)
+    v._coronary_mpr_pending = not v._coronary_mpr_pending
+    v._coronary_sync_ui()
+
+
+v._coronary_draw = fake_draw
+v._coronary_mode = True
+v._coronary_mpr_pending = False
+v._cpr_draw_btn.click()
+check("Draw(範囲内) click: armed in range mode, only it checked + red",
+      v._coronary_mpr_pending and v._cpr_draw_mode_get() == "range"
+      and v._cpr_draw_btn.isChecked() and not v._cpr_draw_ext_btn.isChecked()
+      and v._cpr_draw_btn.styleSheet() == v._LV_STY["trace"])
+v._cpr_draw_ext_btn.click()
+check("Draw(延長) while armed: switches the mode, stays armed (exclusive)",
+      v._coronary_mpr_pending and v._cpr_draw_mode_get() == "extend"
+      and v._cpr_draw_ext_btn.isChecked() and not v._cpr_draw_btn.isChecked()
+      and len(calls) == 1)
+v._cpr_draw_ext_btn.click()
+check("the armed button again: disarms, neither checked",
+      not v._coronary_mpr_pending and not v._cpr_draw_btn.isChecked()
+      and not v._cpr_draw_ext_btn.isChecked()
+      and v._cpr_draw_mode_get() == "extend")
+
+# a new line keeps its mode; a resumed / saved one is left alone
+m = {"type": "polyline", "pts": [(0, 0), (1, 1), (2, 2)],
+     "pts3d": [[0, 0, 0], [1, 1, 1], [2, 2, 2]]}
+v._cpr_mark_mode(m)
+check("a new line: draw_mode extend, pending",
+      m.get("_cpr_mode") == "extend" and m.get("_cpr_pending"))
+v._cpr_draw_mode = "range"
+v._cpr_mark_mode(m)
+check("… not changed when the mode is switched later",
+      m["_cpr_mode"] == "extend")
+old = {"type": "polyline", "pts": [(0, 0), (1, 1)], "_cpr_src": True,
+       "pts3d": [[0, 0, 0], [1, 1, 1]]}
+v._cpr_mark_mode(old)
+check("an existing CPR line (resume): no mode, not pending",
+      "_cpr_mode" not in old and "_cpr_pending" not in old)
+
+# saved / loaded with the line
+v._measures["A"] = [m]
+v._cpr_parked = {"m": m, "data": {}, "vid": "", "sug": ""}
+meta = v._cpr_save_meta(m["pts3d"])
+check(".cpr.json: draw_mode + batch_pending",
+      meta.get("draw_mode") == "extend" and meta.get("batch_pending") is True,
+      meta)
+m2 = {"type": "polyline", "pts": [(0, 0), (1, 1)],
+      "pts3d": [[0, 0, 0], [1, 1, 1]]}
+v._measures["A"] = [m2]
+v._cpr_parked = {"m": m2, "data": {}, "vid": "", "sug": ""}
+v._cpr_adopt_file_meta({"draw_mode": "range", "batch_pending": True})
+check("load: draw_mode / batch_pending back on the line",
+      m2.get("_cpr_mode") == "range" and m2.get("_cpr_pending") is True, m2)
+
+# 始点にする / 終点にする
+m3 = {"type": "polyline", "pts": [(0, 0), (5, 5), (9, 9)],
+      "pts3d": [[0, 0, 0], [5, 5, 5], [9, 9, 9]], "_cpr_src": True}
+v._measures["A"] = [m3]
+v._mode = "3D"
+menu = QMenu()
+acts = v._cpr_se_menu_add(menu, "A", 0, 2)
+check("the END point's menu: 始点にする (on) / 終点（現在） (off)",
+      acts and acts["start"].isEnabled() and not acts["end"].isEnabled())
+menu0 = QMenu()
+acts0 = v._cpr_se_menu_add(menu0, "A", 0, 0)
+check("the START point's menu: 始点（現在） (off) / 終点にする (on)",
+      acts0 and not acts0["start"].isEnabled() and acts0["end"].isEnabled())
+check("a middle point: no start / end items",
+      v._cpr_se_menu_add(QMenu(), "A", 0, 1) == {})
+v._redraw_meas = lambda *a: None
+v._cpr_se_menu_run(acts["start"], acts, "A", 0)
+check("始点にする: the line is reversed (the old end is the start)",
+      m3["pts3d"][0] == [9, 9, 9] and m3["pts3d"][-1] == [0, 0, 0]
+      and tuple(m3["pts"][0]) == (9, 9))
+plain = {"type": "polyline", "pts": [(0, 0), (1, 1)], "pts3d": None}
+v._measures["B"] = [plain]
+v._coronary_mode = False
+check("a plain measurement polyline: no start / end items",
+      v._cpr_se_menu_add(QMenu(), "B", 0, 1) == {})
+
+# both viewers: wired in the handle menu, the two buttons on the row
+for f in ("ct_viewer.py", "ct_viewer_pygfx.py"):
+    s = (ROOT / "multi_dicomviewer" / "viewers" / f).read_text(encoding="utf-8")
+    check(f"{f}: Draw(範囲内) / Draw(延長) on the row, menu wired",
+          'FitButton(t("Draw(範囲内)"))' in s and 'FitButton(t("Draw(延長)"))' in s
+          and s.find("row.addWidget(self._cpr_draw_btn)")
+          < s.find("row.addWidget(self._cpr_draw_ext_btn)")
+          < s.find("row.addWidget(self._cpr_batch_btn)")
+          and "self._cpr_se_menu_add(menu, which, mi, vi)" in s
+          and "self._cpr_se_menu_run(chosen, se_acts, which, mi)" in s
+          and "self._cpr_draw_btns_sync(pend," in s)
+
+# Coronary Tree: Vessel / .corotree.json
+tr = CoronaryTree()
+tr.vessels["a"] = Vessel(vid="a", name="01", role="branch",
+                         points=np.zeros((2, 3)), draw_mode="range",
+                         batch_pending=True)
+tr.vessels["b"] = Vessel(vid="b", name="02", role="branch",
+                         points=np.zeros((2, 3)))
+back = CoronaryTree.from_json(tr.to_json())
+check(".corotree.json: draw_mode / batch_pending round trip; older lines none",
+      back.vessels["a"].draw_mode == "range" and back.vessels["a"].batch_pending
+      and back.vessels["b"].draw_mode == "" and not back.vessels["b"].batch_pending)
+from multi_dicomviewer.ui.coronary_tree_window import (  # noqa: E402
+    CoronaryTreeWindow)
+vv = Vessel(vid="c", name="03", role="branch", points=np.zeros((2, 3)))
+CoronaryTreeWindow._apply_cpr_meta(vv, {"draw_mode": "extend",
+                                        "batch_pending": True})
+meta2 = CoronaryTreeWindow._vessel_file_meta(vv)
+check(".cpr.json → vessel → .cpr.json keeps the mode / pending",
+      vv.draw_mode == "extend" and vv.batch_pending
+      and meta2.get("draw_mode") == "extend" and meta2.get("batch_pending"))
+CoronaryTreeWindow._apply_cpr_meta(vv, {"draw_mode": "extend"})
+check("… a file without batch_pending: drawn (not pending)",
+      not vv.batch_pending)
+w = CoronaryTreeWindow(None)
+w._tree = back
+check("tree list: 未描出（範囲内） for a pending range line",
+      w._junction_text("a") == "未描出（範囲内）" or
+      w._junction_text("a") == "Not drawn (range)", w._junction_text("a"))
+back.vessels["a"].draw_mode = "extend"
+check("… 未描出（延長） for a pending extend line",
+      w._junction_text("a") in ("未描出（延長）", "Not drawn (extend)"))
+
+print("ALL PASS" if not fails else f"{len(fails)} FAIL: {fails}")
+sys.stdout.flush()
+os._exit(1 if fails else 0)

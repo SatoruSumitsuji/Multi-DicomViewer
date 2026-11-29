@@ -672,6 +672,10 @@ class CPRMixin:
         plus the Coronary Tree names (detail_name / fix_name) when known."""
         m = self._cpr_source_measure()
         out = {"auto_traced": bool(m is not None and m.get("_cpr_auto"))}
+        if m is not None and m.get("_cpr_mode") in self._CPR_DRAW_MODES:
+            out["draw_mode"] = m["_cpr_mode"]
+            if m.get("_cpr_pending"):
+                out["batch_pending"] = True      # 一括描出 not run on it yet
         if m is not None and m.get("_cpr_manual"):
             out["ctrl_manual"] = [list(map(float, q)) for q in m["_cpr_manual"]]
         if m is not None:
@@ -714,6 +718,9 @@ class CPRMixin:
             return
         if data.get("auto_traced"):
             m["_cpr_auto"] = True
+        if data.get("draw_mode") in self._CPR_DRAW_MODES:
+            m["_cpr_mode"] = data["draw_mode"]
+            m["_cpr_pending"] = bool(data.get("batch_pending"))
         if data.get("ctrl_manual"):
             m["_cpr_manual"] = [list(map(float, q)) for q in data["ctrl_manual"]]
         if data.get("gap_pts"):
@@ -1109,10 +1116,124 @@ class CPRMixin:
         "ctrl": "編集点を配置中",
     }
 
+    # ---- Draw(範囲内) / Draw(延長) (user 2026-11-29) ---------------------
+    #: the two Draw modes: 範囲内 = the line between its points (start = the
+    #: first point, end = the last), 延長 = the same, then 一括描出 traces it
+    #: on FROM THE END in the drawn direction until it meets another line
+    _CPR_DRAW_MODES = ("range", "extend")
+
+    def _cpr_draw_mode_get(self) -> str:
+        md = getattr(self, "_cpr_draw_mode", "range")
+        return md if md in self._CPR_DRAW_MODES else "range"
+
+    def _coronary_draw_mode(self, mode) -> None:
+        """Draw(範囲内) / Draw(延長) clicked: arm Draw in that mode; the same
+        button again disarms; the other one switches the mode (Draw stays
+        armed). Each finished line keeps the mode it was drawn in."""
+        mode = mode if mode in self._CPR_DRAW_MODES else "range"
+        armed = bool(getattr(self, "_coronary_mpr_pending", False))
+        same = self._cpr_draw_mode_get() == mode
+        self._cpr_draw_mode = mode
+        if armed and not same:
+            self._coronary_sync_ui()             # switch only, stay armed
+            return
+        self._coronary_draw()                    # arm / disarm
+
+    def _cpr_draw_btns_sync(self, pend, off_sty) -> None:
+        """Draw(範囲内) / Draw(延長): the armed mode's button checked + red."""
+        sty = getattr(self, "_LV_STY", None) or {}
+        md = self._cpr_draw_mode_get()
+        for b, mode in ((getattr(self, "_cpr_draw_btn", None), "range"),
+                        (getattr(self, "_cpr_draw_ext_btn", None), "extend")):
+            if b is None:
+                continue
+            on = bool(pend) and md == mode
+            b.blockSignals(True)
+            b.setChecked(on)
+            b.blockSignals(False)
+            b.setStyleSheet(sty.get("trace", "") if on else off_sty)
+
+    def _cpr_plans_done(self, out) -> None:
+        """一括描出 drew these Draw(範囲内) / (延長) lines: the session's
+        copies of their files no longer wait for it (a re-save would mark
+        them 未描出 again)."""
+        import os
+        ok = {os.path.normcase(os.path.abspath(p))
+              for d in (out or {}).get("done") or []
+              if d.get("kind") in ("range", "extend")
+              for p in [((out.get("changed") or {}).get(d.get("vid")) or "")]
+              if p}
+        for k in ("A", "B"):
+            for m in self._measures.get(k, []):
+                p = m.get("_cpr_saved")
+                if (m.get("_cpr_pending") and isinstance(p, str) and p
+                        and os.path.normcase(os.path.abspath(p)) in ok):
+                    m["_cpr_pending"] = False
+
+    def _cpr_mark_mode(self, m) -> None:
+        """A NEW line (not a resumed / saved one) keeps the Draw mode it was
+        drawn in and waits for 一括描出 (pending)."""
+        if m.get("_cpr_src") or m.get("_cpr_saved") or m.get("_cpr_mode"):
+            return
+        m["_cpr_mode"] = self._cpr_draw_mode_get()
+        m["_cpr_pending"] = True
+
+    def _cpr_se_menu_add(self, menu, which, mi, vi) -> dict:
+        """Right-click on an END point of a CPR line: 「始点にする」/「終点に
+        する」 (start = the first point, end = the last by default; making
+        the other end the start reverses the line)."""
+        m = self._measures[which][mi]
+        acts = {}
+        p3 = m.get("pts3d")
+        if (m.get("type") != "polyline" or m.get("_lv") is not None
+                or not p3 or len(p3) < 2 or len(m.get("pts") or []) < 2
+                or not (getattr(self, "_coronary_mode", False)
+                        or self._cpr is not None
+                        or self._cpr_is_cpr_line(m))):
+            return acts
+        last = len(m["pts"]) - 1
+        if vi not in (0, last):
+            return acts
+        a_s = menu.addAction(t("始点にする"))
+        a_e = menu.addAction(t("終点にする"))
+        a_s.setEnabled(vi == last)               # the end → start (reverse)
+        a_e.setEnabled(vi == 0)                  # the start → end (reverse)
+        if vi == 0:
+            a_s.setText(t("始点（現在）"))
+        else:
+            a_e.setText(t("終点（現在）"))
+        acts["start"], acts["end"] = a_s, a_e
+        return acts
+
+    def _cpr_se_menu_run(self, chosen, acts, which, mi) -> bool:
+        if chosen is None or not acts or chosen not in (acts.get("start"),
+                                                        acts.get("end")):
+            return False
+        self._cpr_reverse_line(which, mi)
+        return True
+
+    def _cpr_reverse_line(self, which, mi) -> None:
+        """Swap the start and the end of CPR line *mi* (the point order is
+        reversed; its short-axis follows)."""
+        m = self._measures[which][mi]
+        before = (self._meas_pane_snap(which)
+                  if hasattr(self, "_meas_pane_snap") else None)
+        for key in ("pts", "pts3d"):
+            if m.get(key):
+                m[key] = list(m[key])[::-1]
+        if m.get("_cpr_manual"):
+            m["_cpr_manual"] = list(m["_cpr_manual"])[::-1]
+        if before is not None and hasattr(self, "_meas_record"):
+            self._meas_record(which, before)
+        if self._cpr_is_src(which, mi):
+            self._cpr_edit_rebuild()             # the short-axis follows
+        self._redraw_meas(which)
+
     def _cpr_finish_trace(self, pane, m) -> None:
         """A Draw trace was finished: (Auto) trace it through the lumen in the
         background, then build the short-axis from it. Shared by both viewers'
         _commit_draft. With Auto off this runs synchronously, as before."""
+        self._cpr_mark_mode(m)
         def build():
             lst = self._measures.get(pane, [])
             mi = next((i for i, mm in enumerate(lst) if mm is m), None)

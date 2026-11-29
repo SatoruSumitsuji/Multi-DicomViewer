@@ -182,7 +182,13 @@ class AutoTrackProgress:
             self._dlg.setLabelText(s + "\n" + t("右クリックで停止"))
             QApplication.processEvents()
             return
-        if stage == "batch":                 # 一括描出: line k of n
+        if stage == "batch_range":           # Draw(範囲内) line k of n
+            s = t("一括描出 {k} / {n}：「{nm}」の点と点の間を描画中…",
+                  k=k, n=n, nm=name)
+        elif stage == "batch_ext":           # Draw(延長): from its end
+            s = t("一括描出 {k} / {n}：「{nm}」を終点から延長中… {a:.0f} mm",
+                  k=k, n=n, nm=name, a=line_mm)
+        elif stage == "batch":               # 一括描出: line k of n
             s = t("一括描出 {k} / {n}：「{nm}」を近位へ追跡中… {a:.0f} mm",
                   k=k, n=n, nm=name, a=line_mm)
         elif stage == "trunk":

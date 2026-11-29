@@ -85,6 +85,11 @@ class Vessel:
     #: replaced / reversed (an index alone went stale). Not saved: it is
     #: derived again from parent + junction on load.
     anchor: np.ndarray | None = None
+    #: Draw(範囲内) "range" / Draw(延長) "extend" (user 2026-11-29); "" = an
+    #: older line (一括描出 extends it proximally to the tree, as before)
+    draw_mode: str = ""
+    #: set with Draw(範囲内) / (延長) and saved, 一括描出 not run on it yet
+    batch_pending: bool = False
 
     def __post_init__(self):
         self.points = np.asarray(self.points, float).reshape(-1, 3)
@@ -565,6 +570,10 @@ class CoronaryTree:
                 d["fix_name"] = v.fix_name
             if v.ctrl_manual is not None:
                 d["ctrl_manual"] = np.asarray(v.ctrl_manual, float).round(4).tolist()
+            if v.draw_mode:
+                d["draw_mode"] = v.draw_mode
+            if v.batch_pending:
+                d["batch_pending"] = True
             vessels.append(d)
         out = {"format": "MDV-CoroTree", "version": 1,
                "type": "coronary-tree", "snap_tol_mm": float(snap_tol_mm),
@@ -598,7 +607,11 @@ class CoronaryTree:
                 detail_name=str(d.get("detail_name", "") or ""),
                 fix_name=str(d.get("fix_name", "") or ""),
                 ctrl_manual=(np.asarray(d["ctrl_manual"], float)
-                             if d.get("ctrl_manual") else None))
+                             if d.get("ctrl_manual") else None),
+                draw_mode=(d.get("draw_mode")
+                           if d.get("draw_mode") in ("range", "extend")
+                           else ""),
+                batch_pending=bool(d.get("batch_pending", False)))
         # The tree's FixName; an older file kept it per vessel → the first one.
         fx = (data or {}).get("fix_name")
         if not (isinstance(fx, str) and fx.strip()):

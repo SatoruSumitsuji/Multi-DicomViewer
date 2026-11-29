@@ -11043,6 +11043,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # 自動追跡 from the distal edit point of a CPR line (user 2026-11-18)
         auto_act = (menu.addAction(t("Auto-Track"))
                     if self._cpr_autotrack_ok(which, mi, vi) else None)
+        # 始点にする / 終点にする (user 2026-11-29: Draw(範囲内) / (延長))
+        se_acts = self._cpr_se_menu_add(menu, which, mi, vi)
         # Change Color / Change Transparency — on every result type (incl.
         # Line/Angle, most easily right-clicked on a handle).
         from multi_dicomviewer.viewers.image_canvas import COLOR_CHOICES
@@ -11072,6 +11074,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         if multi_del is not None and chosen is multi_del:
             self._cpr_multi_del_start()          # Polygon → delete those points
             return
+        if self._cpr_se_menu_run(chosen, se_acts, which, mi):
+            return                               # redraws itself
         if chosen is copy_act:
             self._copy_measure(which, mi)        # stash for Ctrl+V paste
             return
@@ -20152,24 +20156,36 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._cpr_wrap = QWidget()
         row = QHBoxLayout(self._cpr_wrap)
         row.setContentsMargins(8, 2, 8, 2)
-        self._cpr_draw_btn = FitButton(t("Draw"))
+        self._cpr_draw_btn = FitButton(t("Draw(範囲内)"))
         self._cpr_draw_btn.setCheckable(True)
-        self._cpr_draw_btn.setHelpToolTip(
-            t("Draw the vessel centreline as a Polyline on the 3-D MPR "
-              "(right-click to finish) → the short-axis opens automatically. "
-              "Hold Alt/Option while dragging to run the SELECTED view tool "
-              "(Zoom / Move / Rotate / Spin / Paging / Thick / W-L) or grab the "
-              "crosshair to move·rotate the centreline — mid-trace, like LV-Epi."))
-        self._cpr_draw_btn.clicked.connect(self._coronary_draw)
+        self._cpr_draw_btn.setHelpToolTip(t(
+            "Draw(範囲内)：始点・（任意の中点）・終点をクリックして右クリックで確定。"
+            "最初の点が始点、最後の点が終点（点の右クリックで変更可）。SaveNext で"
+            "保存しておき、一括描出で点と点の間だけを描きます（終点から先へは延長し"
+            "ません）。Alt/Option を押しながらドラッグで選択中の表示ツールを使えます"))
+        self._cpr_draw_btn.clicked.connect(
+            lambda: self._coronary_draw_mode("range"))
         row.addWidget(self._cpr_draw_btn)
+        # Draw(延長) (user 2026-11-29): the same, then 一括描出 traces it on
+        # from the END in the drawn direction until it meets another line.
+        self._cpr_draw_ext_btn = FitButton(t("Draw(延長)"))
+        self._cpr_draw_ext_btn.setCheckable(True)
+        self._cpr_draw_ext_btn.setHelpToolTip(t(
+            "Draw(延長)：Draw(範囲内) と同じく点を置いて保存し、一括描出で点と点の"
+            "間を描いたあと、終点から描いた向き（近位→遠位でも遠位→近位でも）に"
+            "Auto-Track で延長します。既存の CPR 線に出会えばそこで接続して止まります"))
+        self._cpr_draw_ext_btn.clicked.connect(
+            lambda: self._coronary_draw_mode("extend"))
+        row.addWidget(self._cpr_draw_ext_btn)
         # 一括描出 (user 2026-11-25): every unconnected branch line traced
         # PROXIMALLY to the tree in one go (between Draw and Auto).
         self._cpr_batch_btn = FitButton(t("一括描出"))
         self._cpr_batch_btn.setHelpToolTip(t(
-            "一括描出：各枝の末梢に置いた短い CPR 線（未接続の枝すべて）を、"
-            "Auto-Track で近位へ順番に延長し、既存の CPR 線（分岐部）に着いたら"
-            "接続します。到達した線は FinTrace ◯、途中で止まった線は × になり、"
-            "次の枝へ進みます。先に LM / LAD / LCX / RCA を描いておいてください"))
+            "一括描出：保存した CPR 線をまとめて描きます。① Draw(範囲内) の"
+            "線を点と点の間だけ描画（LM / LAD / LCX / RCA が先、次に"
+            "枝。始点か終点が既存の線上なら接続）② Draw(延長) の線を描画して終点"
+            "から Auto-Track で延長（既存の線に出会えば接続）③ 以前の未接続"
+            "の枝の線は従来どおり近位へ延長して接続。描けた線は ◯、描けなかった線は × で点はそのまま残ります"))
         self._cpr_batch_btn.setStyleSheet(self._BTN_DIS)   # grey when off
         self._cpr_batch_btn.clicked.connect(self._coro_batch_extend)
         row.addWidget(self._cpr_batch_btn)
@@ -20427,11 +20443,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             self._cpr_snap_btn.setChecked(self._snap_lumen)
             self._cpr_snap_btn.blockSignals(False)
         if getattr(self, "_cpr_draw_btn", None) is not None:
-            self._cpr_draw_btn.setChecked(pend)
-            # Red "armed" background while tracing (matches the LV trace buttons)
-            # so it's obvious Draw is active / a CPR is being created.
-            self._cpr_draw_btn.setStyleSheet(
-                self._LV_STY["trace"] if pend else self._BTN_DIS)
+            # Red "armed" background on the armed Draw(範囲内) / Draw(延長)
+            # (matches the LV trace buttons) while a CPR line is being drawn.
+            self._cpr_draw_btns_sync(pend, self._BTN_DIS)
         if getattr(self, "_cpr_batch_btn", None) is not None:
             # 一括描出: greyed out while drawing (user 2026-11-25)
             self._cpr_batch_btn.setEnabled(not pend)

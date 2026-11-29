@@ -955,6 +955,10 @@ class CoronaryTreeWindow(SnapDock):
             out["detail_name"] = v.detail_name
         if getattr(v, "fix_name", ""):
             out["fix_name"] = v.fix_name
+        if getattr(v, "draw_mode", ""):
+            out["draw_mode"] = v.draw_mode
+            if getattr(v, "batch_pending", False):
+                out["batch_pending"] = True
         return out
 
     def _show_confirmed(self, vids) -> None:
@@ -1514,6 +1518,10 @@ class CoronaryTreeWindow(SnapDock):
 
     def _junction_text(self, vid: str) -> str:
         v = self._tree.vessels[vid]
+        if getattr(v, "batch_pending", False):
+            # set with Draw(範囲内) / (延長), waiting for 一括描出
+            return (t("未描出（延長）") if v.draw_mode == "extend"
+                    else t("未描出（範囲内）"))
         if v.parent is None:
             # A true trunk shows "root"; a loose branch (parent None but NOT a
             # root role) shows "未接続" so it is never mistaken for a trunk.
@@ -1576,6 +1584,10 @@ class CoronaryTreeWindow(SnapDock):
         # The file is the record of FinTrace (◯ writes the key, × removes it).
         v.fin_traced = bool(data.get("fin_traced"))
         v.excluded = bool(data.get("territory_excluded"))
+        # Draw(範囲内) / (延長): the file is the record (一括描出 clears pending)
+        md = data.get("draw_mode")
+        v.draw_mode = md if md in ("range", "extend") else ""
+        v.batch_pending = bool(v.draw_mode and data.get("batch_pending"))
         for key in ("detail_name", "fix_name"):
             val = data.get(key)
             if isinstance(val, str) and val.strip():
@@ -4156,10 +4168,39 @@ class CoronaryTreeWindow(SnapDock):
                  n=out.get("lines", 0), r=out.get("roots", 0),
                  b=out.get("branches", 0), u=out.get("unconnected", 0))
 
+    def batch_plans(self) -> list:
+        """一括描出's Draw(範囲内) / Draw(延長) lines (user 2026-11-29) in
+        the order they run: 範囲内 first (trunks LM / LAD / LCX / RCA, then
+        branches), then 延長. [(kind, vid)]."""
+        rng_r, rng_b, ext = [], [], []
+        for vid, v in self._tree.vessels.items():
+            if not getattr(v, "batch_pending", False):
+                continue
+            if v.draw_mode == "extend":
+                ext.append(("extend", vid))
+            elif v.role in ROOT_ROLES:
+                rng_r.append(("range", vid))
+            else:
+                rng_b.append(("range", vid))
+        return rng_r + rng_b + ext
+
+    def batch_jobs(self) -> list:
+        """一括描出's lines in order: the Draw(範囲内) / (延長) lines
+        (batch_plans), then every older branch line not connected yet
+        (parent None, role 枝, no Draw mode) of the active CT — extended
+        proximally to the tree as before. [(kind, vid)], kind "range" |
+        "extend" | "tree"."""
+        plans = self.batch_plans()
+        planned = {vid for _k, vid in plans}
+        # a Draw(範囲内) / (延長) line is never extended proximally later
+        return plans + [("tree", vid) for vid in self._tree.unconnected()
+                        if vid not in planned
+                        and not getattr(self._tree.vessels[vid],
+                                        "draw_mode", "")]
+
     def batch_targets_to_tree(self) -> list:
-        """一括描出's lines: every branch line not connected yet (parent
-        None, role 枝) of the active CT."""
-        return list(self._tree.unconnected())
+        """The vids of 一括描出's lines (batch_jobs order)."""
+        return [vid for _k, vid in self.batch_jobs()]
 
     #: 一括描出: one line may take at most this long (s); then it is given
     #: up (FinTrace ×) and the next one runs
@@ -4237,12 +4278,18 @@ class CoronaryTreeWindow(SnapDock):
             return out
         tree = self._tree
         b = self._bundle()
-        todo = self.batch_targets_to_tree()
+        todo = self.batch_jobs()
         logs = []
-        for k, vid in enumerate(todo):
+        for k, (kind, vid) in enumerate(todo):
             if cancel is not None and cancel():
                 out["cancelled"] = True
                 break
+            if kind in ("range", "extend"):
+                self._batch_plan_line(vol, dims, kind, vid, k, len(todo),
+                                      cancel, progress, out, logs, b)
+                if out["cancelled"]:
+                    break
+                continue
             v = tree.vessels.get(vid)
             if v is None or v.parent is not None:
                 continue
@@ -4281,6 +4328,7 @@ class CoronaryTreeWindow(SnapDock):
                 logs.append({"batch_line": k + 1, "gave_up": how})
                 v.fin_traced = False
                 out["done"].append({"vid": vid, "name": v.name,
+                                    "kind": "tree",
                                     "reached": False, "added_mm": 0.0,
                                     "stop": how, "parent": None})
                 if cancel is not None and cancel():
@@ -4310,7 +4358,7 @@ class CoronaryTreeWindow(SnapDock):
                 else:
                     tree.set_parent(vid, parent, int(r.junction))
             v.fin_traced = bool(parent)
-            out["done"].append({"vid": vid, "name": v.name,
+            out["done"].append({"vid": vid, "name": v.name, "kind": "tree",
                                 "reached": bool(parent),
                                 "added_mm": float(r.added_mm),
                                 "stop": r.stop, "parent": parent})
@@ -4326,14 +4374,192 @@ class CoronaryTreeWindow(SnapDock):
         self._hint.setText(self.batch_extend_text(out))
         return out
 
+    #: a Draw(範囲内) / (延長) line whose start / end is this close (mm) to
+    #: another line is connected there (a branch on its parent)
+    PLAN_CONNECT_MM = 3.0
+    #: the stretch (mm) a range line could not follow the lumen above which
+    #: the result says 「要確認」 (a bend with too few points)
+    PLAN_GAP_WARN_MM = 5.0
+
+    def _plan_connect(self, tree, vid, others):
+        """Connect line *vid* to the nearest of *others* [(vid, points)] that
+        one of its ends is within PLAN_CONNECT_MM of (set_parent: the end
+        at the parent becomes the proximal one). A trunk stays a root.
+        Returns the parent vid or None."""
+        v = tree.vessels[vid]
+        if v.role in ROOT_ROLES or v.parent is not None or v.n < 2:
+            return v.parent
+        best, bd = None, self.PLAN_CONNECT_MM
+        for o, P in others:
+            P = np.asarray(P, float)
+            if len(P) < 1:
+                continue
+            for q in (v.points[0], v.points[-1]):
+                d = float(np.linalg.norm(P - q, axis=1).min())
+                if d < bd:
+                    best, bd = o, d
+        if best is None or vid in tree.ancestors(best):
+            return None
+        tree.set_parent(vid, best, None)
+        return best
+
+    def _batch_plan_line(self, vol, dims, kind, vid, k, n, cancel, progress,
+                         out, logs, b) -> None:
+        """One Draw(範囲内) / (延長) line of 一括描出: the line between its
+        points (trace_range; a line the Auto toggle traced already is
+        kept), connected to a line its start / end lies on; 延長 then
+        traced on from its END (extend_from_end) until it meets another
+        line (connected there) or stops. ◯ = drawn (延長: and connected);
+        a line that fails keeps its points (still 未描出)."""
+        from multi_dicomviewer.core.cpr_between import (extend_from_end,
+                                                        trace_range)
+        tree = self._tree
+        v = tree.vessels.get(vid)
+        if v is None:
+            return
+        pts = np.asarray(v.ctrl if v.ctrl is not None and len(v.ctrl) >= 2
+                         else v.points, float)
+        rec = {"vid": vid, "name": v.name, "kind": kind, "reached": False,
+               "added_mm": 0.0, "stop": "ok", "parent": v.parent,
+               "gap_mm": 0.0, "met": False}
+        logs.append({"batch_line": k + 1, "of": n, "plan": kind,
+                     "seed": [[round(float(c), 2) for c in q] for q in pts]})
+
+        def prog_r(_st, _i, _n, frac, _nm=v.name):
+            if progress is not None:
+                progress("batch_range", float(frac) * 100.0, 100.0, k + 1, n,
+                         _nm)
+
+        ctrl = pts
+        if not getattr(v, "auto_traced", False):
+            def job(cc, pp, _lg, _p=pts):
+                return trace_range(vol, dims, _p, cancel=cc, progress=pp)
+
+            r, _lg, how = self._run_line(job, cancel, lambda *a: prog_r(*a),
+                                         self.BATCH_LINE_TIMEOUT_S)
+            if r is None or not r.ok:
+                stop = how if r is None else r.stop
+                if stop not in self._STOP_TEXT:  # "error: …" → its log
+                    logs.append({"batch_line": k + 1, "range_fail": stop})
+                    stop = "error"
+                if stop == "cancel":
+                    out["cancelled"] = True
+                rec["stop"] = stop
+                out["done"].append(rec)          # × : the points are kept
+                return
+            ctrl = r.ctrl
+            rec["gap_mm"] = float(r.gap_mm)
+        below = set(tree.descendants(vid))
+        others = [(o, ov.points) for o, ov in tree.vessels.items()
+                  if o != vid and o not in below and ov.n >= 2
+                  and not getattr(ov, "batch_pending", False)]
+        old_ctrl = np.asarray(v.ctrl, float) if v.ctrl is not None else None
+        self._set_vessel_ctrl(tree, vid, ctrl)
+        if kind == "extend":
+            def prog_e(_st, line_mm, total_mm, _nm=v.name):
+                if progress is not None:
+                    progress("batch_ext", line_mm, total_mm, k + 1, n, _nm)
+
+            tg = [p for _o, p in others]
+
+            def job2(cc, pp, lg, _p=np.asarray(ctrl, float), _tg=tg):
+                return extend_from_end(vol, dims, _p, _tg, cancel=cc,
+                                       progress=pp, log=lg)
+
+            r2, lg2, how2 = self._run_line(job2, cancel,
+                                           lambda *a: prog_e(*a[:3]),
+                                           self.BATCH_LINE_TIMEOUT_S)
+            logs.extend(lg2)
+            if r2 is not None:
+                ctrl2, tr = r2
+                rec["added_mm"] = float(tr.added_mm)
+                rec["stop"] = tr.stop if how2 == "ok" else how2
+                if tr.stop == "cancel" and not tr.reached:
+                    out["cancelled"] = True
+                if len(ctrl2) >= 2:
+                    # the drawn line + its extension, start → new end
+                    self._set_vessel_ctrl(tree, vid,
+                                          self._join_ext(ctrl, ctrl2))
+                if tr.reached and 0 <= tr.target < len(others):
+                    par = others[tr.target][0]
+                    if (v.role not in ROOT_ROLES and v.parent is None
+                            and vid not in tree.ancestors(par)):
+                        tree.set_parent(vid, par, None)
+                    rec["met"] = True            # ended on that line
+            else:
+                rec["stop"] = how2
+        par = self._plan_connect(tree, vid, others)
+        rec["parent"] = par if par is not None else v.parent
+        rec["reached"] = True                    # drawn between its points
+        v.batch_pending = False
+        v.fin_traced = bool(rec["reached"])
+        if old_ctrl is not None and not getattr(v, "auto_traced", False):
+            v.ctrl_manual = old_ctrl             # the user's points (undo)
+        v.auto_traced = True
+        path = b["paths"].get(vid, "") or ""
+        out["changed"][vid] = path
+        old = self._read_cpr(path) if path else None
+        if path and old is not None:
+            nd = self._cpr_file_with(old, v.ctrl)
+            nd.pop("batch_pending", None)
+            nd["auto_traced"] = True
+            if v.fin_traced:
+                nd["fin_traced"] = True
+            if v.ctrl_manual is not None:
+                nd["ctrl_manual"] = np.asarray(v.ctrl_manual,
+                                               float).round(4).tolist()
+            self._write_cpr(path, nd)
+        out["done"].append(rec)
+
+    @staticmethod
+    def _join_ext(ctrl, ext):
+        """The drawn line *ctrl* (start → end) + its extension *ext* (the
+        edit points start → new end, beginning on the drawn line): the
+        extension's points past the drawn end are appended."""
+        ctrl = np.asarray(ctrl, float)
+        ext = np.asarray(ext, float)
+        if len(ext) < 2:
+            return ctrl
+        # the extension point nearest the drawn end; what follows is new
+        j = int(np.argmin(np.linalg.norm(ext - ctrl[-1], axis=1)))
+        tail = ext[j + 1:]
+        return np.vstack([ctrl, tail]) if len(tail) else ctrl
+
     @classmethod
     def batch_extend_text(cls, out) -> str:
         done = out.get("done") or []
+        plans = [d for d in done if d.get("kind") in ("range", "extend")]
+        done = [d for d in done if d.get("kind") not in ("range", "extend")]
         ok = [d for d in done if d["reached"]]
         ng = [d for d in done if not d["reached"]]
-        L = [t("一括描出：{n} 本中 {a} 本が分岐部まで到達（FinTrace ◯）、"
-               "{b} 本は途中で停止（FinTrace ×）。",
-               n=len(done), a=len(ok), b=len(ng))]
+        L = []
+        if plans:
+            pok = [d for d in plans if d["reached"]]
+            L.append(t("一括描出：Draw(範囲内)/(延長) の {n} 本中 {a} 本を描出"
+                       "（◯）、{b} 本は描けませんでした（×、点はそのまま）。",
+                       n=len(plans), a=len(pok), b=len(plans) - len(pok)))
+            for d in plans:
+                mk = "◯ " if d["reached"] else "× "
+                lab = (t("延長") if d["kind"] == "extend" else t("範囲内"))
+                tx = mk + f"[{lab}] " + "「" + str(d["name"]) + "」"
+                if d["kind"] == "extend" and d["added_mm"] > 0:
+                    tx += " " + t("{mm:.0f} mm 延長", mm=d["added_mm"])
+                if d.get("parent"):
+                    tx += " → " + t("接続")
+                if not d["reached"]:
+                    tx += "（" + cls.stop_text(d["stop"]) + "）"
+                elif d["kind"] == "extend" and not d.get("met"):
+                    tx += "（" + t("延長の停止: {s}",
+                                   s=cls.stop_text(d["stop"])) + "）"
+                elif d.get("gap_mm", 0.0) > cls.PLAN_GAP_WARN_MM:
+                    tx += " " + t("⚠ 要確認：{mm:.0f} mm が内腔を追えていません"
+                                  "（曲がりに中点を追加してください）",
+                                  mm=d["gap_mm"])
+                L.append(tx)
+        if done or not plans:
+            L.append(t("一括描出：{n} 本中 {a} 本が分岐部まで到達（FinTrace ◯）、"
+                       "{b} 本は途中で停止（FinTrace ×）。",
+                       n=len(done), a=len(ok), b=len(ng)))
         if out.get("cancelled"):
             L.append(t("（停止しました。残りの線は未処理です）"))
         for d in ok:
