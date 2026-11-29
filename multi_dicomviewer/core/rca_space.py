@@ -31,18 +31,18 @@ from scipy import ndimage
 @dataclass
 class RcaSpaceParams:
     h_mm: float = 1.0
-    margin_mm: float = 25.0
-    rca_sector_deg: float = 230.0
-    rca_sector_back_deg: float = 30.0
-    rca_below_base_mm: float = 60.0
-    rca_above_base_mm: float = 20.0
-    rca_core_mm: float = 15.0
-    rca_epi_mm: float = 20.0
+    margin_mm: float = 40.0
+    rca_sector_deg: float = 260.0
+    rca_sector_back_deg: float = 45.0
+    rca_below_base_mm: float = 80.0
+    rca_above_base_mm: float = 30.0
+    rca_core_mm: float = 25.0
+    rca_epi_mm: float = 35.0
     big_radius_mm: float = 3.5
     shell_in_mm: float = 3.0
-    shell_out_mm: float = 8.0
-    ostium_ball_mm: float = 10.0
-    lumen_frac: float = 0.5
+    shell_out_mm: float = 15.0
+    ostium_ball_mm: float = 15.0
+    lumen_frac: float = 0.35
 
 
 def _unit(v):

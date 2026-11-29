@@ -75,9 +75,9 @@ class TrackTreeParams:
     ctrl_step_mm: float = 3.0
     # search space (LV Epi; None → only the apex rule, if known)
     inside_mm: float = 5.0
-    lca_out_mm: float = 12.0
+    lca_out_mm: float = 20.0
     rca_out_mm: float = 45.0        # (only without an RCA space)
-    ostium_free_mm: float = 25.0    # no Epi-distance rule this near the ostium
+    ostium_free_mm: float = 45.0    # no Epi-distance rule this near the ostium
     below_apex_mm: float = 15.0
     sd_step_mm: float = 1.0         # the Epi distance map's grid
     branch_free_mm: float = 5.0     # a branch may leave its parent here
@@ -284,6 +284,75 @@ def _start_dir(V, P, bg=50.0):
     return best[1], best[2], best[3], ref
 
 
+def build_lca_space(epi, epi_origin_mm, dims, lca_ost=(), apex=None,
+                    axis_dir=None, prm: TrackTreeParams | None = None,
+                    h: float = 1.0):
+    """LCA想定空間 (user 2026-11-29): exactly where the LAD / LCX lines may
+    run in 全冠動脈描出 — not deeper than inside_mm in the Epi, not more
+    than lca_out_mm outside it (no limit within ostium_free_mm of an LCA
+    ostium), not on the base cap, not below the apex — as an RcaSpace-type
+    mask for the dotted outline. None without an Epi."""
+    from multi_dicomviewer.core.rca_space import RcaSpace
+    prm = prm or TrackTreeParams()
+    if epi is None or not np.asarray(epi).any():
+        return None
+    epi = np.asarray(epi, bool)
+    sx, sy, sz = (float(d) for d in dims)
+    eo = np.asarray(epi_origin_mm if epi_origin_mm is not None
+                    else (0, 0, 0), float)
+    ez, ey, ex = np.nonzero(epi)
+    epts = np.stack([ex * sx, ey * sy, ez * sz], 1) + eo
+    O = [np.asarray(p, float).reshape(3) for p in (lca_ost or [])
+         if p is not None]
+    m_ = prm.lca_out_mm + 3.0
+    lo = epts.min(0) - m_
+    hi = epts.max(0) + m_
+    for p in O:
+        lo = np.minimum(lo, p - prm.ostium_free_mm - 2.0)
+        hi = np.maximum(hi, p + prm.ostium_free_mm + 2.0)
+    na = np.maximum(((hi - lo) / h).astype(int) + 1, 2)          # xyz
+    shp = (int(na[2]), int(na[1]), int(na[0]))                    # zyx
+    spz = np.array([sz, sy, sx])
+    E = ndimage.affine_transform(
+        epi.astype(np.uint8), h / spz, offset=(lo[::-1] - eo[::-1]) / spz,
+        output_shape=shp, order=0, mode="constant", cval=0) > 0
+    sd = (ndimage.distance_transform_edt(~E) * h
+          - ndimage.distance_transform_edt(E) * h).astype(np.float32)
+    del E
+    zz, yy, xx = np.ogrid[:shp[0], :shp[1], :shp[2]]
+    wx = (lo[0] + xx * h).astype(np.float32)
+    wy = (lo[1] + yy * h).astype(np.float32)
+    wz = (lo[2] + zz * h).astype(np.float32)
+    ok = sd >= -prm.inside_mm
+    near = np.zeros(shp, bool)
+    for p in O:
+        near |= ((wx - p[0]) ** 2 + (wy - p[1]) ** 2 + (wz - p[2]) ** 2
+                 <= prm.ostium_free_mm ** 2)
+    ok &= (sd <= prm.lca_out_mm) | near
+    info = {"out_mm": prm.lca_out_mm, "inside_mm": prm.inside_mm,
+            "ostium_free_mm": prm.ostium_free_mm, "ostia": len(O)}
+    ap = None if apex is None else np.asarray(apex, float)
+    a = None
+    if axis_dir is not None and np.linalg.norm(axis_dir) > 0:
+        a = np.asarray(axis_dir, float) / np.linalg.norm(axis_dir)
+    if ap is not None and a is not None:
+        hq = ((wx - ap[0]) * a[0] + (wy - ap[1]) * a[1]
+              + (wz - ap[2]) * a[2])
+        ok &= hq >= -prm.below_apex_mm
+        em = _EpiMap(epi, eo, dims, prm.sd_step_mm, pad_mm=2.0, apex=ap,
+                     axis=a)
+        if em.hb is not None and em.r_ring is not None:
+            rx = (wx - ap[0]) - hq * a[0]
+            ry = (wy - ap[1]) - hq * a[1]
+            rz = (wz - ap[2]) - hq * a[2]
+            rad = np.sqrt(rx * rx + ry * ry + rz * rz)
+            ok &= ~((hq > em.hb + prm.cap_tol_mm)
+                    & (rad < em.r_ring - prm.ring_in_mm))
+            info["base_mm"] = round(em.hb, 1)
+    info["space_ml"] = round(float(ok.sum()) * h ** 3 / 1000.0, 1)
+    return RcaSpace(ok, lo, h, info)
+
+
 def track_coronary_tree(vol, dims, ostia, epi=None, epi_origin_mm=None,
                         apex=None, axis_dir=None,
                         prm: TrackTreeParams | None = None,
@@ -357,6 +426,17 @@ def _run(vol, dims, ostia, epi, epi_origin_mm, apex, axis_dir, prm,
         if rspace is not None:
             log["rca_space"] = dict(rspace.info)
     out.rca_space = rspace
+    lspace = None
+    lca_p = [p for r, p in ost if r != "RCA"]
+    if lca_p and epi is not None and np.asarray(epi).any():
+        try:
+            lspace = build_lca_space(epi, epi_origin_mm, dims, lca_p,
+                                     apex=ap, axis_dir=a, prm=prm)
+        except Exception as exc:                         # noqa: BLE001
+            log["lca_space_error"] = f"{type(exc).__name__}: {exc}"
+        if lspace is not None:
+            log["lca_space"] = dict(lspace.info)
+    out.lca_space = lspace
     check()
     ep = ax.ExtendParams(ask_at_fork=True, trunk_only=True,
                          max_len_mm=160.0, max_total_mm=160.0)
@@ -406,7 +486,8 @@ def _run(vol, dims, ostia, epi, epi_origin_mm, apex, axis_dir, prm,
 
         def bad(q):
             if sysname == "RCA" and rspace is not None:
-                if ap is not None and a is not None                         and float((q - ap) @ a) < -prm.below_apex_mm:
+                if ap is not None and a is not None \
+                        and float((q - ap) @ a) < -prm.below_apex_mm:
                     return "below_apex"
                 if not bool(rspace.inside(q)[0]):
                     return "outside_rca_space"

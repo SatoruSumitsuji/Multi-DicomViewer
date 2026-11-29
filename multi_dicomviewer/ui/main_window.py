@@ -4375,6 +4375,36 @@ class MainWindow(QMainWindow):
         finally:
             QApplication.restoreOverrideCursor()
 
+    def lca_space_for(self, viewer):
+        """LCA想定空間 of *viewer*'s CT (coronary_tracktree.build_lca_space)
+        for the LCA想定空間 button, or None (a message says why)."""
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtWidgets import QApplication, QMessageBox
+        from multi_dicomviewer.core.coronary_tracktree import build_lca_space
+        if getattr(viewer, "_vol", None) is None:
+            return None
+        epi = self._autotree_epi(viewer)
+        if epi is None:
+            QMessageBox.information(
+                self, t("LCA想定空間"),
+                t("この CT には左室 Epi がありません。LCA想定空間は Epi から"
+                  "作ります。FullLv / EpiLv を読み込むか、LV モードで Epi を"
+                  "設定してください。"))
+            return None
+        _rca, lca = self._rca_space_ostia(viewer)
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            return build_lca_space(epi[0], epi[1], viewer._dims, lca,
+                                   apex=epi[2], axis_dir=epi[3])
+        except Exception as exc:                         # noqa: BLE001
+            traceback.print_exc()
+            QMessageBox.warning(self, t("LCA想定空間"),
+                                t("LCA想定空間を作れませんでした: {e}",
+                                  e=f"{type(exc).__name__}: {exc}"))
+            return None
+        finally:
+            QApplication.restoreOverrideCursor()
+
     def coronary_auto_tree_run(self, viewer, ostia):
         """Run the extraction for the set *ostia* and register the lines."""
         import os
@@ -4473,7 +4503,12 @@ class MainWindow(QMainWindow):
             sp = getattr(res, "rca_space", None)
             if hasattr(viewer, "_rca_space_set"):
                 viewer._rca_space_set(sp)
-            if sp is not None and getattr(viewer, "_rca_space_show", False):
+            lsp = getattr(res, "lca_space", None)
+            if hasattr(viewer, "_lca_space_set"):
+                viewer._lca_space_set(lsp)
+            if (sp is not None and getattr(viewer, "_rca_space_show", False)
+                    or lsp is not None
+                    and getattr(viewer, "_lca_space_show", False)):
                 viewer._guides_redraw()
         except Exception:                                # noqa: BLE001
             traceback.print_exc()

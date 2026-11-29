@@ -3994,6 +3994,21 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             "線の始点から取ります。"))
         self._rca_space_btn.toggled.connect(self._rca_space_show_toggle)
         row.addWidget(self._rca_space_btn)
+        # LCA想定空間 (user 2026-11-29): where the LAD / LCX lines may run
+        # (the Epi band + round the LCA ostia), dotted light blue; may be
+        # shown together with the RCA space
+        self._lca_space_btn = FitButton(t("LCA想定空間"))
+        self._lca_space_btn.setCheckable(True)
+        self._lca_space_btn.setStyleSheet(
+            "QPushButton:checked{background:#2a8fc4;color:white;}"
+            + self._BTN_DIS)
+        self._lca_space_btn.setHelpToolTip(t(
+            "LCA想定空間（全冠動脈描出で LAD / LCX が追跡される範囲：左室 Epi "
+            "の内側 5 mm〜外側 20 mm、LCA 起始部から 45 mm 以内は外側の制限なし、"
+            "弁輪面の上と心尖より下は除く）を水色の点線で表示します（短軸・MPR）。"
+            "RCA想定空間と同時に表示できます。"))
+        self._lca_space_btn.toggled.connect(self._lca_space_show_toggle)
+        row.addWidget(self._lca_space_btn)
         # 腔除外 / 除外クリア buttons REMOVED (user 2026-10-22): a coronary lumen is
         # itself contrast-bright (HU 200–1000), so a chamber flood by HU threshold
         # risks grabbing the proximal coronary too, and the Snap already auto-rejects
@@ -12568,6 +12583,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             rd = dashes(self._mpr_rca_section_out(key))
             polys += [list(sg) for sg in rd]
             cols += [self._RCA_SPACE_RGB + (230,)] * len(rd)
+            ld = dashes(self._mpr_lca_section_out(key))
+            polys += [list(sg) for sg in ld]
+            cols += [self._LCA_SPACE_RGB + (230,)] * len(ld)
         except Exception:                                # noqa: BLE001
             import traceback
             traceback.print_exc()
@@ -21839,6 +21857,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         if self._mode == "3D" and (self._lv is not None or self._coro_overlay
                 or getattr(self, "_cpr_epi_show", False)
                 or getattr(self, "_rca_space_show", False)
+                or getattr(self, "_lca_space_show", False)
                 or any(m.get("pts3d") for kk in ("A", "B")
                        for m in self._measures[kk])):
             for kk in ("A", "B"):
@@ -22008,13 +22027,14 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         try:                                       # RCA想定空間 (dotted)
             from multi_dicomviewer.core.rca_space import dashes
             rsp = dashes(self._cpr_rca_section_2d())
+            lsp = dashes(self._cpr_lca_section_2d())
         except Exception:                          # noqa: BLE001
-            rsp = []
+            rsp, lsp = [], []
         mapl = self._cpr_map_plane_section_2d()    # right-pane plane line
         slab = self._cpr_map_slab_section_2d()     # its slab faces (点線 25 %)
         forks = self._cpr_fork_label_pts("A")      # fork candidates (rings)
         srch = self._cpr_search_ring_2d()          # Auto-Track search range
-        if hollow or gap or epi or rsp or mapl or forks or srch:
+        if hollow or gap or epi or rsp or lsp or mapl or forks or srch:
             dpr = max(1.0, p.canvas.devicePixelRatioF())
             ps = p.ren.GetActiveCamera().GetParallelScale()
             h_phys = max(1.0, p.canvas.height() * dpr)
@@ -22032,6 +22052,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             if rsp:                              # the RCA space, dotted
                 rings = list(rings) + [list(sg) for sg in rsp]
                 cols += [self._RCA_SPACE_RGB + (230,)] * len(rsp)
+            if lsp:                              # the LCA space, dotted
+                rings = list(rings) + [list(sg) for sg in lsp]
+                cols += [self._LCA_SPACE_RGB + (230,)] * len(lsp)
             if mapl:                             # the right pane's plane
                 rings = list(rings) + list(mapl)
                 cols += [self._CPR_MAP_LINE_RGB + (128,)] * len(mapl)

@@ -1357,9 +1357,11 @@ class _Overlay(QWidget):
             ax_, ay_ = v._cpr_offset_to_screen(*a)
             bx_, by_ = v._cpr_offset_to_screen(*b)
             p.drawLine(QPointF(ax_, ay_), QPointF(bx_, by_))
-        rsp = v._cpr_rca_section_2d()             # RCA想定空間 (dotted)
-        if rsp:
-            pen = QPen(QColor(*v._RCA_SPACE_RGB, 230), 1.6)
+        for rsp, rgb in ((v._cpr_rca_section_2d(), v._RCA_SPACE_RGB),
+                         (v._cpr_lca_section_2d(), v._LCA_SPACE_RGB)):
+            if not rsp:                          # RCA / LCA想定空間 (dotted)
+                continue
+            pen = QPen(QColor(*rgb, 230), 1.6)
             pen.setStyle(Qt.PenStyle.DashLine)
             p.setPen(pen)
             for P_ in rsp:
@@ -1396,7 +1398,8 @@ class _Overlay(QWidget):
         v = self._v
         try:
             epi = v._mpr_epi_section_out(key)
-            rsp = v._mpr_rca_section_out(key)
+            spaces = [(v._mpr_rca_section_out(key), v._RCA_SPACE_RGB),
+                      (v._mpr_lca_section_out(key), v._LCA_SPACE_RGB)]
         except Exception:                                # noqa: BLE001
             return
         if epi:
@@ -1405,8 +1408,10 @@ class _Overlay(QWidget):
                 ax_, ay_ = v._world_to_screen(key, *a)
                 bx_, by_ = v._world_to_screen(key, *b)
                 p.drawLine(QPointF(ax_, ay_), QPointF(bx_, by_))
-        if rsp:
-            pen = QPen(QColor(*v._RCA_SPACE_RGB, 230), 1.6)
+        for rsp, rgb in spaces:
+            if not rsp:
+                continue
+            pen = QPen(QColor(*rgb, 230), 1.6)
             pen.setStyle(Qt.PenStyle.DashLine)
             p.setPen(pen)
             for P_ in rsp:
@@ -20228,6 +20233,21 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             "線の始点から取ります。"))
         self._rca_space_btn.toggled.connect(self._rca_space_show_toggle)
         row.addWidget(self._rca_space_btn)
+        # LCA想定空間 (user 2026-11-29): where the LAD / LCX lines may run
+        # (the Epi band + round the LCA ostia), dotted light blue; may be
+        # shown together with the RCA space
+        self._lca_space_btn = FitButton(t("LCA想定空間"))
+        self._lca_space_btn.setCheckable(True)
+        self._lca_space_btn.setStyleSheet(
+            "QPushButton:checked{background:#2a8fc4;color:white;}"
+            + self._BTN_DIS)
+        self._lca_space_btn.setHelpToolTip(t(
+            "LCA想定空間（全冠動脈描出で LAD / LCX が追跡される範囲：左室 Epi "
+            "の内側 5 mm〜外側 20 mm、LCA 起始部から 45 mm 以内は外側の制限なし、"
+            "弁輪面の上と心尖より下は除く）を水色の点線で表示します（短軸・MPR）。"
+            "RCA想定空間と同時に表示できます。"))
+        self._lca_space_btn.toggled.connect(self._lca_space_show_toggle)
+        row.addWidget(self._lca_space_btn)
         # 腔除外: seed a bright chamber (LV/RV) to exclude from the lumen snap.
         self._cpr_excl_btn = FitButton(t("腔除外"))
         self._cpr_excl_btn.setCheckable(True)

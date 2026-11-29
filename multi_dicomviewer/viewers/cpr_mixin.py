@@ -1461,32 +1461,37 @@ class CPRMixin:
         return [((float((a - o) @ u), float((a - o) @ v)),
                  (float((b - o) @ u), float((b - o) @ v))) for a, b in segs]
 
-    def _rca_space_obj(self):
-        """The RCA space of THIS CT (set by 全冠動脈描出 / the RCA想定空間
-        button), None when there is none or it belongs to another volume."""
-        sp = getattr(self, "_rca_space", None)
+    #: LCA想定空間 outline colour (light blue)
+    _LCA_SPACE_RGB = (90, 200, 255)
+
+    # ---- the RCA / LCA spaces (which = "rca" | "lca") -------------------
+    def _space_obj(self, which):
+        """The *which* space of THIS CT (set by 全冠動脈描出 / its button),
+        None when there is none or it belongs to another volume."""
+        sp = getattr(self, f"_{which}_space", None)
         if sp is None:
             return None
-        if getattr(self, "_rca_space_vol_id", None) != id(
+        if getattr(self, f"_{which}_space_vol_id", None) != id(
                 getattr(self, "_vol", None)):
             return None
         return sp
 
-    def _rca_space_set(self, sp) -> None:
-        self._rca_space = sp
-        self._rca_space_vol_id = id(getattr(self, "_vol", None))
-        self._rca_space_cache = {}
+    def _space_set(self, which, sp) -> None:
+        setattr(self, f"_{which}_space", sp)
+        setattr(self, f"_{which}_space_vol_id", id(getattr(self, "_vol", None)))
+        setattr(self, f"_{which}_space_cache", {})
 
-    def _rca_space_polys(self, o, u, v, n) -> list:
-        """The RCA space outline on the plane (o; u, v) as polylines of
+    def _space_polys(self, which, o, u, v, n) -> list:
+        """The *which* space outline on the plane (o; u, v) as polylines of
         (a, b) mm along u / v (cached per plane)."""
-        sp = self._rca_space_obj()
+        sp = self._space_obj(which)
         if sp is None:
             return []
         key = tuple(np.round(np.r_[o, u, v], 2).tolist())
-        cache = getattr(self, "_rca_space_cache", None)
+        cache = getattr(self, f"_{which}_space_cache", None)
         if cache is None:
-            cache = self._rca_space_cache = {}
+            cache = {}
+            setattr(self, f"_{which}_space_cache", cache)
         if key not in cache:
             try:
                 cache[key] = sp.section(o, u, v, n)
@@ -1496,43 +1501,44 @@ class CPRMixin:
                 cache.pop(next(iter(cache)))
         return cache[key]
 
-    def _mpr_rca_section_out(self, key) -> list:
-        """RCA想定空間 on MPR pane *key*: polylines in its output (x, y) mm."""
-        if not getattr(self, "_rca_space_show", False):
+    def _mpr_space_out(self, key, which) -> list:
+        """The *which* space on MPR pane *key*: polylines in out (x, y) mm."""
+        if not getattr(self, f"_{which}_space_show", False):
             return []
         pl = self._guide_mpr_plane(key)
         if pl is None:
             return []
-        return self._rca_space_polys(*pl)
+        return self._space_polys(which, *pl)
 
-    def _cpr_rca_section_2d(self) -> list:
-        """RCA想定空間 on the CPR short axis: polylines in (du, dv) mm."""
-        if not getattr(self, "_rca_space_show", False) or self._cpr is None:
+    def _cpr_space_2d(self, which) -> list:
+        """The *which* space on the CPR short axis: polylines in (du, dv)."""
+        if not getattr(self, f"_{which}_space_show", False)                 or self._cpr is None:
             return []
         try:
             o, u, vv, n = (np.asarray(x, float) for x in self._cpr_frame())
         except Exception:                        # noqa: BLE001
             return []
-        return self._rca_space_polys(o, u, vv, n)
+        return self._space_polys(which, o, u, vv, n)
 
-    def _rca_space_show_toggle(self, on) -> None:
-        """RCA想定空間: show / hide the RCA space (dotted) on the short axis
-        and the MPR panes; built on first use from the ostia (the last
-        全冠動脈描出, else the tree's RCA / LCA root lines) and the Epi."""
+    def _space_show_toggle(self, which, on) -> None:
+        """RCA想定空間 / LCA想定空間: show / hide that space (dotted) on the
+        short axis and the MPR panes — both may be on at once; built on
+        first use by the main window (rca_space_for / lca_space_for)."""
         on = bool(on)
-        if on and self._rca_space_obj() is None:
+        if on and self._space_obj(which) is None:
             sp = None
+            fn = f"{which}_space_for"
             try:
                 win = self.window()
-                shell = win if hasattr(win, "rca_space_for") else None
+                shell = win if hasattr(win, fn) else None
                 if shell is None:
                     from PyQt6.QtWidgets import QApplication
                     for w in QApplication.topLevelWidgets():
-                        if hasattr(w, "rca_space_for"):
+                        if hasattr(w, fn):
                             shell = w
                             break
                 if shell is not None:
-                    sp = shell.rca_space_for(self)
+                    sp = getattr(shell, fn)(self)
             except Exception:                    # noqa: BLE001
                 import traceback
                 traceback.print_exc()
@@ -1540,14 +1546,46 @@ class CPRMixin:
             if sp is None:
                 on = False
             else:
-                self._rca_space_set(sp)
-        self._rca_space_show = on
-        b = getattr(self, "_rca_space_btn", None)
+                self._space_set(which, sp)
+        setattr(self, f"_{which}_space_show", on)
+        b = getattr(self, f"_{which}_space_btn", None)
         if b is not None and b.isChecked() != on:
             b.blockSignals(True)
             b.setChecked(on)
             b.blockSignals(False)
         self._guides_redraw()
+
+    def _rca_space_obj(self):
+        return self._space_obj("rca")
+
+    def _rca_space_set(self, sp) -> None:
+        self._space_set("rca", sp)
+
+    def _lca_space_obj(self):
+        return self._space_obj("lca")
+
+    def _lca_space_set(self, sp) -> None:
+        self._space_set("lca", sp)
+
+    def _mpr_rca_section_out(self, key) -> list:
+        """RCA想定空間 on MPR pane *key*: polylines in its output (x, y) mm."""
+        return self._mpr_space_out(key, "rca")
+
+    def _mpr_lca_section_out(self, key) -> list:
+        """LCA想定空間 on MPR pane *key*: polylines in its output (x, y) mm."""
+        return self._mpr_space_out(key, "lca")
+
+    def _cpr_rca_section_2d(self) -> list:
+        return self._cpr_space_2d("rca")
+
+    def _cpr_lca_section_2d(self) -> list:
+        return self._cpr_space_2d("lca")
+
+    def _rca_space_show_toggle(self, on) -> None:
+        self._space_show_toggle("rca", on)
+
+    def _lca_space_show_toggle(self, on) -> None:
+        self._space_show_toggle("lca", on)
 
     def _cpr_epi_section_2d(self) -> list:
         """The Epi border on the current short-axis section as 2-point

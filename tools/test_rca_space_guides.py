@@ -43,7 +43,8 @@ for nm in ("information", "warning", "critical", "question"):
 from multi_dicomviewer.core import cpr_autoextend as ax  # noqa: E402
 from multi_dicomviewer.core.rca_space import (build_rca_space,  # noqa: E402
                                                contour_polylines, dashes)
-from tools.autotree_phantom import PHANTOM as PH, rca, lad, surf  # noqa: E402
+from tools.autotree_phantom import (PHANTOM as PH, rca, lad, lcx,  # noqa: E402
+                                    surf)
 
 fails = []
 
@@ -89,6 +90,18 @@ dd = dashes(cp, 1.5, 1.0)
 check("dotted: dashes of 1.5 mm, gaps of 1 mm", 20 <= len(dd) <= 30
       and all(np.linalg.norm(b - a) <= 1.5 + 1e-6 for a, b in dd), len(dd))
 
+# widened on the real case (user 2026-11-29: RCA 領域不足, LAD 近位部 / LCX
+# ギリギリ): over-extraction first
+from multi_dicomviewer.core.rca_space import RcaSpaceParams  # noqa: E402
+from multi_dicomviewer.core.coronary_tracktree import TrackTreeParams  # noqa: E402
+rp, tp = RcaSpaceParams(), TrackTreeParams()
+check("RCA space widened (corridor 25 / 35 mm, shell 15 mm, 260 deg)",
+      rp.rca_core_mm >= 25 and rp.rca_epi_mm >= 35 and rp.shell_out_mm >= 15
+      and rp.rca_sector_deg >= 260 and rp.lumen_frac <= 0.35,
+      rp)
+check("LCA widened (20 mm off the Epi, free 45 mm from the ostium)",
+      tp.lca_out_mm >= 20 and tp.ostium_free_mm >= 45, tp)
+
 # ---- 2. the tree uses it for the RCA ----------------------------------------
 from multi_dicomviewer.core.coronary_tracktree import (  # noqa: E402
     track_coronary_tree)
@@ -107,6 +120,30 @@ src = (ROOT / "multi_dicomviewer/core/coronary_tracktree.py").read_text(
     encoding="utf-8")
 check("… the RCA guard is the space (outside_rca_space)",
       '"outside_rca_space"' in src and "rspace.inside(q)" in src)
+
+# ---- 2b. the LCA space (= the LAD / LCX guard) ------------------------------
+from multi_dicomviewer.core.coronary_tracktree import build_lca_space  # noqa: E402
+
+ls_ = build_lca_space(PH["epi"], (0, 0, 0), (S, S, S), [PH["LM0"]],
+                      apex=PH["apex"], axis_dir=(0, 0, 1))
+check("LCA space built", ls_ is not None and ls_.info["space_ml"] > 0,
+      None if ls_ is None else ls_.info)
+pl_ = np.asarray(lad[1:] + lcx[1:])
+check("… the LAD and LCX run inside it", ls_.inside(pl_).mean() > 0.97,
+      ls_.inside(pl_).mean())
+far = surf(105, 50.0, off=30.0)              # 30 mm off the Epi, far: no
+deep = np.array([PH["CX"], PH["CY"], 50.0])  # the LV cavity: no
+below = np.array([PH["CX"] + 30, PH["CY"], PH["ZA"] - 25.0])
+check("… far off the Epi / the cavity / below the apex are out",
+      not ls_.inside(np.array([far, deep, below])).any(),
+      ls_.inside(np.array([far, deep, below])))
+near_o = PH["LM0"] + np.array([-25.0, 0, 8.0])   # near the ostium: free
+check("… round the LCA ostium the outer limit is lifted",
+      bool(ls_.inside(near_o)[0]))
+check("全冠動脈描出 returns the LCA space too",
+      getattr(res, "lca_space", None) is not None and "lca_space" in res.log)
+check("no Epi → no LCA space",
+      build_lca_space(None, (0, 0, 0), (S, S, S), [PH["LM0"]]) is None)
 
 # ---- 3. forks: followed, not asked ----------------------------------------
 mp = ax.manual_params()
@@ -222,6 +259,37 @@ v._rca_space_btn.click()
 v._redraw_guides("A")
 check("RCA想定空間 off → gone", cells("A") == 0
       and not v._rca_space_btn.isChecked())
+# LCA想定空間: right of RCA想定空間, both at once
+check("LCA想定空間 sits right of RCA想定空間",
+      row.indexOf(v._lca_space_btn) == row.indexOf(v._rca_space_btn) + 1)
+v._rca_space_btn.click()
+n_r = cells("A")
+v._lca_space_btn.click()
+for _ in range(3):
+    app.processEvents()
+n_rl = cells("A")
+
+
+def n_col(k, rgb):
+    sc = v.pane[k].guide_mapper.GetInput().GetCellData().GetScalars()
+    if sc is None:
+        return 0
+    return sum(1 for i in range(sc.GetNumberOfTuples())
+               if tuple(int(c) for c in sc.GetTuple(i)[:3]) == tuple(rgb))
+
+
+check("both on → the RCA (pink) AND the LCA (light blue) outlines",
+      v._rca_space_btn.isChecked() and v._lca_space_btn.isChecked()
+      and n_col("A", v._RCA_SPACE_RGB) > 0
+      and n_col("A", v._LCA_SPACE_RGB) > 0 and n_rl > n_r,
+      (n_r, n_rl, n_col("A", v._LCA_SPACE_RGB), boxes[-1:]))
+v._rca_space_btn.click()
+v._redraw_guides("A")
+check("RCA off → the LCA space stays",
+      n_col("A", v._RCA_SPACE_RGB) == 0 and n_col("A", v._LCA_SPACE_RGB) > 0)
+v._lca_space_btn.click()
+v._redraw_guides("A")
+check("LCA off → gone", cells("A") == 0)
 # no RCA ostium anywhere → a message, stays off
 v._rca_space_set(None)
 v._autotree_ostia = []
@@ -257,6 +325,11 @@ for f in ("ct_viewer.py", "ct_viewer_pygfx.py"):
           and "_cpr_rca_section_2d()" in t_
           and "_mpr_rca_section_out(key)" in t_
           and "_mpr_epi_section_out(key)" in t_)
+    check(f"{f}: LCA想定空間 button + short axis + MPR drawing",
+          'FitButton(t("LCA想定空間"))' in t_
+          and "toggled.connect(self._lca_space_show_toggle)" in t_
+          and "_cpr_lca_section_2d()" in t_
+          and "_mpr_lca_section_out(key)" in t_)
 
 print("ALL PASS" if not fails else f"{len(fails)} FAIL: {fails}")
 sys.stdout.flush()
