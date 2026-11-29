@@ -22,7 +22,7 @@ import traceback
 HOME = tempfile.mkdtemp()
 os.environ["HOME"] = HOME
 os.environ["USERPROFILE"] = HOME
-os.environ.setdefault("QT_QPA_PLATFORM", "windows")
+os.environ["QT_QPA_PLATFORM"] = "windows"      # VTK needs a real GL window
 from pathlib import Path  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
