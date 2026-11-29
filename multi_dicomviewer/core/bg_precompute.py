@@ -78,7 +78,8 @@ def _worker_main(req_q, res_q):
                 out = {"ctrl": np.asarray(r.ctrl, float),
                        "path": np.asarray(r.path, float), "ok": bool(r.ok),
                        "stop": r.stop, "gaps": list(r.gaps or []),
-                       "gap_mm": float(r.gap_mm)}
+                       "gap_mm": float(r.gap_mm),
+                       "kept_mm": float(getattr(r, "kept_mm", 0.0))}
             except Exception:                            # noqa: BLE001
                 out = None
         res_q.put((key, out))
@@ -210,7 +211,8 @@ class Precompute:
             return None
         from multi_dicomviewer.core.cpr_between import RangeResult
         return RangeResult(d["ctrl"], d["path"], d["ok"], d["stop"],
-                           list(d["gaps"]), d["gap_mm"])
+                           list(d["gaps"]), d["gap_mm"],
+                           d.get("kept_mm", 0.0))
 
     def wait(self, vol, dims, pts, cancel=None, idle=None, timeout_s=300.0):
         """take(), waiting while the line is still queued / being traced.

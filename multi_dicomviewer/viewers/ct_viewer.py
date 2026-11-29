@@ -13450,14 +13450,22 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # No marker → the nearest vessel under the cursor: set a Target here, or
         # hide this vessel.
         hit = self._vr_pick_vessel(key, sx, sy)
+        edit_cb = getattr(self, "_coro_resume_cb", None)
         if hit is not None and (self._coro_target_cb is not None
-                                or self._coro_vessel_hide_cb is not None):
+                                or self._coro_vessel_hide_cb is not None
+                                or edit_cb is not None):
             menu = QMenu(self)
             a_set = (menu.addAction(t("ここにターゲット設定"))
                      if self._coro_target_cb is not None else None)
+            # 編集 on the VR too (user 2026-11-29: right-click ▸ 編集 on a line)
+            a_edit = (menu.addAction(t("編集 (Edit)"))
+                      if edit_cb is not None else None)
             a_hide = (menu.addAction(t("この血管を非表示"))
                       if self._coro_vessel_hide_cb is not None else None)
             ch = menu.exec(gp)
+            if a_edit is not None and ch is a_edit:
+                self._cpr_tree_edit(key, sx, sy, None, hit[0], gp)
+                return True
             if a_set is not None and ch is a_set:
                 try:
                     self._coro_target_cb(hit[0], int(hit[1]))

@@ -869,17 +869,41 @@ class CPRMixin:
         cand = hit[0] if hit is not None else self._pick_measure(which, sx, sy)
         if cand is not None:
             m = self._measures[which][cand]
-            if m is live:
+            if m is live and (getattr(self, "_cpr", None) is not None
+                              or hit is not None):
                 return None                      # being edited → its menus
+            # (the confirmed line only parked — no short-axis open — is
+            # viewed, not edited: its body gets 編集 like any tree line,
+            # user 2026-11-29; its points keep their Add / Delete menu)
             if self._cpr_is_cpr_line(m):
                 mi = cand
             else:
                 return None                      # another measure → its menu
         vid = (self._coronary_pick(which, sx, sy)
                if hasattr(self, "_coronary_pick") else None)
+        if vid is None and mi is None:
+            vid = self._coronary_pick_selected(which, sx, sy)
         if mi is None and vid is None:
             return None
         return mi, vid
+
+    def _coronary_pick_selected(self, which, sx, sy, tol=12.0):
+        """The SELECTED (orange) tree line's vid when the right-click is near
+        it (*tol* px, wider than a plain pick: the user aims at the line
+        they selected — user 2026-11-29: 右クリック ▸ 編集 on it), else
+        None."""
+        spec = [e for e in (getattr(self, "_coro_overlay", None) or [])
+                if e.get("selected")]
+        if not spec or not hasattr(self, "_coronary_pick"):
+            return None
+        keep = self._coro_overlay
+        try:
+            self._coro_overlay = spec
+            return self._coronary_pick(which, sx, sy, tol=tol)
+        except Exception:                        # noqa: BLE001
+            return None
+        finally:
+            self._coro_overlay = keep
 
     def _cpr_tree_menu(self, which, sx, sy, mi, vid,
                        with_target: bool = False) -> None:

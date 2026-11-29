@@ -350,8 +350,10 @@ check("pygfx: MPR overlay line → 編集 / 名前を表示 only",
       FakeMenu.seen[-1] == [t("編集 (Edit)"), t("名前を表示")], f"{FakeMenu.seen[-1]}")
 mh._vr_on = {"A": True}
 mh._coronary_menu("A", "v3", 1, 1)
-check("pygfx: VR vessel → ここにターゲット設定 / この血管を非表示 (Windows)",
-      FakeMenu.seen[-1] == [t("ここにターゲット設定"), t("この血管を非表示")],
+check("pygfx: VR vessel → ここにターゲット設定 / 編集 / この血管を非表示 "
+      "(Windows; 編集 user 2026-11-29)",
+      FakeMenu.seen[-1] == [t("ここにターゲット設定"), t("編集 (Edit)"),
+                            t("この血管を非表示")],
       f"{FakeMenu.seen[-1]}")
 FakeMenu.pick = t("ここにターゲット設定")
 mh._coronary_menu("A", "v3", 1, 1)

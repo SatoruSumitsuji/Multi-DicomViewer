@@ -14,6 +14,7 @@ _FAKE_HOME = tempfile.mkdtemp()
 os.environ["HOME"] = os.environ["USERPROFILE"] = _FAKE_HOME
 
 import PyQt6.QtWidgets as QtW  # noqa: E402
+from PyQt6.QtCore import QPoint  # noqa: E402
 from PyQt6.QtWidgets import QApplication, QTreeWidget, QTreeWidgetItem  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
@@ -130,6 +131,155 @@ check("tree: '' clears the current row + selection",
 check("tree: overlay pushed (orange line redrawn normal)", tw.pushed == 1)
 tw.select_vessel("")
 check("tree: already clear → no extra push", tw.pushed == 1)
+
+
+# ---- (user 2026-11-29) the orange (selected) line: right-click ▸ 編集 -------
+class Host2(CPRMixin):
+    """A confirmed CPR line parked (no short-axis open) = the live line."""
+
+    def __init__(self):
+        self._mode = "3D"
+        self._draft = None
+        self._vr_on = {}
+        self._cpr = None
+        self.m = {"type": "polyline", "_cpr_src": True,
+                  "pts3d": [[0, 0, 0], [5, 0, 0]]}
+        self._measures = {"B": [self.m]}
+        self._cpr_parked = {"m": self.m}
+        self._coro_overlay = [{"vid": "v7", "selected": True,
+                               "points": [[0, 0, 0], [5, 0, 0]]},
+                              {"vid": "v8", "selected": False,
+                               "points": [[0, 9, 0], [5, 9, 0]]}]
+        self.handle = None
+        self.body = 0
+        self.picks = []
+
+    def _cpr_parked_target(self):
+        return ("B", 0)
+
+    def _pick_handle(self, which, sx, sy):
+        return self.handle
+
+    def _pick_measure(self, which, sx, sy):
+        return self.body
+
+    def _cpr_is_cpr_line(self, m):
+        return bool(m.get("_cpr_src"))
+
+    def _coronary_pick(self, which, sx, sy, tol=6.0):
+        # a fake projection: the line y=0 of each overlay entry at screen
+        # y = its world y * 10; distance in px
+        best, vid = tol, None
+        for e in self._coro_overlay:
+            d = abs(sy - e["points"][0][1] * 10.0)
+            if d < best:
+                best, vid = d, e["vid"]
+        self.picks.append(tol)
+        return vid
+
+
+h2 = Host2()
+r = h2._cpr_tree_hit("B", 20, 0)
+check("parked (confirmed, no short-axis) line body: the 編集 menu answers",
+      r is not None and r[0] == 0, r)
+h2.handle = (0, 1)
+check("… on its edit POINT: its own point menu (Add / Delete) keeps it",
+      h2._cpr_tree_hit("B", 20, 0) is None)
+h2.handle = None
+h2._cpr = {"src": "B", "src_mi": 0}
+check("… while its short-axis is open (being edited): its own menus",
+      h2._cpr_tree_hit("B", 20, 0) is None)
+h2._cpr = None
+h2.body = None
+r = h2._cpr_tree_hit("B", 20, 9.0)
+check("the selected (orange) line is hit a little wider (9 px off → v7)",
+      r == (None, "v7"), (r, h2.picks))
+h2._coro_overlay[0]["selected"] = False
+check("… not when it is not selected (plain 6 px pick → nothing)",
+      h2._cpr_tree_hit("B", 20, 9.0) is None)
+h2._coro_overlay[0]["selected"] = True
+check("… the overlay list is left as it was",
+      [e["vid"] for e in h2._coro_overlay] == ["v7", "v8"])
+
+# both viewers: 編集 also on the VR vessel menu
+for f in ("ct_viewer.py", "ct_viewer_pygfx.py"):
+    src = (Path(__file__).resolve().parents[1] / "multi_dicomviewer/viewers"
+           / f).read_text(encoding="utf-8")
+    i = src.index('t("この血管を非表示")') - 900
+    seg = src[i:i + 2400]
+    check(f"{f}: the VR vessel menu offers 編集 (Edit) → _cpr_tree_edit",
+          't("編集 (Edit)")' in seg and "_cpr_tree_edit(" in seg)
+
+
+# ---- the tree tab: right-click ▸ 選択 / 選択を解除 ----------------------------
+class FakeQMenu(FakeMenu):
+    def addMenu(self, text):
+        return FakeQMenu()
+
+    def setEnabled(self, b):
+        pass
+
+
+class TW2:
+    _menu = ctw.CoronaryTreeWindow._menu
+    select_row = ctw.CoronaryTreeWindow.select_row
+    select_vessel = ctw.CoronaryTreeWindow.select_vessel
+    selected_vid = ctw.CoronaryTreeWindow.selected_vid
+    _item_for_vid = ctw.CoronaryTreeWindow._item_for_vid
+
+    def __init__(self):
+        self._tree_w = QTreeWidget()
+        self._tree_w.setSelectionMode(
+            QtW.QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.items = {}
+        for v in ("a1", "a2"):
+            it = QTreeWidgetItem([v])
+            it.setData(0, ctw._UID_ROLE, v)
+            self._tree_w.addTopLevelItem(it)
+            self.items[v] = it
+        self.pushed = 0
+
+        class _T:
+            vessels = {"a1": type("V", (), {"ctrl_manual": None})(),
+                       "a2": type("V", (), {"ctrl_manual": None})()}
+        self._tree = _T()
+
+    def _activate_item_ct(self, it):
+        pass
+
+    def _selected_vids(self):
+        return [i.data(0, ctw._UID_ROLE) for i in self._tree_w.selectedItems()]
+
+    def _on_selection(self):
+        pass
+
+    def _push_overlay(self):
+        self.pushed += 1
+
+
+ctw.QMenu = FakeQMenu
+tw2 = TW2()
+tw2._tree_w.itemAt = lambda pos: tw2.items["a2"]
+FakeMenu.pick = t("選択")
+tw2._menu(QPoint(0, 0))
+texts = [a.text for a in FakeMenu.seen[-1]]
+check("tree row right-click: 選択 / 選択を解除 at the top",
+      texts[:2] == [t("選択"), t("選択を解除")], texts)
+check("… 選択 → that row selected alone (orange on the image)",
+      tw2.selected_vid() == "a2"
+      and [i.text(0) for i in tw2._tree_w.selectedItems()] == ["a2"]
+      and tw2.pushed >= 1)
+FakeMenu.pick = None
+tw2._menu(QPoint(0, 0))
+check("… 選択 greyed on the row already selected; 選択を解除 enabled",
+      not FakeMenu.seen[-1][0].enabled and FakeMenu.seen[-1][1].enabled)
+FakeMenu.pick = t("選択を解除")
+tw2._menu(QPoint(0, 0))
+check("… 選択を解除 → nothing selected",
+      tw2._tree_w.currentItem() is None and not tw2._tree_w.selectedItems())
+FakeMenu.pick = None
+tw2._menu(QPoint(0, 0))
+check("… then 選択を解除 greyed", not FakeMenu.seen[-1][1].enabled)
 
 print("ALL PASS" if not fails else f"FAILED: {fails}")
 sys.exit(1 if fails else 0)

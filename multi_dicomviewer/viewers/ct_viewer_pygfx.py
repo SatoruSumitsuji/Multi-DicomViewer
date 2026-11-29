@@ -10102,16 +10102,22 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         Target at the clicked sample, or hide this vessel (as on Windows)."""
         tgt_cb = getattr(self, "_coro_target_cb", None)
         hide_cb = getattr(self, "_coro_vessel_hide_cb", None)
-        if tgt_cb is None and hide_cb is None:
+        edit_cb = getattr(self, "_coro_resume_cb", None)
+        if tgt_cb is None and hide_cb is None and edit_cb is None:
             return
         menu = QMenu(self)
         a_set = menu.addAction(t("ここにターゲット設定")) if tgt_cb else None
+        # 編集 on the VR too (user 2026-11-29: right-click ▸ 編集 on a line)
+        a_edit = menu.addAction(t("編集 (Edit)")) if edit_cb else None
         a_hide = menu.addAction(t("この血管を非表示")) if hide_cb else None
+        gp = self.pane[which].canvas.mapToGlobal(QPoint(int(sx), int(sy)))
         try:
-            ch = menu.exec(self.pane[which].canvas.mapToGlobal(
-                QPoint(int(sx), int(sy))))
+            ch = menu.exec(gp)
         finally:
             self._reset_pointer_state()
+        if a_edit is not None and ch is a_edit:
+            self._cpr_tree_edit(which, sx, sy, None, vid, gp)
+            return
         if a_set is not None and ch is a_set:
             tvid, tidx = self._coronary_pick_sample_vr(which, sx, sy)
             if tvid is None:

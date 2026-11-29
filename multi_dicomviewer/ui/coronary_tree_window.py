@@ -1850,6 +1850,18 @@ class CoronaryTreeWindow(SnapDock):
             return None
         return _walk(self._tree_w.invisibleRootItem())
 
+    def select_row(self, vid: str) -> None:
+        """Select *vid*'s row alone (the tree's right-click ▸ 選択): it turns
+        orange on the image."""
+        it = self._item_for_vid(vid)
+        if it is None:
+            return
+        self._tree_w.clearSelection()
+        self._tree_w.setCurrentItem(it)
+        it.setSelected(True)
+        if self.selected_vid() == vid:
+            self._push_overlay()
+
     def select_vessel(self, vid: str) -> None:
         """Public (shell): select + highlight the tree row for *vid* — driven by a
         CLICK on that vessel's CPR line in the viewer (Coronary Tree / Territory
@@ -3175,6 +3187,14 @@ class CoronaryTreeWindow(SnapDock):
         self._activate_item_ct(it)      # 案A: operate on the clicked item's CT
         vid = it.data(0, _UID_ROLE) if it is not None else None
         menu = QMenu(self)
+        # 選択 / 選択を解除 (user 2026-11-29): the line selected = orange on
+        # the image (its right-click ▸ 編集 there); un-select from here too
+        cur = self.selected_vid()
+        a_sel = menu.addAction(t("選択"))
+        a_sel.setEnabled(vid is not None and vid != cur)
+        a_unsel = menu.addAction(t("選択を解除"))
+        a_unsel.setEnabled(bool(cur) or bool(self._tree_w.selectedItems()))
+        menu.addSeparator()
         role_menu = menu.addMenu(t("役割"))
         role_acts = {}
         for r in (*ROOT_ROLES, "branch"):
@@ -3200,6 +3220,12 @@ class CoronaryTreeWindow(SnapDock):
         a_man.setEnabled(any(self._tree.vessels[x].ctrl_manual is not None
                              for x in sel))
         chosen = menu.exec(self._tree_w.viewport().mapToGlobal(pos))
+        if chosen is a_sel and vid is not None:
+            self.select_row(vid)
+            return
+        if chosen is a_unsel:
+            self.select_vessel("")
+            return
         if chosen in (a_fin_on, a_fin_off):
             self._set_fin_traced(sel, chosen is a_fin_on)
             return
