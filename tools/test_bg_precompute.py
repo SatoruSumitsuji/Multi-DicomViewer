@@ -8,7 +8,7 @@ core.bg_precompute:
 - the result equals tracing it directly (trace_range);
 - the screen's thread stays free while the worker traces (a timer keeps
   ticking on time);
-- 一括描出 takes the finished line instead of tracing it again; a line not
+- 側枝抽出 takes the finished line instead of tracing it again; a line not
   queued is traced as before.
 Synthetic phantom only.
 
@@ -79,7 +79,7 @@ def main():
     rc = pc.wait(vol, dims, pts_c, timeout_s=300)
     check("wait() returns the line once traced", rc is not None and rc.ok)
 
-    # 一括描出 takes the cached line (no trace_range call of its own)
+    # 側枝抽出 takes the cached line (no trace_range call of its own)
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
     from PyQt6.QtWidgets import QApplication
     _app = QApplication.instance() or QApplication([])
@@ -89,7 +89,7 @@ def main():
     w = CTW.CoronaryTreeWindow.__new__(CTW.CoronaryTreeWindow)
     r1 = CTW.CoronaryTreeWindow._batch_precomputed(
         w, vol, dims, np.asarray(pts_a, float), None, lambda *a: None)
-    check("一括描出: the precomputed line is used",
+    check("側枝抽出: the precomputed line is used",
           r1 is not None and np.allclose(r1.ctrl, ra.ctrl))
     r2 = CTW.CoronaryTreeWindow._batch_precomputed(
         w, vol, dims, np.asarray([lad[0], lad[7]], float), None,

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""一括描出 with Draw(範囲内) / Draw(延長) lines (user 2026-11-29):
+"""側枝抽出 with Draw(範囲内) / Draw(延長) lines (user 2026-11-29):
 - order: 範囲内 first (trunks, then branches), then 延長, then the older
   unconnected lines (extended proximally to the tree, as before);
 - 範囲内: drawn between its points only; a branch whose start / end lies

@@ -177,19 +177,22 @@ class AutoTrackProgress:
     def update(self, stage, line_mm, total_mm, k=0, n=0, name="") -> None:
         if self._dlg is None:
             return
-        if stage == "autotree":              # 全冠動脈描出: its stage
-            s = t("全冠動脈描出：{s}…", s=name)
+        if stage == "autotree":              # 全自動抽出: its stage
+            s = t("全自動抽出：{s}…", s=name)
             self._dlg.setLabelText(s + "\n" + t("右クリックで停止"))
             QApplication.processEvents()
             return
         if stage == "batch_range":           # Draw(範囲内) line k of n
-            s = t("一括描出 {k} / {n}：「{nm}」の点と点の間を描画中…",
+            s = t("側枝抽出 {k} / {n}：「{nm}」の点と点の間を描画中…",
                   k=k, n=n, nm=name)
         elif stage == "batch_ext":           # Draw(延長): from its end
-            s = t("一括描出 {k} / {n}：「{nm}」を終点から延長中… {a:.0f} mm",
+            s = t("側枝抽出 {k} / {n}：「{nm}」を終点から延長中… {a:.0f} mm",
                   k=k, n=n, nm=name, a=line_mm)
-        elif stage == "batch":               # 一括描出: line k of n
-            s = t("一括描出 {k} / {n}：「{nm}」を近位へ追跡中… {a:.0f} mm",
+        elif stage == "recentre":            # 中心点補正: line k of n
+            s = t("中心点補正 {k} / {n}：「{nm}」を内腔の中心へ補正中…",
+                  k=k, n=n, nm=name)
+        elif stage == "batch":               # 側枝抽出: line k of n
+            s = t("側枝抽出 {k} / {n}：「{nm}」を近位へ追跡中… {a:.0f} mm",
                   k=k, n=n, nm=name, a=line_mm)
         elif stage == "trunk":
             s = t("幹を追跡中… {a:.0f} mm（合計 {b:.0f} mm）", a=line_mm,

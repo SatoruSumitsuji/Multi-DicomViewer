@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
-"""全冠動脈描出 UI flow (user 2026-11-28):
+"""全自動抽出 UI flow (user 2026-11-28):
 
   - the ostium window: LM → RCA (or LMなし: LAD → LCX → RCA) set at the
     crosshair one after another; スキップ / 戻る; 抽出開始 only when done
   - the extracted lines → the tree: LM / LAD / LCX / RCA roots, branches on
     their parents, 未接続 left loose, one NN.cpr.json each (auto_traced) in
     the AutoTree folder; 置き換える replaces the old tree (its files kept)
-  - the 全冠動脈描出 button next to 一括描出 (both viewers); the CPR seek
+  - the 全自動抽出 button next to 側枝抽出 (both viewers); the CPR seek
     buttons read ◀(A) / ▶(F) (|◀ / ▶| unchanged)
 
     python tools/test_autotree_flow.py
@@ -148,9 +148,10 @@ check("… a name already in the tree is not used twice (serial instead)",
 # ---- buttons -----------------------------------------------------------------
 for fn in ("ct_viewer.py", "ct_viewer_pygfx.py"):
     s = (ROOT / "multi_dicomviewer/viewers" / fn).read_text(encoding="utf-8")
-    check(f"{fn}: 全冠動脈描出 right of 一括描出",
-          0 < s.index('FitButton(t("全冠動脈描出"))')
-          - s.index('FitButton(t("一括描出"))') < 1500)
+    # user 2026-11-30: 全自動抽出 now LEFT of 側枝抽出 (right of Draw(延長))
+    check(f"{fn}: 全自動抽出 just left of 側枝抽出",
+          0 < s.index('FitButton(t("側枝抽出"))')
+          - s.index('FitButton(t("全自動抽出"))') < 1500)
     check(f"{fn}: ◀(A) / ▶(F), |◀ / ▶| unchanged",
           'FitButton("◀(A)")' in s and 'FitButton("▶(F)")' in s
           and 'FitButton("|◀")' in s and 'FitButton("▶|")' in s)

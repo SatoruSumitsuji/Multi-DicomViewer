@@ -4206,9 +4206,9 @@ class MainWindow(QMainWindow):
             self.coronary_auto_extend_report(viewer, out, name=nm, w=w)
         return out
 
-    # ---- 全冠動脈描出 (user 2026-11-28) ---------------------------------------
+    # ---- 全自動抽出 (user 2026-11-28) ---------------------------------------
     def coronary_auto_tree(self, viewer):
-        """「全冠動脈描出」 on *viewer*: set the ostia (LM, or LAD + LCX, and
+        """「全自動抽出」 on *viewer*: set the ostia (LM, or LAD + LCX, and
         RCA) at the centreline crossing one after another, then follow the
         whole tree with the Auto-Track (core.coronary_tracktree, v3) and
         register every line."""
@@ -4308,7 +4308,7 @@ class MainWindow(QMainWindow):
                 np.asarray(ax["dir"], float) if ax.get("dir") else None)
 
     def _rca_space_ostia(self, viewer):
-        """(RCA ostium, [LCA ostia]) for *viewer*'s CT: the last 全冠動脈描出's,
+        """(RCA ostium, [LCA ostia]) for *viewer*'s CT: the last 全自動抽出's,
         else the first points of the tree's RCA and LM / LAD / LCX root
         lines. (None, []) without an RCA."""
         import numpy as np
@@ -4358,7 +4358,7 @@ class MainWindow(QMainWindow):
         if rca is None:
             QMessageBox.information(
                 self, t("RCA想定空間"),
-                t("RCA の起始部がわかりません。全冠動脈描出で起始部を設定するか、"
+                t("RCA の起始部がわかりません。全自動抽出で起始部を設定するか、"
                   "役割 RCA の線を登録してください。"))
             return None
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
@@ -4422,7 +4422,7 @@ class MainWindow(QMainWindow):
         epi = self._autotree_epi(viewer)
         if epi is None:
             if QMessageBox.question(
-                    self, t("全冠動脈描出"),
+                    self, t("全自動抽出"),
                     t("この CT には左室 Epi がありません。Epi なしで抽出しますか？"
                       "\n（Epi を設定すると、心臓の外・弁輪の上へ出た線をそこで"
                       "止められます）")) \
@@ -4445,7 +4445,7 @@ class MainWindow(QMainWindow):
         if w._tree.vessels:
             box = QMessageBox(self)
             box.setIcon(QMessageBox.Icon.Question)
-            box.setWindowTitle(t("全冠動脈描出"))
+            box.setWindowTitle(t("全自動抽出"))
             box.setText(t("この CT にはツリー（{n} 本）があります。抽出した線で"
                           "置き換えますか？（今の .cpr.json は変更しません）",
                           n=len(w._tree.vessels)))
@@ -4481,7 +4481,7 @@ class MainWindow(QMainWindow):
             panes = getattr(viewer, "pane", None) or {}
             anchor = ([panes[k].canvas for k in ("A", "B") if k in panes]
                       or viewer)
-            with AutoTrackProgress(self, name=t("全冠動脈描出"),
+            with AutoTrackProgress(self, name=t("全自動抽出"),
                                    anchor=anchor) as pg:
                 res = track_coronary_tree(
                     vol, dims, ostia,
@@ -4494,7 +4494,7 @@ class MainWindow(QMainWindow):
                     cancel=pg.cancelled)
         except Exception as exc:                         # noqa: BLE001
             traceback.print_exc()
-            show_result(self, t("全冠動脈描出でエラーが発生しました: {e}",
+            show_result(self, t("全自動抽出でエラーが発生しました: {e}",
                                 e=f"{type(exc).__name__}: {exc}"), ok=False)
             return None
         try:                                 # RCA想定空間 follows this run
@@ -4513,15 +4513,15 @@ class MainWindow(QMainWindow):
         except Exception:                                # noqa: BLE001
             traceback.print_exc()
         if res.stop == "cancel":
-            show_result(self, t("全冠動脈描出を停止しました。"), ok=False)
+            show_result(self, t("全自動抽出を停止しました。"), ok=False)
             return None
         if res.stop == "no-seed":
-            show_result(self, t("全冠動脈描出：起始部の近くに造影された内腔が"
+            show_result(self, t("全自動抽出：起始部の近くに造影された内腔が"
                                 "見つかりません。十字を起始部の内腔の中心に合わせて"
                                 "やり直してください。"), ok=False)
             return None
         if not res.vessels:
-            show_result(self, t("全冠動脈描出：冠動脈が見つかりませんでした。"),
+            show_result(self, t("全自動抽出：冠動脈が見つかりませんでした。"),
                         ok=False)
             return None
         out = w.install_auto_tree(res.vessels, folder, series=series,
@@ -4540,7 +4540,7 @@ class MainWindow(QMainWindow):
         return out
 
     def coronary_batch_extend(self, viewer):
-        """「一括描出」 on *viewer* (user 2026-11-25): every unconnected branch
+        """「側枝抽出」 on *viewer* (user 2026-11-25): every unconnected branch
         line of its CT's tree is traced proximally to the tree (see
         CoronaryTreeWindow.batch_extend); the result in one dialog."""
         w = getattr(self, "_corotree_win", None)
@@ -4559,19 +4559,19 @@ class MainWindow(QMainWindow):
             pass
         n = len(w.batch_targets_to_tree())
         if not n:
-            show_result(self, t("一括描出：未接続の枝（末梢に置いた CPR 線）が"
+            show_result(self, t("側枝抽出：未接続の枝（末梢に置いた CPR 線）が"
                                 "ありません。"), ok=False)
             return None
         plans = w.batch_plans() if hasattr(w, "batch_plans") else []
         if not plans and not w._tree.roots():
-            show_result(self, t("一括描出：先に LM / LAD / LCX / RCA の CPR 線を"
+            show_result(self, t("側枝抽出：先に LM / LAD / LCX / RCA の CPR 線を"
                                 "描いて役割を設定してください。"), ok=False)
             return None
         try:
             panes = getattr(viewer, "pane", None) or {}
             anchor = ([panes[k].canvas for k in ("A", "B") if k in panes]
                       or viewer)
-            with AutoTrackProgress(self, name=t("一括描出"),
+            with AutoTrackProgress(self, name=t("側枝抽出"),
                                    anchor=anchor) as pg:
                 out = w.batch_extend(getattr(viewer, "_vol", None),
                                      getattr(viewer, "_dims", None),
@@ -4601,6 +4601,63 @@ class MainWindow(QMainWindow):
             d["reached"] for d in done) and not out.get("cancelled"))
         if plans and hasattr(viewer, "_cpr_plans_done"):
             viewer._cpr_plans_done(out)          # session lines: not pending
+        return out
+
+    def coronary_recentre(self, viewer):
+        """「中心点補正」 on *viewer* (user 2026-11-30): every CPR line of its
+        CT's tree with FinTrace × (LM / LAD / LCX / RCA and the branches)
+        moved onto its lumen centre (CoronaryTreeWindow.recentre_lines);
+        the result in one dialog."""
+        w = getattr(self, "_corotree_win", None)
+        if w is None or not hasattr(w, "recentre_lines"):
+            return None
+        from multi_dicomviewer.ui.autotrack_progress import (
+            AutoTrackProgress, show_result)
+        try:
+            pane = self._pane_of_viewer(viewer)
+            uid = (pane.shown_series_uid() or "") if pane is not None else ""
+            u = w.uid_for_series(uid) if (uid and hasattr(
+                w, "uid_for_series")) else ""
+            if u:
+                w._use_uid(u)
+        except Exception:                                # noqa: BLE001
+            pass
+        if not w.recentre_targets():
+            show_result(self, t("中心点補正：FinTrace が × の CPR 線が"
+                                "ありません。"), ok=False)
+            return None
+        try:
+            panes = getattr(viewer, "pane", None) or {}
+            anchor = ([panes[k].canvas for k in ("A", "B") if k in panes]
+                      or viewer)
+            with AutoTrackProgress(self, name=t("中心点補正"),
+                                   anchor=anchor) as pg:
+                out = w.recentre_lines(getattr(viewer, "_vol", None),
+                                       getattr(viewer, "_dims", None),
+                                       cancel=pg.cancelled,
+                                       progress=pg.update)
+        except Exception as exc:                         # noqa: BLE001
+            traceback.print_exc()
+            show_result(self, t("中心点補正でエラーが発生しました: {e}",
+                                e=f"{type(exc).__name__}: {exc}"), ok=False)
+            return None
+        if hasattr(viewer, "_cpr_retire_stale_copies"):
+            for path in (out.get("changed") or {}).values():
+                if path:
+                    try:
+                        viewer._cpr_retire_stale_copies(path)
+                    except Exception:                    # noqa: BLE001
+                        pass
+        self.coronary_overlay_refresh()
+        self.refresh_ct_mode_bars()
+        from multi_dicomviewer.ui.coronary_tree_window import (
+            CoronaryTreeWindow)
+        txt = CoronaryTreeWindow.recentre_text(out)
+        sb = self.statusBar() if hasattr(self, "statusBar") else None
+        if sb is not None:
+            sb.showMessage(txt.split("\n")[0], 15000)
+        show_result(self, txt, ok=not out.get("failed")
+                    and not out.get("cancelled"))
         return out
 
     def coronary_add_auto_branches(self, viewer, path: str, segments) -> list:

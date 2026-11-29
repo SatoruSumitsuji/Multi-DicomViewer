@@ -102,7 +102,7 @@ check("drawn distal → proximal: extended proximally, meets the LM line",
       (np.round(c2[-1], 1), r2.stop, r2.reached))
 
 # ---- a stretch the trace cannot follow clearly is left as DRAWN (user
-# 2026-11-29: 一括描出 went into the fine detail): a curved tube whose
+# 2026-11-29: 側枝抽出 went into the fine detail): a curved tube whose
 # middle 8 mm fades to a faint lumen that bulges 2 mm sideways (z) —
 # the trace would follow the bulge; start + end clicked on the tube
 from scipy import ndimage as _nd  # noqa: E402

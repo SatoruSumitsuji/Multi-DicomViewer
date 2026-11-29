@@ -1,4 +1,4 @@
-"""全冠動脈描出: set the coronary ostia by hand, one after another
+"""全自動抽出: set the coronary ostia by hand, one after another
 (user 2026-11-28).
 
 「LM起始部もしくはLAD/LCX起始部とRCA起始部を順に設定してください」 —
@@ -26,7 +26,7 @@ class OstiaDialog(QDialog):
 
     def __init__(self, parent, get_point, on_run, on_cancel=None):
         super().__init__(parent)
-        self.setWindowTitle(t("全冠動脈描出：起始部の設定"))
+        self.setWindowTitle(t("全自動抽出：起始部の設定"))
         self.setWindowFlag(Qt.WindowType.Tool, True)
         self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
         self.setModal(False)

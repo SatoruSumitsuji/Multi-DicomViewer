@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""A synthetic heart CT for the 全冠動脈描出 tests (no patient data):
+"""A synthetic heart CT for the 全自動抽出 tests (no patient data):
 an LV (half ellipsoid, apex at the bottom), an aorta, LM → LAD (a short
 stenosis gap) + LCX + a diagonal, an RCA outside the LV Epi down to a PD,
 a darker vein along the LAD and an occluded bright segment on the Epi;

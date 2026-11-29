@@ -105,7 +105,7 @@ class ExtendParams:
     # brighter than the ring just around it (≥ round_min_local_hu), near the
     # course (≤ round_max_ang), of a plausible size and connected.
     round_rescue: bool = True
-    # 一括描出 (distal → proximal, user 2026-11-25): only the line itself
+    # 側枝抽出 (distal → proximal, user 2026-11-25): only the line itself
     # (no side branches), and at "no clear trunk" the WIDER lumen is taken
     # instead of stopping (going proximally the wider one is the parent).
     trunk_only: bool = False
@@ -117,7 +117,7 @@ class ExtendParams:
     # accepted; the user deletes what is not wanted)
     fork_follow_straight: bool = False
     # a guided start that CONTINUES the same vessel (after a fork / a jump,
-    # 全冠動脈描出): its first mm still see side branches (user 2026-11-29:
+    # 全自動抽出): its first mm still see side branches (user 2026-11-29:
     # LCX proximal branches missed)
     seed_while_starting: bool = False
     # PEAK rescue (user 2026-11-26): when nothing is found with the
@@ -203,7 +203,7 @@ class ExtendResult:
     # [{c, r, ang, hu}] (world mm) — the user picks which one to follow
     fork: list = field(default_factory=list)
     # side branches seen along the trunk [{P, w, r, Q}] (also with
-    # trunk_only, which does not trace them) — 全冠動脈描出 queues them
+    # trunk_only, which does not trace them) — 全自動抽出 queues them
     seeds: list = field(default_factory=list)
 
 
@@ -1469,7 +1469,7 @@ def trace_to_tree(vol, dims, seed, targets, prm: ExtendParams | None = None,
                   near_mm: float = 4.5,
                   inside_mm: float = 1.6, orient=None,
                   log=None, from_end: bool = False) -> ToTreeResult:
-    """一括描出 (user 2026-11-25): a short line set at a branch's distal
+    """側枝抽出 (user 2026-11-25): a short line set at a branch's distal
     end (*seed*, 2–3 points, either order) is traced PROXIMALLY until it
     meets one of *targets* (the other lines of the tree, (N,3) each) — it
     stops when its centre comes within *reach_mm* of one (a branch point,

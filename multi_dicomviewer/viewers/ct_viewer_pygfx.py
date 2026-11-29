@@ -20167,39 +20167,27 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._cpr_draw_btn.setHelpToolTip(t(
             "Draw(範囲内)：始点・（任意の中点）・終点をクリックして右クリックで確定。"
             "最初の点が始点、最後の点が終点（点の右クリックで変更可）。SaveNext で"
-            "保存しておき、一括描出で点と点の間だけを描きます（終点から先へは延長し"
+            "保存しておき、側枝抽出で点と点の間だけを描きます（終点から先へは延長し"
             "ません）。Alt/Option を押しながらドラッグで選択中の表示ツールを使えます"))
         self._cpr_draw_btn.clicked.connect(
             lambda: self._coronary_draw_mode("range"))
         row.addWidget(self._cpr_draw_btn)
-        # Draw(延長) (user 2026-11-29): the same, then 一括描出 traces it on
+        # Draw(延長) (user 2026-11-29): the same, then 側枝抽出 traces it on
         # from the END in the drawn direction until it meets another line.
         self._cpr_draw_ext_btn = FitButton(t("Draw(延長)"))
         self._cpr_draw_ext_btn.setCheckable(True)
         self._cpr_draw_ext_btn.setHelpToolTip(t(
-            "Draw(延長)：Draw(範囲内) と同じく点を置いて保存し、一括描出で点と点の"
+            "Draw(延長)：Draw(範囲内) と同じく点を置いて保存し、側枝抽出で点と点の"
             "間を描いたあと、終点から描いた向き（近位→遠位でも遠位→近位でも）に"
             "Auto-Track で延長します。既存の CPR 線に出会えばそこで接続して止まります"))
         self._cpr_draw_ext_btn.clicked.connect(
             lambda: self._coronary_draw_mode("extend"))
         row.addWidget(self._cpr_draw_ext_btn)
-        # 一括描出 (user 2026-11-25): every unconnected branch line traced
-        # PROXIMALLY to the tree in one go (between Draw and Auto).
-        self._cpr_batch_btn = FitButton(t("一括描出"))
-        self._cpr_batch_btn.setHelpToolTip(t(
-            "一括描出：保存した CPR 線をまとめて描きます。① Draw(範囲内) の"
-            "線を点と点の間だけ描画（LM / LAD / LCX / RCA が先、次に"
-            "枝。始点か終点が既存の線上なら接続）② Draw(延長) の線を描画して終点"
-            "から Auto-Track で延長（既存の線に出会えば接続）③ 以前の未接続"
-            "の枝の線は従来どおり近位へ延長して接続。描けた線は ◯、描けなかった線は × で点はそのまま残ります"))
-        self._cpr_batch_btn.setStyleSheet(self._BTN_DIS)   # grey when off
-        self._cpr_batch_btn.clicked.connect(self._coro_batch_extend)
-        row.addWidget(self._cpr_batch_btn)
-        # 全冠動脈描出 (user 2026-11-28): the ostia by hand, then every
+        # 全自動抽出 (user 2026-11-28): the ostia by hand, then every
         # coronary line at once (inside the LV Epi shell + the RCA corridor)
-        self._cpr_autotree_btn = FitButton(t("全冠動脈描出"))
+        self._cpr_autotree_btn = FitButton(t("全自動抽出"))
         self._cpr_autotree_btn.setHelpToolTip(t(
-            "全冠動脈描出：LM（または LAD・LCX）と RCA の起始部をセンターライン"
+            "全自動抽出：LM（または LAD・LCX）と RCA の起始部をセンターライン"
             "交点で順に設定すると、左室 Epi 面のすぐ外側（RCA 近位〜中部は右房室"
             "間溝の範囲）で、起始部から内腔がつながる冠動脈をすべて自動で描出し"
             "ます。Epi 面の近くで、起始部とつながらない管状構造は「未接続」の線"
@@ -20207,6 +20195,32 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._cpr_autotree_btn.clicked.connect(
             lambda _c=False: self._coro_auto_tree())
         row.addWidget(self._cpr_autotree_btn)
+        # 側枝抽出 (user 2026-11-25): every unconnected branch line traced
+        # PROXIMALLY to the tree in one go (after 全自動抽出).
+        self._cpr_batch_btn = FitButton(t("側枝抽出"))
+        self._cpr_batch_btn.setHelpToolTip(t(
+            "側枝抽出：保存した CPR 線をまとめて描きます。① Draw(範囲内) の"
+            "線を点と点の間だけ描画（LM / LAD / LCX / RCA が先、次に"
+            "枝。始点か終点が既存の線上なら接続）② Draw(延長) の線を描画して終点"
+            "から Auto-Track で延長（既存の線に出会えば接続）③ 以前の未接続"
+            "の枝の線は従来どおり近位へ延長して接続。描けた線は ◯、描けなかった線は × で点はそのまま残ります"))
+        self._cpr_batch_btn.setStyleSheet(self._BTN_DIS)   # grey when off
+        self._cpr_batch_btn.clicked.connect(self._coro_batch_extend)
+        row.addWidget(self._cpr_batch_btn)
+        # 中心点補正 (user 2026-11-30): every CPR line with FinTrace ×
+        # (LM / LAD / LCX / RCA and the branches) moved onto its lumen centre
+        self._cpr_recentre_btn = FitButton(t("中心点補正"))
+        self._cpr_recentre_btn.setHelpToolTip(t(
+            "中心点補正：FinTrace が × の CPR 線すべて（LM / LAD / LCX / RCA "
+            "と枝）を、はっきり追える所だけ内腔の中心へ自動で寄せます（最大 "
+            "1.5 mm・隣の血管や太い内腔へは移りません）。はっきり追えない所"
+            "とずれがごく小さい所は線も編集点もそのまま残し、点は増やしません。"
+            "補正した区間だけ編集点を置き直し、元の点は「手動の点に戻す」で"
+            "戻せます"))
+        self._cpr_recentre_btn.setStyleSheet(self._BTN_DIS)   # grey when off
+        self._cpr_recentre_btn.clicked.connect(
+            lambda _c=False: self._coro_recentre())
+        row.addWidget(self._cpr_recentre_btn)
         # (Open VR moved to the 「VR:」 group right of Coronary: CPR — see
         # _cpr_vr_build_group, built in _build_lv_bar.)
         # Fit / Snap buttons REMOVED (user 2026-11-16): every edit point is
@@ -20249,9 +20263,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             "QPushButton:checked{background:#c2409a;color:white;}"
             + self._BTN_DIS)
         self._rca_space_btn.setHelpToolTip(t(
-            "RCA想定空間（全冠動脈描出で RCA が追跡される範囲：右房室間溝側の"
+            "RCA想定空間（全自動抽出で RCA が追跡される範囲：右房室間溝側の"
             "回廊＋左室 Epi の殻＋RCA 起始部の周り）を点線で表示します（短軸・"
-            "MPR）。起始部は直前の全冠動脈描出、なければツリーの RCA / LM 等の"
+            "MPR）。起始部は直前の全自動抽出、なければツリーの RCA / LM 等の"
             "線の始点から取ります。"))
         self._rca_space_btn.toggled.connect(self._rca_space_show_toggle)
         row.addWidget(self._rca_space_btn)
@@ -20264,7 +20278,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             "QPushButton:checked{background:#2a8fc4;color:white;}"
             + self._BTN_DIS)
         self._lca_space_btn.setHelpToolTip(t(
-            "LCA想定空間（全冠動脈描出で LAD / LCX が追跡される範囲：左室 Epi "
+            "LCA想定空間（全自動抽出で LAD / LCX が追跡される範囲：左室 Epi "
             "の内側 5 mm〜外側 20 mm、LCA 起始部から 45 mm 以内は外側の制限なし、"
             "弁輪面の上と心尖より下は除く）を水色の点線で表示します（短軸・MPR）。"
             "RCA想定空間と同時に表示できます。"))
@@ -20453,8 +20467,11 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             # (matches the LV trace buttons) while a CPR line is being drawn.
             self._cpr_draw_btns_sync(pend, self._BTN_DIS)
         if getattr(self, "_cpr_batch_btn", None) is not None:
-            # 一括描出: greyed out while drawing (user 2026-11-25)
+            # 側枝抽出: greyed out while drawing (user 2026-11-25)
             self._cpr_batch_btn.setEnabled(not pend)
+        if getattr(self, "_cpr_recentre_btn", None) is not None:
+            # 中心点補正: greyed out while drawing, like 側枝抽出
+            self._cpr_recentre_btn.setEnabled(not pend)
         if getattr(self, "_cpr_autotree_btn", None) is not None:
             # stays clickable while Draw is armed (user 2026-11-28:
             # CoronaryTreeモード arms Draw at once, so it was never usable);

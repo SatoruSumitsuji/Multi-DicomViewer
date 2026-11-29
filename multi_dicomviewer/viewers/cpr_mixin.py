@@ -676,7 +676,7 @@ class CPRMixin:
         if m is not None and m.get("_cpr_mode") in self._CPR_DRAW_MODES:
             out["draw_mode"] = m["_cpr_mode"]
             if m.get("_cpr_pending"):
-                out["batch_pending"] = True      # 一括描出 not run on it yet
+                out["batch_pending"] = True      # 側枝抽出 not run on it yet
         if m is not None and m.get("_cpr_manual"):
             out["ctrl_manual"] = [list(map(float, q)) for q in m["_cpr_manual"]]
         if m is not None:
@@ -740,7 +740,7 @@ class CPRMixin:
         """A Draw(範囲内) / (延長) line finished (user 2026-11-29: no waiting
         between lines): it is confirmed AS PLACED — no auto trace, no
         short-axis built (the centreline between the points, its centring
-        and the short-axis come with 一括描出 / when the line is opened) —
+        and the short-axis come with 側枝抽出 / when the line is opened) —
         and Draw stays armed. SaveNext saves it without a short-axis."""
         m["smooth"] = True                       # a CPR line is always splined
         m["_cpr_src"] = True                     # a CPR line (Exit removes it)
@@ -754,9 +754,9 @@ class CPRMixin:
             self._cpr_vr_line_update()
 
     def _cpr_plan_precompute(self, m) -> None:
-        """Queue the line through the confirmed points for 一括描出 in the
+        """Queue the line through the confirmed points for 側枝抽出 in the
         background worker process (core.bg_precompute) — the screen is not
-        slowed and nobody waits; 一括描出 takes the finished line."""
+        slowed and nobody waits; 側枝抽出 takes the finished line."""
         p3 = m.get("pts3d")
         vol = getattr(self, "_vol", None)
         if vol is None or not p3 or len(p3) < 2 or m.get("_cpr_auto"):
@@ -1175,7 +1175,7 @@ class CPRMixin:
 
     # ---- Draw(範囲内) / Draw(延長) (user 2026-11-29) ---------------------
     #: the two Draw modes: 範囲内 = the line between its points (start = the
-    #: first point, end = the last), 延長 = the same, then 一括描出 traces it
+    #: first point, end = the last), 延長 = the same, then 側枝抽出 traces it
     #: on FROM THE END in the drawn direction until it meets another line
     _CPR_DRAW_MODES = ("range", "extend")
 
@@ -1211,7 +1211,7 @@ class CPRMixin:
             b.setStyleSheet(sty.get("trace", "") if on else off_sty)
 
     def _cpr_plans_done(self, out) -> None:
-        """一括描出 drew these Draw(範囲内) / (延長) lines: the session's
+        """側枝抽出 drew these Draw(範囲内) / (延長) lines: the session's
         copies of their files no longer wait for it (a re-save would mark
         them 未描出 again)."""
         import os
@@ -1229,7 +1229,7 @@ class CPRMixin:
 
     def _cpr_mark_mode(self, m) -> None:
         """A NEW line (not a resumed / saved one) keeps the Draw mode it was
-        drawn in and waits for 一括描出 (pending)."""
+        drawn in and waits for 側枝抽出 (pending)."""
         if m.get("_cpr_src") or m.get("_cpr_saved") or m.get("_cpr_mode"):
             return
         m["_cpr_mode"] = self._cpr_draw_mode_get()
@@ -1288,7 +1288,7 @@ class CPRMixin:
         background, then build the short-axis from it. Shared by both viewers'
         _commit_draft. With Auto off this runs synchronously, as before.
         A Draw(範囲内) / (延長) line is only confirmed (_cpr_plan_confirm):
-        no waiting before the next line — 一括描出 does the rest."""
+        no waiting before the next line — 側枝抽出 does the rest."""
         self._cpr_mark_mode(m)
         if m.get("_cpr_pending"):
             self._cpr_plan_confirm(pane, m)
@@ -1646,7 +1646,7 @@ class CPRMixin:
 
     # ---- the RCA / LCA spaces (which = "rca" | "lca") -------------------
     def _space_obj(self, which):
-        """The *which* space of THIS CT (set by 全冠動脈描出 / its button),
+        """The *which* space of THIS CT (set by 全自動抽出 / its button),
         None when there is none or it belongs to another volume."""
         sp = getattr(self, f"_{which}_space", None)
         if sp is None:
@@ -3032,13 +3032,13 @@ class CPRMixin:
         return bool(shell.coronary_auto_extend(self, vid))
 
     def _coro_batch_extend(self):
-        """「一括描出」 (Draw ▸ 一括描出 ▸ Auto, user 2026-11-25): every
+        """「側枝抽出」 (Draw ▸ 側枝抽出 ▸ Auto, user 2026-11-25): every
         unconnected branch line (a few points set at a branch's distal end)
         is traced PROXIMALLY by Auto-Track until it meets the tree, one after
         another; FinTrace ◯ = reached its branch point, × = stopped."""
         if getattr(self, "_coronary_mpr_pending", False):
             self._cpr_autotrack_hint(t("描画中です。右クリックで線を確定してから"
-                                       "「一括描出」を押してください。"))
+                                       "「側枝抽出」を押してください。"))
             return None
         shell = (self._ct_mode_shell() if hasattr(self, "_ct_mode_shell")
                  else None)
@@ -3046,8 +3046,23 @@ class CPRMixin:
             return None
         return shell.coronary_batch_extend(self)
 
+    def _coro_recentre(self):
+        """「中心点補正」 (user 2026-11-30): every CPR line of this CT with
+        FinTrace × moved onto its lumen centre (MainWindow.coronary_recentre)."""
+        if getattr(self, "_coronary_mpr_pending", False):
+            d = getattr(self, "_draft", None)
+            if isinstance(d, dict) and len(d.get("pts") or []) >= 1:
+                self._cpr_autotrack_hint(t("描画中です。右クリックで線を確定して"
+                                           "から「中心点補正」を押してください。"))
+                return None
+        shell = (self._ct_mode_shell() if hasattr(self, "_ct_mode_shell")
+                 else None)
+        if shell is None or not hasattr(shell, "coronary_recentre"):
+            return None
+        return shell.coronary_recentre(self)
+
     def _coro_auto_tree(self):
-        """「全冠動脈描出」 (user 2026-11-28): set the ostia, then extract the
+        """「全自動抽出」 (user 2026-11-28): set the ostia, then extract the
         whole coronary tree (see MainWindow.coronary_auto_tree)."""
         import sys
         import traceback
@@ -3059,7 +3074,7 @@ class CPRMixin:
             # reason in a box, the status bar and the console
             print("[autotree] " + msg, file=sys.stderr, flush=True)
             self._cpr_autotrack_hint(msg)
-            QMessageBox.information(self.window(), t("全冠動脈描出"), msg)
+            QMessageBox.information(self.window(), t("全自動抽出"), msg)
             return None
 
         print("[autotree] clicked", file=sys.stderr, flush=True)
@@ -3067,7 +3082,7 @@ class CPRMixin:
             d = getattr(self, "_draft", None)
             if isinstance(d, dict) and len(d.get("pts") or []) >= 1:
                 return stop(t("描画中です。右クリックで線を確定してから"
-                              "「全冠動脈描出」を押してください。"))
+                              "「全自動抽出」を押してください。"))
             # Draw armed but nothing traced yet (CoronaryTreeモード arms it
             # on entry) → disarm it and go on
             self._coronary_mpr_pending = False
@@ -3079,14 +3094,14 @@ class CPRMixin:
         shell = (self._ct_mode_shell() if hasattr(self, "_ct_mode_shell")
                  else None)
         if shell is None or not hasattr(shell, "coronary_auto_tree"):
-            return stop(t("全冠動脈描出を開始できません（メイン画面が見つかりません）。"))
+            return stop(t("全自動抽出を開始できません（メイン画面が見つかりません）。"))
         try:
             dlg = shell.coronary_auto_tree(self)
         except Exception as e:                           # noqa: BLE001
             traceback.print_exc()
-            return stop(t("全冠動脈描出でエラーが発生しました: {e}", e=e))
+            return stop(t("全自動抽出でエラーが発生しました: {e}", e=e))
         if dlg is None:
-            return stop(t("全冠動脈描出を開始できません（CT 画像が読み込まれていません）。"))
+            return stop(t("全自動抽出を開始できません（CT 画像が読み込まれていません）。"))
         print("[autotree] ostium window at "
               f"{dlg.geometry().getRect()} visible={dlg.isVisible()}",
               file=sys.stderr, flush=True)

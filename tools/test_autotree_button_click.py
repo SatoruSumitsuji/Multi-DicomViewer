@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""全冠動脈描出 button (user 2026-11-28: 「何も起こりません」): a click on the
+"""全自動抽出 button (user 2026-11-28: 「何も起こりません」): a click on the
 real VTK viewer inside the real MainWindow opens the ostium window over the
 CT pane; an early stop is never silent (box + status bar + console).
 Synthetic CT, no patient data.

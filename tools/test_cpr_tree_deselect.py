@@ -226,6 +226,9 @@ class TW2:
     select_vessel = ctw.CoronaryTreeWindow.select_vessel
     selected_vid = ctw.CoronaryTreeWindow.selected_vid
     _item_for_vid = ctw.CoronaryTreeWindow._item_for_vid
+    editing_vid = ctw.CoronaryTreeWindow.editing_vid
+    edit_row = ctw.CoronaryTreeWindow.edit_row
+    edit_end = ctw.CoronaryTreeWindow.edit_end
 
     def __init__(self):
         self._tree_w = QTreeWidget()
@@ -238,6 +241,25 @@ class TW2:
             self._tree_w.addTopLevelItem(it)
             self.items[v] = it
         self.pushed = 0
+        self.calls = []
+        tw = self
+
+        class _V:                                # the source viewer
+            _coro_edit_vid = ""
+
+            def _ct_mode_auto(self, mode):
+                tw.calls.append(("mode", mode))
+
+            def _cpr_save_and_exit(self):
+                tw.calls.append(("save_exit", self._coro_edit_vid))
+                self._coro_edit_vid = ""
+
+        class _Sh:                               # the main window
+            def coronary_resume_edit(self, vid):
+                tw.calls.append(("resume", vid))
+                tw.viewer._coro_edit_vid = vid
+        self.viewer = _V()
+        self._shell = _Sh()
 
         class _T:
             vessels = {"a1": type("V", (), {"ctrl_manual": None})(),
@@ -246,6 +268,9 @@ class TW2:
 
     def _activate_item_ct(self, it):
         pass
+
+    def _source_viewer(self):
+        return self.viewer
 
     def _selected_vids(self):
         return [i.data(0, ctw._UID_ROLE) for i in self._tree_w.selectedItems()]
@@ -280,6 +305,34 @@ check("… 選択を解除 → nothing selected",
 FakeMenu.pick = None
 tw2._menu(QPoint(0, 0))
 check("… then 選択を解除 greyed", not FakeMenu.seen[-1][1].enabled)
+
+# ---- (user 2026-11-30) 編集 / 編集終了 under 選択 / 選択を解除 -------------
+texts = [a.text for a in FakeMenu.seen[-1]]
+check("tree row right-click: 編集 / 編集終了 right under 選択 / 選択を解除",
+      texts[:4] == [t("選択"), t("選択を解除"), t("編集"), t("編集終了")],
+      texts)
+check("… nothing being edited: 編集 enabled, 編集終了 greyed",
+      FakeMenu.seen[-1][2].enabled and not FakeMenu.seen[-1][3].enabled)
+FakeMenu.pick = t("編集")
+tw2._menu(QPoint(0, 0))
+check("… 編集 → the row selected, CoronaryTreeモード, its line resumed",
+      tw2.calls == [("mode", "coronary"), ("resume", "a2")]
+      and tw2.selected_vid() == "a2", tw2.calls)
+FakeMenu.pick = None
+tw2._menu(QPoint(0, 0))
+check("… while it is edited: 編集 greyed on it, 編集終了 enabled",
+      not FakeMenu.seen[-1][2].enabled and FakeMenu.seen[-1][3].enabled)
+tw2._tree_w.itemAt = lambda pos: tw2.items["a1"]
+tw2._menu(QPoint(0, 0))
+check("… 編集 still offered on another row",
+      FakeMenu.seen[-1][2].enabled)
+FakeMenu.pick = t("編集終了")
+tw2.calls.clear()
+tw2._menu(QPoint(0, 0))
+check("… 編集終了 → saved to its file and closed (Save&Exit)",
+      tw2.calls == [("save_exit", "a2")] and tw2.editing_vid() == "",
+      tw2.calls)
+FakeMenu.pick = None
 
 print("ALL PASS" if not fails else f"FAILED: {fails}")
 sys.exit(1 if fails else 0)

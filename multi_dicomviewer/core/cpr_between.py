@@ -1,4 +1,4 @@
-"""Draw(範囲内) / Draw(延長) for 一括描出 (user 2026-11-29): a start,
+"""Draw(範囲内) / Draw(延長) for 側枝抽出 (user 2026-11-29): a start,
 optional middle points and an end are placed and saved (SaveNext); the
 batch later draws each line between its points.
 
@@ -29,7 +29,7 @@ class RangeResult:
     kept_mm: float = 0.0              # left as the drawn line (not clear)
 
 
-# 一括描出 (user 2026-11-29): a stretch the trace cannot follow CLEARLY is
+# 側枝抽出 (user 2026-11-29): a stretch the trace cannot follow CLEARLY is
 # left as the line the user drew. Unclear = the centre clearly darker than
 # the line's own lumen (below bg + UNCLEAR_FRAC·(lumen − bg), the lumen =
 # the line's brighter quarter), or a gap the trace reported.
@@ -190,7 +190,7 @@ def keep_unclear(vol, dims, clicks, ctrl, path, gaps=()):
 
 
 def extend_params():
-    """The Auto-Track for Draw(延長) in 一括描出 (user 2026-11-29: not into
+    """The Auto-Track for Draw(延長) in 側枝抽出 (user 2026-11-29: not into
     the fine detail — only what it follows clearly): no bridging over a
     narrowing, no faint-peak / round-lumen rescue, a thin vessel (< 0.8 mm
     radius) or a low contrast ends it."""

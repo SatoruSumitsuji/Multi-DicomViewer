@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""全冠動脈 一括描出 core (user 2026-11-28) on a synthetic heart:
+"""全冠動脈 側枝抽出 core (user 2026-11-28) on a synthetic heart:
 
   LV (half ellipsoid, apex at the bottom) with myocardium + a bright cavity,
   an aorta above the base, LM → LAD (to the apex, with a short stenosis

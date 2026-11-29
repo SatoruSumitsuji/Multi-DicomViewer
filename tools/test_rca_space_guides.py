@@ -3,7 +3,7 @@
 - core.rca_space: the RCA's own space (the corridor round the right + the LV
   Epi shell + the ostium ball) — the RCA inside, the far left / chest wall
   outside; the dotted outline of a plane (marching squares, chained);
-- 全冠動脈描出 v3 limits the RCA by that space (not by the LV Epi distance);
+- 全自動抽出 v3 limits the RCA by that space (not by the LV Epi distance);
 - the Auto-Track the user runs no longer stops at a fork: the straightest
   lumen goes on, the others are traced like side branches;
 - the real VTK viewer: 心外膜 draws the Epi border on the MPR panes, the new
@@ -117,7 +117,7 @@ res = track_coronary_tree(PH["vol"], (S, S, S),
                           [("LM", PH["LM0"]), ("RCA", PH["RC0"])],
                           epi=PH["epi"], epi_origin_mm=(0, 0, 0),
                           apex=PH["apex"], axis_dir=(0, 0, 1))
-check("全冠動脈描出: the RCA space is built and returned",
+check("全自動抽出: the RCA space is built and returned",
       getattr(res, "rca_space", None) is not None and "rca_space" in res.log)
 R_ = [v for v in res.vessels if v.role == "RCA"]
 check("… the RCA followed inside it (no Epi-distance stop)",
@@ -147,7 +147,7 @@ check("… far off the Epi / the cavity / below the apex are out",
 near_o = PH["LM0"] + np.array([-25.0, 0, 8.0])   # near the ostium: free
 check("… round the LCA ostium the outer limit is lifted",
       bool(ls_.inside(near_o)[0]))
-check("全冠動脈描出 returns the LCA space too",
+check("全自動抽出 returns the LCA space too",
       getattr(res, "lca_space", None) is not None and "lca_space" in res.log)
 check("no Epi → no LCA space",
       build_lca_space(None, (0, 0, 0), (S, S, S), [PH["LM0"]]) is None)

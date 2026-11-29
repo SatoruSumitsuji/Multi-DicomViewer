@@ -1,4 +1,4 @@
-"""全冠動脈 一括描出 — extract the whole coronary tree at once (user 2026-11-28).
+"""全冠動脈 側枝抽出 — extract the whole coronary tree at once (user 2026-11-28).
 
 The user sets the ostia by hand (LM, or LAD + LCX when there is no LM, and
 RCA); everything else is automatic:

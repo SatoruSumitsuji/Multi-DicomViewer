@@ -86,9 +86,9 @@ class Vessel:
     #: derived again from parent + junction on load.
     anchor: np.ndarray | None = None
     #: Draw(範囲内) "range" / Draw(延長) "extend" (user 2026-11-29); "" = an
-    #: older line (一括描出 extends it proximally to the tree, as before)
+    #: older line (側枝抽出 extends it proximally to the tree, as before)
     draw_mode: str = ""
-    #: set with Draw(範囲内) / (延長) and saved, 一括描出 not run on it yet
+    #: set with Draw(範囲内) / (延長) and saved, 側枝抽出 not run on it yet
     batch_pending: bool = False
 
     def __post_init__(self):

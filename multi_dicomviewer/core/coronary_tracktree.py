@@ -1,4 +1,4 @@
-"""全冠動脈描出 v3 — the whole coronary tree by the CPR Auto-Track itself
+"""全自動抽出 v3 — the whole coronary tree by the CPR Auto-Track itself
 (user 2026-11-29).
 
 v2 (core.coronary_autotree) made centrelines of a thresholded lumen mask in
@@ -305,7 +305,7 @@ def build_lca_space(epi, epi_origin_mm, dims, lca_ost=(), apex=None,
                     axis_dir=None, prm: TrackTreeParams | None = None,
                     h: float = 1.0):
     """LCA想定空間 (user 2026-11-29): exactly where the LAD / LCX lines may
-    run in 全冠動脈描出 — not deeper than inside_mm in the Epi, not more
+    run in 全自動抽出 — not deeper than inside_mm in the Epi, not more
     than lca_out_mm outside it (no limit within ostium_free_mm of an LCA
     ostium), not on the base cap, not below the apex — as an RcaSpace-type
     mask for the dotted outline. None without an Epi."""

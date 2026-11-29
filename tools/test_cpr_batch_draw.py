@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""「一括描出」 (user 2026-11-25): every unconnected branch line of the tree
+"""「側枝抽出」 (user 2026-11-25): every unconnected branch line of the tree
 (a few points at a branch's distal end) is traced PROXIMALLY to the tree and
 connected there — FinTrace ◯ when it reached its branch point, × when it
 stopped (the next line still runs). The AutoTrace column is gone; the button
@@ -262,11 +262,11 @@ for f in ("ct_viewer.py", "ct_viewer_pygfx.py"):
     i_d = src.find("row.addWidget(self._cpr_draw_btn)")
     i_b = src.find("row.addWidget(self._cpr_batch_btn)")
     i_a = src.find("row.addWidget(self._cpr_auto_btn)")
-    check(f"{f}: 一括描出 between Draw and Auto",
-          0 < i_d < i_b < i_a and 'FitButton(t("一括描出"))' in src)
+    check(f"{f}: 側枝抽出 between Draw and Auto",
+          0 < i_d < i_b < i_a and 'FitButton(t("側枝抽出"))' in src)
     i_s = src.find("def _coronary_sync_ui")
     body = src[i_s:src.find("\n    def ", i_s + 10)]
-    check(f"{f}: 一括描出 greyed out while drawing (and LOOKS grey)",
+    check(f"{f}: 側枝抽出 greyed out while drawing (and LOOKS grey)",
           "self._cpr_batch_btn.setEnabled(not pend)" in body
           and "self._cpr_batch_btn.setStyleSheet(self._BTN_DIS)" in src)
 mw = (ROOT / "multi_dicomviewer" / "ui" / "main_window.py").read_text(

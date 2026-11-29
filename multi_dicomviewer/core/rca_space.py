@@ -1,7 +1,7 @@
 """RCA 想定空間 — where the RCA may run (user 2026-11-29).
 
 The LV Epi says nothing about RCA #1-3: they run in the right AV groove,
-outside the LV, often > 45 mm from its Epi. As in 全冠動脈描出 v2 the RCA
+outside the LV, often > 45 mm from its Epi. As in 全自動抽出 v2 the RCA
 gets its own space (the LCA never uses it):
 
 - the corridor: from the RCA ostium's side round the RIGHT (away from the

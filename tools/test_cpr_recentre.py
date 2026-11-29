@@ -1,0 +1,255 @@
+"""中心点補正 (user 2026-11-30): core.cpr_recentre.recentre_line moves a
+CPR line onto its lumen's centre; it does not jump to a neighbouring
+vessel; a fixed start stays. Synthetic phantoms only."""
+import sys
+from pathlib import Path
+
+import numpy as np
+from scipy import ndimage
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from multi_dicomviewer.core.cpr_recentre import recentre_line  # noqa: E402
+
+fails = []
+
+
+def check(name, ok, info=""):
+    print(("PASS " if ok else "FAIL ") + name + (f"  {info}" if info else ""))
+    if not ok:
+        fails.append(name)
+
+
+h = 0.4
+z, y, x = np.mgrid[0:40, 0:50, 0:120].astype(np.float32) * h
+CY, CZ = 9.0, 8.0
+
+
+def yc(xx):
+    return CY + 3.0 * np.sin(np.pi * xx / 40.0)
+
+
+tube = (y - yc(x)) ** 2 + (z - CZ) ** 2 <= 1.6 ** 2
+# a neighbouring vessel 4.2 mm away (centre to centre) along part of it
+nb = ((y - (yc(x) + 4.2)) ** 2 + (z - CZ) ** 2 <= 1.6 ** 2) & (x > 20) \
+    & (x < 30)
+v = np.where(tube | nb, 420.0, 40.0).astype(np.float32)
+v = ndimage.gaussian_filter(v, 0.35 / h)
+v += np.random.default_rng(3).normal(0, 10, v.shape).astype(np.float32)
+dims = (h, h, h)
+
+
+def off_centre(P):
+    return np.hypot(P[:, 1] - yc(P[:, 0]), P[:, 2] - CZ)
+
+
+xs = np.linspace(3.0, 44.0, 9)
+# drawn 1.0 mm off the centre (towards the neighbour), 0.5 mm high
+ctrl = np.column_stack([xs, yc(xs) + 1.0, np.full_like(xs, CZ + 0.5)])
+nc, path, mv, corr = recentre_line(v, dims, ctrl)
+inner = path[(path[:, 0] > 5) & (path[:, 0] < 42)]
+d = off_centre(inner)
+check("an off-centre line goes to the lumen centre (< 0.35 mm)",
+      float(d.max()) < 0.35, (round(float(d.max()), 2), round(mv, 2)))
+check("… not into the neighbouring vessel beside it",
+      float(np.abs(inner[:, 1] - yc(inner[:, 0])).max()) < 0.5)
+sp = np.linalg.norm(np.diff(nc, axis=0), axis=1)
+check("… new edit points along it, start → end, ≤ ~5 mm apart",
+      len(nc) >= 2 and np.all(np.diff(nc[:, 0]) > 0) and sp.max() < 5.2
+      and corr > 30.0, (len(nc), round(float(sp.max()), 1), round(corr)))
+nc2, path2, _m, _c = recentre_line(v, dims, ctrl, keep_start=True)
+check("keep_start: the first point stays (on its parent line)",
+      np.allclose(nc2[0], ctrl[0]) and np.allclose(path2[0], ctrl[0]))
+check("… the rest centred all the same",
+      float(off_centre(path2[(path2[:, 0] > 8) & (path2[:, 0] < 42)]).max())
+      < 0.35)
+# a centred line: only noise to correct → left exactly as it was
+c0 = np.column_stack([xs, yc(xs), np.full_like(xs, CZ)])
+n0, p0, mv0, _c = recentre_line(v, dims, c0)
+check("a line on the centre already: unchanged (same edit points, moved 0)",
+      mv0 == 0.0 and np.array_equal(n0, c0), round(mv0, 2))
+# no lumen (the line drawn in the background): left exactly as it is
+bgc = np.column_stack([xs, np.full_like(xs, 17.0), np.full_like(xs, 3.0)])
+nb_, pb, mvb, _c = recentre_line(v, dims, bgc)
+check("no lumen round it: unchanged (moved 0, the same points)",
+      mvb == 0.0 and np.array_equal(nb_, bgc), round(mvb, 3))
+
+# ---- a stretch not clearly seen keeps the drawn line AND its points (user
+# 2026-11-30: 無理して修正しない / 分かりづらい所に点を増やさない): the
+# tube's middle 8 mm fades to a faint lumen
+faint = (x > 17.0) & (x < 25.0)
+vf = np.where(tube, np.where(faint, 140.0, 420.0), 40.0).astype(np.float32)
+vf = ndimage.gaussian_filter(vf, 0.35 / h)
+vf += np.random.default_rng(5).normal(0, 10, vf.shape).astype(np.float32)
+ncf, pf, mvf, corrf = recentre_line(vf, dims, ctrl)
+from multi_dicomviewer.core.centerline import CenterLine  # noqa: E402
+drawn = CenterLine.from_points(ctrl, step_mm=0.25).points
+# the CPR line is the spline through the new edit points
+spf = CenterLine.from_points(ncf, step_mm=0.25).points
+mid = spf[(spf[:, 0] > 18.0) & (spf[:, 0] < 24.0)]
+dmid = max(float(np.linalg.norm(drawn - q, axis=1).min()) for q in mid)
+check("faint stretch: the line there stays as drawn (< 0.2 mm)",
+      len(mid) and dmid < 0.2, round(dmid, 3))
+# inside it only the drawn points (the join points sit at its edges)
+in_f = [q for q in ctrl if 17.0 < q[0] < 25.0]
+in_n = [q for q in ncf if 17.0 < q[0] < 25.0]
+check("… its drawn edit points kept exactly, no point added inside",
+      len(in_n) == len(in_f)
+      and all(any(np.allclose(q, r) for r in in_n) for q in in_f),
+      (len(in_f), len(in_n)))
+clr = spf[((spf[:, 0] > 5) & (spf[:, 0] < 12)) | ((spf[:, 0] > 30)
+                                                 & (spf[:, 0] < 42))]
+check("… the clear parts centred (< 0.35 mm)",
+      float(off_centre(clr).max()) < 0.35, round(float(off_centre(clr).max()),
+                                                  2))
+check("… one line, edit points start → end",
+      bool(np.all(np.diff(ncf[:, 0]) > 0)),
+      np.round(ncf[:, 0], 1).tolist())
+st = np.linalg.norm(np.diff(spf, axis=0), axis=1)
+check("… no step where the corrected part meets the kept part",
+      float(st.max()) < 0.6, round(float(st.max()), 2))
+
+# ---- the tree window: 中心点補正 on every FinTrace × line -------------------
+import json  # noqa: E402
+import os  # noqa: E402
+import tempfile  # noqa: E402
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+_home = tempfile.mkdtemp()
+os.environ["HOME"] = os.environ["USERPROFILE"] = _home
+from multi_dicomviewer.core.coronary_territory import CoronaryTree  # noqa: E402
+from multi_dicomviewer.core.centerline import CenterLine  # noqa: E402
+from multi_dicomviewer.ui import coronary_tree_window as ctw  # noqa: E402
+
+CTW = ctw.CoronaryTreeWindow
+VOL = v                                          # the phantom above
+
+
+class _Sig:
+    def __init__(self):
+        self.n = 0
+
+    def emit(self):
+        self.n += 1
+
+
+class TW:
+    recentre_targets = CTW.recentre_targets
+    recentre_lines = CTW.recentre_lines
+    recentre_text = staticmethod(CTW.recentre_text)
+    _run_line = CTW._run_line
+    _set_vessel_ctrl = CTW._set_vessel_ctrl
+    _cpr_file_with = staticmethod(CTW._cpr_file_with)
+    _read_cpr = staticmethod(CTW._read_cpr)
+    _write_cpr = staticmethod(CTW._write_cpr)
+    BATCH_LINE_TIMEOUT_S = 60.0
+
+    def __init__(self):
+        self._tree = CoronaryTree()
+        self.paths = {}
+        self.pushed = 0
+        self._last_batch = "x"
+        self.treeChanged = _Sig()
+
+    def _bundle(self):
+        return {"paths": self.paths}
+
+    def _populate(self):
+        pass
+
+    def _push_overlay(self):
+        self.pushed += 1
+
+
+def _line(c):
+    return CenterLine.from_points(c, step_mm=0.5).points
+
+
+tw = TW()
+tr = tw._tree
+fold = tempfile.mkdtemp()
+for vid, c, fin in (("lad", ctrl, False), ("ok", ctrl.copy(), True)):
+    ves = tr.add_root(vid, vid.upper(), "LAD", _line(c))
+    ves.ctrl = np.asarray(c, float)
+    ves.fin_traced = fin
+    p = os.path.join(fold, vid + ".cpr.json")
+    d0 = {"format": "MDV-CPR", "ctrl": np.asarray(c).tolist()}
+    if fin:
+        d0["fin_traced"] = True
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump(d0, f)
+    tw.paths[vid] = p
+pend = tr.add_root("pend", "PEND", "RCA", _line(ctrl))
+pend.ctrl = ctrl.copy()
+pend.batch_pending = True
+check("中心点補正 targets: the FinTrace × lines only (◯ and a Draw line "
+      "not drawn yet left out)", tw.recentre_targets() == ["lad"],
+      tw.recentre_targets())
+prog = []
+out = tw.recentre_lines(VOL, dims, progress=lambda *a: prog.append(a))
+lad = tr.vessels["lad"]
+dl = off_centre(lad.points[(lad.points[:, 0] > 5) & (lad.points[:, 0] < 42)])
+check("… the × line now on its lumen centre (tree line)",
+      float(dl.max()) < 0.35 and [d["vid"] for d in out["done"]] == ["lad"],
+      round(float(dl.max()), 2))
+check("… FinTrace stays ×; the points before kept for 手動の点に戻す",
+      not lad.fin_traced and lad.ctrl_manual is not None
+      and np.allclose(lad.ctrl_manual, ctrl))
+fd = json.load(open(tw.paths["lad"], encoding="utf-8"))
+check("… its .cpr.json rewritten (new ctrl + ctrl_manual)",
+      np.allclose(fd["ctrl"], np.asarray(lad.ctrl).round(4), atol=1e-3)
+      and np.allclose(fd["ctrl_manual"], ctrl, atol=1e-3)
+      and not fd.get("fin_traced"))
+check("… the ◯ line and the pending line untouched",
+      np.allclose(tr.vessels["ok"].ctrl, ctrl)
+      and np.allclose(pend.ctrl, ctrl)
+      and json.load(open(tw.paths["ok"], encoding="utf-8"))["ctrl"]
+      == ctrl.tolist())
+check("… progress per line, the tree refreshed",
+      prog and prog[0][0] == "recentre" and prog[0][3:5] == (1, 1)
+      and tw.pushed == 1 and tw.treeChanged.n == 1)
+txt = CTW.recentre_text(out)
+check("… the result text names the line", "LAD" in txt, txt)
+check("stop before a line: nothing done, cancelled",
+      tw.recentre_lines(VOL, dims, cancel=lambda: True)["cancelled"])
+
+cen = tr.add_root("cen", "CEN", "RCA", _line(c0))
+cen.ctrl = c0.copy()
+pc = os.path.join(fold, "cen.cpr.json")
+with open(pc, "w", encoding="utf-8") as f:
+    json.dump({"format": "MDV-CPR", "ctrl": c0.tolist()}, f)
+tw.paths["cen"] = pc
+raw0 = open(pc, encoding="utf-8").read()
+out2 = tw.recentre_lines(VOL, dims)
+check("a × line with nothing clear to correct: 補正なし, line + file untouched",
+      "CEN" in out2["unchanged"] and np.array_equal(cen.ctrl, c0)
+      and cen.ctrl_manual is None
+      and open(pc, encoding="utf-8").read() == raw0
+      and "cen" not in out2["changed"], out2["unchanged"])
+check("… named in the result text", "CEN" in CTW.recentre_text(out2))
+
+# ---- the CPR row: the buttons in the order the user asked -----------------
+ROOT = Path(__file__).resolve().parents[1]
+for f in ("ct_viewer.py", "ct_viewer_pygfx.py"):
+    src = (ROOT / "multi_dicomviewer" / "viewers" / f).read_text(
+        encoding="utf-8")
+    order = [src.find(f"row.addWidget(self.{b})") for b in (
+        "_cpr_draw_btn", "_cpr_draw_ext_btn", "_cpr_autotree_btn",
+        "_cpr_batch_btn", "_cpr_recentre_btn", "_cpr_auto_btn",
+        "_cpr_epi_show_btn", "_rca_space_btn")]
+    check(f"{f}: Draw(範囲内) Draw(延長) 全自動抽出 側枝抽出 中心点補正 "
+          "Auto Epi RCA想定空間", all(o > 0 for o in order)
+          and order == sorted(order), order)
+    check(f"{f}: the labels 全自動抽出 / 側枝抽出 / 中心点補正",
+          'FitButton(t("全自動抽出"))' in src
+          and 'FitButton(t("側枝抽出"))' in src
+          and 'FitButton(t("中心点補正"))' in src
+          and "self._coro_recentre()" in src
+          and "self._cpr_recentre_btn.setEnabled(not pend)" in src
+          and "一括描出" not in src and "全冠動脈描出" not in src)
+mw = (ROOT / "multi_dicomviewer" / "ui" / "main_window.py").read_text(
+    encoding="utf-8")
+check("shell: coronary_recentre runs it under the stop button",
+      "def coronary_recentre" in mw and "w.recentre_lines(" in mw)
+
+print("ALL PASS" if not fails else f"{len(fails)} FAIL: {fails}")
+sys.exit(1 if fails else 0)

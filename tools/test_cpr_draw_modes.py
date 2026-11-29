@@ -2,7 +2,7 @@
 """Draw(範囲内) / Draw(延長) (user 2026-11-29):
 - two exclusive Draw buttons on the Coronary row (both viewers); the armed
   one is red; the other switches the mode and Draw stays armed;
-- each NEW line keeps the mode it was drawn in and waits for 一括描出
+- each NEW line keeps the mode it was drawn in and waits for 側枝抽出
   (pending) — saved in its .cpr.json, back on load, and in the Coronary
   Tree (Vessel + .corotree.json, 「未描出（範囲内）/（延長）」);
 - the end points' right-click 「始点にする」/「終点にする」 swap start / end
@@ -164,7 +164,7 @@ class FakePC:
 BG._PC = FakePC()
 v._vol = np.zeros((4, 4, 4), np.float32)
 v._cpr_finish_trace("A", mp)
-check("… its line queued for the background worker (一括描出 takes it)",
+check("… its line queued for the background worker (側枝抽出 takes it)",
       len(FakePC.jobs) == 1 and FakePC.jobs[0][2][0] == [10.0, 10.0, 10.0],
       FakePC.jobs)
 check("finished Draw(範囲内) line: no auto trace, no short-axis built",

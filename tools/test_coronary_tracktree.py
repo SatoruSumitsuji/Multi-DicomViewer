@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""全冠動脈描出 v3 (core.coronary_tracktree, the Auto-Track tree) on the
+"""全自動抽出 v3 (core.coronary_tracktree, the Auto-Track tree) on the
 synthetic heart (tools/autotree_phantom.py, no patient data), and the
 calcium-aware lumen centre of the Auto-Track (cpr_autoextend.calc_centre,
 user 2026-11-29).

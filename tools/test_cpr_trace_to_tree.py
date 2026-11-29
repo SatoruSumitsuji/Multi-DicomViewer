@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""一括描出 core: trace_to_tree (user 2026-11-25). A short line at a
+"""側枝抽出 core: trace_to_tree (user 2026-11-25). A short line at a
 branch's distal end is traced PROXIMALLY until it meets the tree (stops
 ~1–2 mm short of the branch point); the seed may be given in either order;
 an occluded branch stops on its way (not reached); at a confluence with a

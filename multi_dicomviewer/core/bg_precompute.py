@@ -7,9 +7,9 @@ ONE separate worker process at below-normal priority — a thread would share
 the interpreter lock with the screen (the path search holds it for long
 stretches) and make it stutter. The volume goes to the worker once, through
 shared memory (copied off the screen's thread); each line is a small job.
-一括描出 then takes a finished line from the cache (or waits for the one
+側枝抽出 then takes a finished line from the cache (or waits for the one
 being traced) instead of tracing it again. If the worker cannot be started
-the cache stays empty and 一括描出 traces as before.
+the cache stays empty and 側枝抽出 traces as before.
 
     pc = get_precompute()
     pc.submit(vol, dims, pts)              # after a line is confirmed
