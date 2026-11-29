@@ -103,6 +103,14 @@ class TrackTreeParams:
     thin_dark_frac: float = 0.4
     thin_branch_r_mm: float = 1.0
     seed_min_r_mm: float = 0.6      # side branches this thin are traced too
+    # one line per vessel (user 2026-11-29: short lines tangled in one
+    # lumen): a line coming this near another line (outside the zone of its
+    # own start) ends ON it — as the single Auto-Track stops at an
+    # existing CPR line
+    # (a wide lumen: a parallel line 2 mm off the centre is still inside;
+    # a branch is 4 mm off its parent 8 mm out even at 30 deg)
+    meet_mm: float = 2.5
+    meet_free_mm: float = 8.0       # round the line's own start: no meeting
     dark_own_steps: int = 4         # a branch's own steps before 'darker'
     fold_chord_frac: float = 0.3    # end-to-start chord / length below → drop
     # a plate (an atrial wall rim / trabeculae, Hessian at 1 mm: one strong
@@ -362,6 +370,22 @@ def build_lca_space(epi, epi_origin_mm, dims, lca_ost=(), apex=None,
     return RcaSpace(ok, lo, h, info)
 
 
+def _dense(lines, step=0.5):
+    """All points of *lines* with gaps filled every *step* mm."""
+    out = []
+    for P in lines or []:
+        P = np.asarray(P, float).reshape(-1, 3)
+        if len(P) == 1:
+            out.append(P)
+        for a, b in zip(P[:-1], P[1:]):
+            n = max(1, int(np.ceil(np.linalg.norm(b - a) / step)))
+            t = np.linspace(0.0, 1.0, n + 1)[:-1, None]
+            out.append(a + t * (b - a))
+        if len(P) > 1:
+            out.append(P[-1:])
+    return np.vstack(out) if out else np.zeros((0, 3))
+
+
 def track_coronary_tree(vol, dims, ostia, epi=None, epi_origin_mm=None,
                         apex=None, axis_dir=None,
                         prm: TrackTreeParams | None = None,
@@ -467,13 +491,14 @@ def _run(vol, dims, ostia, epi, epi_origin_mm, apex, axis_dir, prm,
         order[0] += 1
         heapq.heappush(queue, (depth, order[0], item))
 
-    def known_lines(excl_near=None):
+    def known_lines(excl_near=None, free=None):
+        free = prm.branch_free_mm if free is None else free
         K = [ln["pts"] for ln in lines]
         if excl_near is None:
             return K
         out_ = []
         for P in K:
-            m = np.linalg.norm(P - excl_near, axis=1) > prm.branch_free_mm
+            m = np.linalg.norm(P - excl_near, axis=1) > free
             # split a line where it is cut out (no false bridges)
             if m.all():
                 out_.append(P)
@@ -538,6 +563,14 @@ def _run(vol, dims, ostia, epi, epi_origin_mm, apex, axis_dir, prm,
             if why is not None:
                 st["hit"] = why
                 return False
+            K = st.get("K")
+            if K is not None and len(K):
+                dk = np.linalg.norm(K - q, axis=1)
+                k = int(np.argmin(dk))
+                if dk[k] <= prm.meet_mm:
+                    st["hit"] = "met_line"
+                    st["meet"] = K[k].copy()
+                    return False
             hu = float(_peak_hu(V, q[None])[0])
             own = not branch or len(st["hist"]) >= prm.dark_own_steps
             rec = float(np.median(st["hist"][-10:])) if own else hu
@@ -636,6 +669,9 @@ def _run(vol, dims, ostia, epi, epi_origin_mm, apex, axis_dir, prm,
             cur["base"] = _arc(pts)
             st["hit"] = None
             known = known_lines(excl)
+            st["K"] = _dense(known if excl is None else
+                             known_lines(excl, prm.meet_free_mm))
+            st["meet"] = None
             try:
                 res = ax.extend_vessel(vol, dims, np.asarray(pts),
                                        ep if first else ep_cont,
@@ -648,7 +684,14 @@ def _run(vol, dims, ostia, epi, epi_origin_mm, apex, axis_dir, prm,
             guided = first = False
             add = (list(res.trunk.path[1:]) if res.trunk is not None
                    else [])
-            if st["hit"] is not None and st["hit"] != "darker":
+            if st["hit"] == "met_line" and st.get("meet") is not None:
+                # end ON the line met (a junction), not beside it
+                Qm = st["meet"]
+                while add and float(np.linalg.norm(
+                        np.asarray(add[-1]) - Qm)) <= prm.meet_mm + 1.0:
+                    add.pop()
+                add.append(Qm)
+            elif st["hit"] is not None and st["hit"] != "darker":
                 while add and bad(np.asarray(add[-1])) is not None:
                     add.pop()
             added = _arc([pts[-1]] + add) if add else 0.0
@@ -684,6 +727,10 @@ def _run(vol, dims, ostia, epi, epi_origin_mm, apex, axis_dir, prm,
                     guided, fails = True, 0
                     continue
                 stop = "darker"
+                break
+            if st["hit"] == "met_line":
+                stop = "met-line"
+                stats["met_line"] = stats.get("met_line", 0) + 1
                 break
             if st["hit"] is not None:
                 stop = "space:" + st["hit"]
@@ -880,7 +927,7 @@ def _run(vol, dims, ostia, epi, epi_origin_mm, apex, axis_dir, prm,
                 continue
             info["plate"] = round(pf, 2)
             others = [ln["pts"] for ln in lines]
-            if ax._duplicate(pts, others):
+            if ax._duplicate(pts, others, tol=prm.meet_mm, frac=0.4):
                 stats["dropped_dup"] += 1
                 note_drop("dup", it, pts)
                 continue

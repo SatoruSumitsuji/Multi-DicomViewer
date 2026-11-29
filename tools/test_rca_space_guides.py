@@ -196,6 +196,38 @@ check("… the log says why any branch was dropped",
       isinstance(res2.log.get("dropped"), list)
       and all("why" in d_ and "at" in d_ for d_ in res2.log["dropped"]))
 
+# ---- 2d. one line per vessel (user 2026-11-29: short lines tangled) ------
+# a line coming within meet_mm of another ends ON it (a junction), as the
+# single Auto-Track stops at an existing CPR line; no two lines share a
+# lumen past their start zones
+from multi_dicomviewer.core.coronary_tracktree import _dense  # noqa: E402
+
+res3 = track_coronary_tree(PH["vol"], (S, S, S),
+                           [("LM", PH["LM0"]), ("RCA", PH["RC0"]),
+                            ("LAD", lad[12]), ("LCX", lcx[8])],
+                           epi=PH["epi"], epi_origin_mm=(0, 0, 0),
+                           apex=PH["apex"], axis_dir=(0, 0, 1))
+st3 = {(ln["role"], ln["stop"]) for ln in res3.log["lines"]}
+met = [v_ for v_ in res3.vessels
+       if any(ln["stop"] == "met-line" and ln["role"] == v_.role
+              and abs(ln["length_mm"] - v_.length_mm) < 0.6
+              for ln in res3.log["lines"])]
+check("the LM's LAD meets the LAD line started further down: it ends ON it",
+      len(met) >= 1 and min(float(np.linalg.norm(
+          _dense([w.points for w in res3.vessels if w is not met[0]])
+          - met[0].points[-1], axis=1).min()) for _ in [0]) < 0.3, st3)
+shared = 0
+for i_, v_ in enumerate(res3.vessels):
+    P_ = v_.points
+    sa_ = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P_, axis=0), axis=1))]
+    m_ = (sa_ > 8.0) & (sa_ < sa_[-1] - 3.0)
+    oth = [w.points for j_, w in enumerate(res3.vessels) if j_ != i_]
+    if m_.any() and oth:
+        K_ = _dense(oth)
+        shared += int(sum(float(np.linalg.norm(K_ - q, axis=1).min()) < 2.0
+                          for q in P_[m_]))
+check("… no stretch of two lines in one lumen", shared == 0, shared)
+
 # ---- 3. forks: followed, not asked ----------------------------------------
 mp = ax.manual_params()
 check("the user's Auto-Track: no fork question, forks followed",
