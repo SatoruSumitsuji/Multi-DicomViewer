@@ -118,8 +118,17 @@ check("the diagonal hangs on the LAD", len(br) == 1
       and br[0].junction is not None, [(b.parent, b.junction) for b in br])
 check("the 未接続 line is unconnected", len(tr.unconnected()) == 1)
 files = sorted(os.listdir(F))
-check("one NN.cpr.json each in the AutoTree folder",
-      files == [f"{i:02d}.cpr.json" for i in range(1, 7)], files)
+check("one .cpr.json each: LM / LAD / LCX / RCA by name, branches NN",
+      files == ["01.cpr.json", "02.cpr.json", "LAD.cpr.json", "LCX.cpr.json",
+                "LM.cpr.json", "RCA.cpr.json"], files)
+nm = {v.role: (v.name, w._display_name(v)) for v in tr.vessels.values()
+      if v.role != "branch"}
+check("the root lines are NAMED after their role (no question)",
+      all(nm[r] == (r, r) for r in ("LM", "LAD", "LCX", "RCA")), nm)
+with open(os.path.join(F, "LAD.cpr.json"), encoding="utf-8") as f:
+    rec_lad = json.load(f)
+check("… the name is in the file (detail_name)",
+      rec_lad.get("detail_name") == "LAD", rec_lad.get("detail_name"))
 with open(os.path.join(F, files[0]), encoding="utf-8") as f:
     rec = json.load(f)
 check("… MDV-CPR, auto_traced, the CT's series",
@@ -130,6 +139,11 @@ check("all lines marked auto_traced",
 check("the summary names the counts", "6" in w._hint.text(), w._hint.text())
 out2 = w.install_auto_tree(V[:2], os.path.join(D, "AutoTree_y"), replace=False)
 check("追加する: added to the tree", len(tr.vessels) == 8, len(tr.vessels))
+fy = sorted(os.listdir(os.path.join(D, "AutoTree_y")))
+check("… a name already in the tree is not used twice (serial instead)",
+      fy == ["01.cpr.json", "02.cpr.json"]
+      and sorted(w._display_name(v) for v in tr.vessels.values()).count(
+          "LAD") == 1, fy)
 
 # ---- buttons -----------------------------------------------------------------
 for fn in ("ct_viewer.py", "ct_viewer_pygfx.py"):
@@ -239,8 +253,11 @@ t2 = w2._tree
 r2 = sorted(v.role for v in t2.vessels.values() if v.role != "branch")
 check("end to end: LM / LAD / LCX / RCA registered", r2 == ["LAD", "LCX", "LM", "RCA"],
       (r2, results))
-check("end to end: one 未接続 line (the occluded segment)",
-      len(t2.unconnected()) == 1, len(t2.unconnected()))
+check("end to end (Auto-Track tree): no loose lines",
+      len(t2.unconnected()) == 0, len(t2.unconnected()))
+check("end to end: the roots named LM / LAD / LCX / RCA",
+      sorted(w2._display_name(v) for v in t2.vessels.values()
+             if v.role != "branch") == ["LAD", "LCX", "LM", "RCA"])
 sub_d = [d for d in os.listdir(E2E) if d.startswith("AutoTree_")]
 fl = sorted(os.listdir(os.path.join(E2E, sub_d[0]))) if sub_d else []
 check("files in a new AutoTree_<date> folder (+ autotree_log.json)",
@@ -251,8 +268,9 @@ if "autotree_log.json" in fl:
               encoding="utf-8") as f:
         lg = json.load(f)
     check("… the log: thresholds, stages, parameters, lines (no patient data)",
-          lg.get("format") == "MDV-AutoTree-log" and "thr_hu" in lg["log"]
-          and "judged" in lg["log"] and "params" in lg
+          lg.get("format") == "MDV-AutoTree-log"
+          and lg["log"].get("method", "").startswith("auto-track")
+          and "stats" in lg["log"] and "max_seconds" in lg["params"]
           and len(lg["lines"]) == len(t2.vessels), sorted(lg))
 check("the stages were shown, the result reported",
       progs and any(s == "autotree" for s, _n in progs[0].stages)

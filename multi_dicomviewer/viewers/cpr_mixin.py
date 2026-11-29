@@ -1378,11 +1378,7 @@ class CPRMixin:
             except Exception:                    # noqa: BLE001
                 pass
         self._cpr_epi_show = on
-        if self._cpr is not None:
-            try:
-                self._refresh()
-            except Exception:                    # noqa: BLE001
-                pass
+        self._guides_redraw()
 
     def _cpr_epi_btn_refresh(self) -> None:
         """CPR row → Epi greyed out while this CT has no Epi border (user
@@ -1407,6 +1403,151 @@ class CPRMixin:
             b.blockSignals(True)
             b.setChecked(bool(on))
             b.blockSignals(False)
+
+    # ---- Epi line + RCA 想定空間 on the MPR panes too (user 2026-11-29) ------
+    #: the RCA space outline (dotted)
+    _RCA_SPACE_RGB = (255, 120, 210)
+
+    def _guides_redraw(self) -> None:
+        """Repaint both panes after a guide (Epi / RCA space) was toggled."""
+        try:
+            self._refresh()
+        except Exception:                        # noqa: BLE001
+            pass
+        for k in ("A", "B"):
+            try:
+                if hasattr(self, "_redraw_guides"):
+                    self._redraw_guides(k)
+                p = getattr(self, "pane", {}).get(k)
+                if p is not None and hasattr(p, "render"):
+                    p.render()
+                elif p is not None and hasattr(p, "update"):
+                    p.update()
+            except Exception:                    # noqa: BLE001
+                pass
+
+    def _guide_mpr_plane(self, key):
+        """(o, u, v, n) of MPR pane *key*, or None (not a 3-D MPR plane: 2-D
+        mode, the CPR short axis on A, a VR pane)."""
+        if getattr(self, "_mode", "3D") != "3D":
+            return None
+        if self._cpr is not None and key == "A":
+            return None
+        if (getattr(self, "_vr_on", None) or {}).get(key):
+            return None
+        try:
+            u, v, n = (np.asarray(x, float) for x in self._axes_for(key))
+            o = np.asarray(self._pc[key], float)
+        except Exception:                        # noqa: BLE001
+            return None
+        return o, u, v, n
+
+    def _mpr_epi_section_out(self, key) -> list:
+        """The Epi border on MPR pane *key* as 2-point segments in its output
+        (x, y) mm — [] when 心外膜 is off / no Epi / not an MPR plane."""
+        if not getattr(self, "_cpr_epi_show", False):
+            return []
+        pl = self._guide_mpr_plane(key)
+        if pl is None:
+            return []
+        surf = self._cpr_epi_surface()
+        if surf is None:
+            return []
+        o, u, v, n = pl
+        try:
+            segs = surf.plane_section(o, n)
+        except Exception:                        # noqa: BLE001
+            return []
+        return [((float((a - o) @ u), float((a - o) @ v)),
+                 (float((b - o) @ u), float((b - o) @ v))) for a, b in segs]
+
+    def _rca_space_obj(self):
+        """The RCA space of THIS CT (set by 全冠動脈描出 / the RCA想定空間
+        button), None when there is none or it belongs to another volume."""
+        sp = getattr(self, "_rca_space", None)
+        if sp is None:
+            return None
+        if getattr(self, "_rca_space_vol_id", None) != id(
+                getattr(self, "_vol", None)):
+            return None
+        return sp
+
+    def _rca_space_set(self, sp) -> None:
+        self._rca_space = sp
+        self._rca_space_vol_id = id(getattr(self, "_vol", None))
+        self._rca_space_cache = {}
+
+    def _rca_space_polys(self, o, u, v, n) -> list:
+        """The RCA space outline on the plane (o; u, v) as polylines of
+        (a, b) mm along u / v (cached per plane)."""
+        sp = self._rca_space_obj()
+        if sp is None:
+            return []
+        key = tuple(np.round(np.r_[o, u, v], 2).tolist())
+        cache = getattr(self, "_rca_space_cache", None)
+        if cache is None:
+            cache = self._rca_space_cache = {}
+        if key not in cache:
+            try:
+                cache[key] = sp.section(o, u, v, n)
+            except Exception:                    # noqa: BLE001
+                cache[key] = []
+            if len(cache) > 16:
+                cache.pop(next(iter(cache)))
+        return cache[key]
+
+    def _mpr_rca_section_out(self, key) -> list:
+        """RCA想定空間 on MPR pane *key*: polylines in its output (x, y) mm."""
+        if not getattr(self, "_rca_space_show", False):
+            return []
+        pl = self._guide_mpr_plane(key)
+        if pl is None:
+            return []
+        return self._rca_space_polys(*pl)
+
+    def _cpr_rca_section_2d(self) -> list:
+        """RCA想定空間 on the CPR short axis: polylines in (du, dv) mm."""
+        if not getattr(self, "_rca_space_show", False) or self._cpr is None:
+            return []
+        try:
+            o, u, vv, n = (np.asarray(x, float) for x in self._cpr_frame())
+        except Exception:                        # noqa: BLE001
+            return []
+        return self._rca_space_polys(o, u, vv, n)
+
+    def _rca_space_show_toggle(self, on) -> None:
+        """RCA想定空間: show / hide the RCA space (dotted) on the short axis
+        and the MPR panes; built on first use from the ostia (the last
+        全冠動脈描出, else the tree's RCA / LCA root lines) and the Epi."""
+        on = bool(on)
+        if on and self._rca_space_obj() is None:
+            sp = None
+            try:
+                win = self.window()
+                shell = win if hasattr(win, "rca_space_for") else None
+                if shell is None:
+                    from PyQt6.QtWidgets import QApplication
+                    for w in QApplication.topLevelWidgets():
+                        if hasattr(w, "rca_space_for"):
+                            shell = w
+                            break
+                if shell is not None:
+                    sp = shell.rca_space_for(self)
+            except Exception:                    # noqa: BLE001
+                import traceback
+                traceback.print_exc()
+                sp = None
+            if sp is None:
+                on = False
+            else:
+                self._rca_space_set(sp)
+        self._rca_space_show = on
+        b = getattr(self, "_rca_space_btn", None)
+        if b is not None and b.isChecked() != on:
+            b.blockSignals(True)
+            b.setChecked(on)
+            b.blockSignals(False)
+        self._guides_redraw()
 
     def _cpr_epi_section_2d(self) -> list:
         """The Epi border on the current short-axis section as 2-point
@@ -2855,7 +2996,10 @@ class CPRMixin:
                        if k in panes] or self)
             with AutoTrackProgress(self.window(), anchor=anchor) as pg:
                 pg_ref["pg"] = pg
+                from multi_dicomviewer.core.cpr_autoextend import (
+                    manual_params)
                 res = extend_vessel(self._vol, self._dims, p3,
+                                    prm=manual_params(),
                                     cancel=pg.cancelled, progress=pg.update,
                                     on_step=on_step, guided=guided)
             trunk_mm = 0.0

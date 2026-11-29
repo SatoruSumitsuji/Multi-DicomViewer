@@ -871,6 +871,7 @@ class _Overlay(QWidget):
             return
         if v._cl_on and not v._lv_cross_paint_suppressed():
             self._paint_cross(p, key, w, h)
+        self._paint_guides(p, key)
         self._paint_coronary(p, key, w, h)
         self._paint_measures(p, key, w, h)
         self._paint_cpr_forks(p, key)
@@ -1356,6 +1357,16 @@ class _Overlay(QWidget):
             ax_, ay_ = v._cpr_offset_to_screen(*a)
             bx_, by_ = v._cpr_offset_to_screen(*b)
             p.drawLine(QPointF(ax_, ay_), QPointF(bx_, by_))
+        rsp = v._cpr_rca_section_2d()             # RCA想定空間 (dotted)
+        if rsp:
+            pen = QPen(QColor(*v._RCA_SPACE_RGB, 230), 1.6)
+            pen.setStyle(Qt.PenStyle.DashLine)
+            p.setPen(pen)
+            for P_ in rsp:
+                pts = [QPointF(*v._cpr_offset_to_screen(float(x), float(y)))
+                       for x, y in P_]
+                for q0, q1 in zip(pts[:-1], pts[1:]):
+                    p.drawLine(q0, q1)
         epi = v._cpr_epi_section_2d()             # CPR row → Epi (short axis)
         if epi:
             p.setPen(QPen(QColor(*v._CPR_EPI_RGB), 1.6))
@@ -1378,6 +1389,31 @@ class _Overlay(QWidget):
             p.setPen(QPen(QColor(255, 217, 0, 220), 1.6))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawEllipse(QPointF(cx, cy), 5.0, 5.0)
+
+    def _paint_guides(self, p, key):
+        """The Epi border (心外膜, solid green) and the RCA想定空間 outline
+        (dotted) on MPR pane *key* (mirrors the VTK _redraw_guides)."""
+        v = self._v
+        try:
+            epi = v._mpr_epi_section_out(key)
+            rsp = v._mpr_rca_section_out(key)
+        except Exception:                                # noqa: BLE001
+            return
+        if epi:
+            p.setPen(QPen(QColor(*v._CPR_EPI_RGB, 230), 1.6))
+            for (a, b) in epi:
+                ax_, ay_ = v._world_to_screen(key, *a)
+                bx_, by_ = v._world_to_screen(key, *b)
+                p.drawLine(QPointF(ax_, ay_), QPointF(bx_, by_))
+        if rsp:
+            pen = QPen(QColor(*v._RCA_SPACE_RGB, 230), 1.6)
+            pen.setStyle(Qt.PenStyle.DashLine)
+            p.setPen(pen)
+            for P_ in rsp:
+                pts = [QPointF(*v._world_to_screen(key, float(x), float(y)))
+                       for x, y in P_]
+                for q0, q1 in zip(pts[:-1], pts[1:]):
+                    p.drawLine(q0, q1)
 
     def _paint_coronary(self, p, key, w, h):
         """Coronary Tree overlay: every visible vessel's world-mm centreline
@@ -20174,10 +20210,24 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             "QPushButton:checked{background:#2e8b57;color:white;}"
             + self._BTN_DIS)
         self._cpr_epi_show_btn.setHelpToolTip(t(
-            "Epi 境界の表示・非表示（左ペインの短軸像のみ）。このCTに Epi 境界が"
+            "Epi 境界の表示・非表示（短軸像と MPR）。このCTに Epi 境界が"
             "ある場合、自動トレースで中抜き丸になる編集点は Epi 面上に置かれます。"))
         self._cpr_epi_show_btn.toggled.connect(self._cpr_epi_show_toggle)
         row.addWidget(self._cpr_epi_show_btn)
+        # RCA想定空間 (user 2026-11-29): where the RCA may run, dotted on the
+        # short axis and the MPR panes (built from the ostia + the Epi)
+        self._rca_space_btn = FitButton(t("RCA想定空間"))
+        self._rca_space_btn.setCheckable(True)
+        self._rca_space_btn.setStyleSheet(
+            "QPushButton:checked{background:#c2409a;color:white;}"
+            + self._BTN_DIS)
+        self._rca_space_btn.setHelpToolTip(t(
+            "RCA想定空間（全冠動脈描出で RCA が追跡される範囲：右房室間溝側の"
+            "回廊＋左室 Epi の殻＋RCA 起始部の周り）を点線で表示します（短軸・"
+            "MPR）。起始部は直前の全冠動脈描出、なければツリーの RCA / LM 等の"
+            "線の始点から取ります。"))
+        self._rca_space_btn.toggled.connect(self._rca_space_show_toggle)
+        row.addWidget(self._rca_space_btn)
         # 腔除外: seed a bright chamber (LV/RV) to exclude from the lumen snap.
         self._cpr_excl_btn = FitButton(t("腔除外"))
         self._cpr_excl_btn.setCheckable(True)

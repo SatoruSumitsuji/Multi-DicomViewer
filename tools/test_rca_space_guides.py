@@ -1,0 +1,263 @@
+# -*- coding: utf-8 -*-
+"""RCA想定空間 + the Epi line on the MPR panes (user 2026-11-29):
+- core.rca_space: the RCA's own space (the corridor round the right + the LV
+  Epi shell + the ostium ball) — the RCA inside, the far left / chest wall
+  outside; the dotted outline of a plane (marching squares, chained);
+- 全冠動脈描出 v3 limits the RCA by that space (not by the LV Epi distance);
+- the Auto-Track the user runs no longer stops at a fork: the straightest
+  lumen goes on, the others are traced like side branches;
+- the real VTK viewer: 心外膜 draws the Epi border on the MPR panes, the new
+  RCA想定空間 button (right of 心外膜) draws the space dotted on the MPR
+  panes and the CPR short axis; both viewers have the button.
+Synthetic data (tools/autotree_phantom.py), no patient data.
+
+    python tools/test_rca_space_guides.py
+"""
+import math
+import os
+import sys
+import tempfile
+import traceback
+
+HOME = tempfile.mkdtemp()
+os.environ["HOME"] = HOME
+os.environ["USERPROFILE"] = HOME
+os.environ.setdefault("QT_QPA_PLATFORM", "windows")
+from pathlib import Path  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+import numpy as np  # noqa: E402
+from PyQt6.QtWidgets import QApplication, QMessageBox  # noqa: E402
+
+app = QApplication.instance() or QApplication([])
+sys.excepthook = lambda *a: traceback.print_exception(*a)
+from multi_dicomviewer.core import settings  # noqa: E402
+
+assert str(settings.SETTINGS_DIR).startswith(HOME)
+boxes = []
+for nm in ("information", "warning", "critical", "question"):
+    setattr(QMessageBox, nm, staticmethod(
+        lambda *a, **k: (boxes.append(a), QMessageBox.StandardButton.Ok)[1]))
+
+from multi_dicomviewer.core import cpr_autoextend as ax  # noqa: E402
+from multi_dicomviewer.core.rca_space import (build_rca_space,  # noqa: E402
+                                               contour_polylines, dashes)
+from tools.autotree_phantom import PHANTOM as PH, rca, lad, surf  # noqa: E402
+
+fails = []
+
+
+def check(name, ok, info=""):
+    print(("PASS " if ok else "FAIL ") + name, "" if ok else info)
+    if not ok:
+        fails.append(name)
+
+
+S = PH["S"]
+# ---- 1. the space ------------------------------------------------------------
+sp = build_rca_space(PH["vol"], (S, S, S), PH["RC0"], [PH["LM0"]],
+                     epi=PH["epi"], epi_origin_mm=(0, 0, 0), apex=PH["apex"],
+                     axis_dir=(0, 0, 1))
+check("built (corridor + shell + ostium ball)", sp is not None
+      and sp.info["corridor_ml"] > 0, None if sp is None else sp.info)
+check("the whole RCA (AV groove 14 mm off the LV Epi, down to the PD) is in",
+      sp.inside(np.asarray(rca)).all(), sp.inside(np.asarray(rca)).mean())
+far_r = surf(20, 84.0, off=60.0)            # 60 mm out on the right: no
+far_l = surf(160, 70.0, off=30.0)           # left side, 30 mm out: no
+low = np.array([PH["CX"] + 40, PH["CY"], PH["ZA"] - 30.0])
+check("far outside / the LCA side / below the heart are out",
+      not sp.inside(np.array([far_r, far_l, low])).any(),
+      sp.inside(np.array([far_r, far_l, low])))
+check("no Epi → no space (None)",
+      build_rca_space(PH["vol"], (S, S, S), PH["RC0"], [], epi=None) is None)
+pol = sp.section(np.array([50.0, 50, 84.0]), np.array([1.0, 0, 0]),
+                 np.array([0.0, 1, 0]), np.array([0, 0, 1.0]))
+check("a plane through it → its outline as chained polylines",
+      len(pol) >= 1 and max(len(p) for p in pol) > 50, [len(p) for p in pol])
+check("a plane missing it → nothing",
+      sp.section(np.array([50.0, 50, 400.0]), np.array([1.0, 0, 0]),
+                 np.array([0.0, 1, 0]), np.array([0, 0, 1.0])) == [])
+yy, xx = np.mgrid[0:40, 0:40]
+disc = (np.hypot(yy - 20, xx - 20) <= 10).astype(float)
+cp = contour_polylines(disc, 0.5)
+L = sum(float(np.linalg.norm(np.diff(p, axis=0), axis=1).sum()) for p in cp)
+check("marching squares: one closed ring for a disc (≈ 2πr)",
+      len(cp) == 1 and abs(L - 2 * math.pi * 10.5) < 4.0
+      and np.allclose(cp[0][0], cp[0][-1]), (len(cp), L))
+dd = dashes(cp, 1.5, 1.0)
+check("dotted: dashes of 1.5 mm, gaps of 1 mm", 20 <= len(dd) <= 30
+      and all(np.linalg.norm(b - a) <= 1.5 + 1e-6 for a, b in dd), len(dd))
+
+# ---- 2. the tree uses it for the RCA ----------------------------------------
+from multi_dicomviewer.core.coronary_tracktree import (  # noqa: E402
+    track_coronary_tree)
+
+res = track_coronary_tree(PH["vol"], (S, S, S),
+                          [("LM", PH["LM0"]), ("RCA", PH["RC0"])],
+                          epi=PH["epi"], epi_origin_mm=(0, 0, 0),
+                          apex=PH["apex"], axis_dir=(0, 0, 1))
+check("全冠動脈描出: the RCA space is built and returned",
+      getattr(res, "rca_space", None) is not None and "rca_space" in res.log)
+R_ = [v for v in res.vessels if v.role == "RCA"]
+check("… the RCA followed inside it (no Epi-distance stop)",
+      R_ and R_[0].length_mm > 140 and res.rca_space.inside(
+          R_[0].points).all(), [round(v.length_mm) for v in R_])
+src = (ROOT / "multi_dicomviewer/core/coronary_tracktree.py").read_text(
+    encoding="utf-8")
+check("… the RCA guard is the space (outside_rca_space)",
+      '"outside_rca_space"' in src and "rspace.inside(q)" in src)
+
+# ---- 3. forks: followed, not asked ----------------------------------------
+mp = ax.manual_params()
+check("the user's Auto-Track: no fork question, forks followed",
+      mp.ask_at_fork is False and mp.fork_follow_straight is True)
+n = 160
+S2 = 0.25
+z, y, x = np.meshgrid(np.arange(n) * S2, np.arange(120) * S2,
+                      np.arange(120) * S2, indexing="ij")
+fv = np.full(z.shape, 20.0, np.float32)
+# a Y: a trunk along z, at z = 15 two equal branches ±25° in x
+tr = (np.hypot(x - 15, y - 15) <= 1.4) & (z <= 15.5)
+fv[tr] = 420.0
+for sgn in (1, -1):
+    t_ = np.clip(z - 15.0, 0, None)
+    cx = 15 + sgn * t_ * math.tan(math.radians(25))
+    fv[(np.hypot(x - cx, y - 15) <= 1.3) & (z >= 15)] = 420.0
+fv += np.random.default_rng(2).normal(0, 10, fv.shape).astype(np.float32)
+ctrl = np.array([[15.0, 15, 3.0], [15.0, 15, 7.0]])
+r_old = ax.extend_vessel(fv, (S2, S2, S2), ctrl, ax.ExtendParams())
+r_new = ax.extend_vessel(fv, (S2, S2, S2), ctrl, mp)
+check("before: the line stopped at the fork and asked",
+      r_old.stop == "fork" and len(r_old.fork) >= 2, (r_old.stop, r_old.fork))
+z_new = r_new.trunk.path[-1][2] if r_new.trunk is not None else 0
+check("now: it goes on past the fork + the other lumen is a branch",
+      r_new.stop != "fork" and z_new > 30.0 and len(r_new.branches) >= 1,
+      (r_new.stop, round(float(z_new), 1), len(r_new.branches)))
+for f in ("multi_dicomviewer/viewers/cpr_mixin.py",
+          "multi_dicomviewer/ui/coronary_tree_window.py"):
+    check(f"{f}: runs the Auto-Track with manual_params()",
+          "manual_params()" in (ROOT / f).read_text(encoding="utf-8"))
+
+# ---- 4. the real VTK viewer --------------------------------------------------
+from multi_dicomviewer.core.dicom_io import LoadedSeries  # noqa: E402
+from multi_dicomviewer.core.lv_measure import LVModel  # noqa: E402
+from multi_dicomviewer.core.study_model import Modality  # noqa: E402
+from multi_dicomviewer.ui.main_window import MainWindow  # noqa: E402
+from multi_dicomviewer.viewers import ct_viewer as ctv  # noqa: E402
+
+m = MainWindow()
+m.show()
+s = LoadedSeries(modality=Modality.CT, volume=PH["vol"].astype(np.int16),
+                 spacing_mm=(S, S), cine_fps=None, window=800.0, level=200.0,
+                 slice_mm=S, patient_basis=None, series_uid="rs-uid")
+v = ctv.CTViewer()
+v.load_series(s, "r")
+v._set_mode("3D")
+v.setParent(m._panes[0])
+v.show()
+for _ in range(5):
+    app.processEvents()
+# an LV Epi surface for 心外膜 (the phantom's ellipsoid)
+CX, CY, ZA, RE = PH["CX"], PH["CY"], PH["ZA"], PH["RE"]
+ZB = 80.0
+mdl = LVModel(n_planes=8)
+mdl.set_axis(np.array([CX + 1.0, CY, ZB]), np.array([CX - 1.0, CY, ZB]),
+             np.array([CX, CY, ZA]))
+mdl.epi_tent = True
+
+
+def r_of(zz):
+    return RE * math.sqrt(max(0.0, 1.0 - ((zz - ZB) / (ZB - ZA)) ** 2))
+
+
+for phi in mdl.plane_angles():
+    ts = np.linspace(ZB - ZA, 0.0, 80)
+    a_ = [mdl.axis.to_world(phi, r_of(ZA + t), t) for t in ts]
+    b_ = [mdl.axis.to_world(phi + 180, r_of(ZA + t), t) for t in ts[::-1]]
+    mdl.set_long_axis_contour(phi, np.asarray(a_ + b_), which="epi")
+mdl.build()
+v._lvv_epi_surf = mdl.epi
+# the planes through the LV
+v._pc["A"] = np.array([CX, CY, 60.0])
+v._pc["B"] = np.array([CX, CY, 60.0])
+
+
+def cells(k):
+    return v.pane[k].guide_mapper.GetInput().GetNumberOfCells()
+
+
+v._redraw_guides("A")
+check("guides off → nothing on the MPR panes", cells("A") == 0
+      and cells("B") == 0)
+v._cpr_epi_show_btn.setEnabled(True)
+v._cpr_epi_show_btn.click()
+for _ in range(3):
+    app.processEvents()
+ca, cb = cells("A"), cells("B")
+check("心外膜 on → the Epi border on BOTH MPR panes", ca >= 20 and cb >= 20,
+      (ca, cb, boxes[-1:]))
+v._cpr_epi_show_btn.click()
+v._redraw_guides("A")
+check("心外膜 off → gone", cells("A") == 0)
+btns = [v._cpr_epi_show_btn, v._rca_space_btn]
+row = v._cpr_epi_show_btn.parentWidget().layout()
+check("RCA想定空間 sits right of 心外膜",
+      row.indexOf(btns[1]) == row.indexOf(btns[0]) + 1,
+      (row.indexOf(btns[0]), row.indexOf(btns[1])))
+# the button builds the space from the last run's ostia + the Epi
+m._autotree_epi = lambda viewer: (PH["epi"], (0.0, 0.0, 0.0), PH["apex"],
+                                  np.array([0.0, 0, 1]))
+v._autotree_ostia = [("LM", PH["LM0"]), ("RCA", PH["RC0"])]
+v._pc["A"] = np.array([CX, CY, 84.0])
+v._rca_space_btn.click()
+for _ in range(3):
+    app.processEvents()
+check("RCA想定空間 on → built and shown (checked)",
+      v._rca_space_btn.isChecked() and v._rca_space_obj() is not None,
+      boxes[-1:])
+check("… dotted outline on the MPR panes", cells("A") >= 30
+      and cells("B") >= 30, (cells("A"), cells("B")))
+v._rca_space_btn.click()
+v._redraw_guides("A")
+check("RCA想定空間 off → gone", cells("A") == 0
+      and not v._rca_space_btn.isChecked())
+# no RCA ostium anywhere → a message, stays off
+v._rca_space_set(None)
+v._autotree_ostia = []
+nb = len(boxes)
+v._rca_space_btn.click()
+check("no RCA ostium → message, stays off",
+      len(boxes) == nb + 1 and not v._rca_space_btn.isChecked())
+
+
+# the CPR short axis
+class Pts:
+    def __init__(self):
+        self.points = np.array([[70.0, 72.0, 84.0]])
+        self.tangents = np.array([[0.0, 0, 1.0]])
+
+
+v._rca_space_set(sp)
+v._rca_space_show = True
+saved = v._cpr
+v._cpr = {"idx": 0, "cl": Pts(), "u": [np.array([1.0, 0, 0])],
+          "v": [np.array([0.0, 1, 0])]}
+try:
+    rs2 = v._cpr_rca_section_2d()
+finally:
+    v._cpr = saved
+check("short axis: the RCA space outline of that section", len(rs2) >= 1,
+      len(rs2))
+for f in ("ct_viewer.py", "ct_viewer_pygfx.py"):
+    t_ = (ROOT / "multi_dicomviewer/viewers" / f).read_text(encoding="utf-8")
+    check(f"{f}: RCA想定空間 button + short axis + MPR drawing",
+          'FitButton(t("RCA想定空間"))' in t_
+          and "toggled.connect(self._rca_space_show_toggle)" in t_
+          and "_cpr_rca_section_2d()" in t_
+          and "_mpr_rca_section_out(key)" in t_
+          and "_mpr_epi_section_out(key)" in t_)
+
+print("ALL PASS" if not fails else f"{len(fails)} FAIL: {fails}")
+sys.stdout.flush()
+os._exit(1 if fails else 0)

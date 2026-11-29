@@ -4209,9 +4209,9 @@ class MainWindow(QMainWindow):
     # ---- 全冠動脈描出 (user 2026-11-28) ---------------------------------------
     def coronary_auto_tree(self, viewer):
         """「全冠動脈描出」 on *viewer*: set the ostia (LM, or LAD + LCX, and
-        RCA) at the centreline crossing one after another, then extract the
-        whole tree (core.coronary_autotree) inside the LV Epi shell + the
-        RCA corridor, and register every line."""
+        RCA) at the centreline crossing one after another, then follow the
+        whole tree with the Auto-Track (core.coronary_tracktree, v3) and
+        register every line."""
         from multi_dicomviewer.ui.autotree_ostia import OstiaDialog
         import numpy as np
         if getattr(viewer, "_vol", None) is None:
@@ -4250,7 +4250,7 @@ class MainWindow(QMainWindow):
         import json
         import os
         from dataclasses import asdict
-        from multi_dicomviewer.core.coronary_autotree import AutoTreeParams
+        from multi_dicomviewer.core.coronary_tracktree import TrackTreeParams
         try:
             rec = {"format": "MDV-AutoTree-log", "log": res.log,
                    "stop": res.stop,
@@ -4261,7 +4261,7 @@ class MainWindow(QMainWindow):
                               "connected": v.connected,
                               "length_mm": round(float(v.length_mm), 1)}
                              for v in res.vessels],
-                   "params": asdict(AutoTreeParams())}
+                   "params": asdict(TrackTreeParams())}
             os.makedirs(folder, exist_ok=True)
             with open(os.path.join(folder, "autotree_log.json"), "w",
                       encoding="utf-8") as f:
@@ -4307,13 +4307,81 @@ class MainWindow(QMainWindow):
                 None if apex is None else np.asarray(apex, float),
                 np.asarray(ax["dir"], float) if ax.get("dir") else None)
 
+    def _rca_space_ostia(self, viewer):
+        """(RCA ostium, [LCA ostia]) for *viewer*'s CT: the last 全冠動脈描出's,
+        else the first points of the tree's RCA and LM / LAD / LCX root
+        lines. (None, []) without an RCA."""
+        import numpy as np
+        ost = getattr(viewer, "_autotree_ostia", None) or []
+        rca = [np.asarray(p, float) for r, p in ost if r == "RCA"]
+        lca = [np.asarray(p, float) for r, p in ost if r != "RCA"]
+        if rca:
+            return rca[0], lca
+        w = getattr(self, "_corotree_win", None)
+        tree = None
+        if w is not None:
+            try:
+                pane = self._pane_of_viewer(viewer)
+                uid = (pane.shown_series_uid() or "") if pane is not None                     else ""
+                u = w.uid_for_series(uid) if uid else ""
+                b = (getattr(w, "_by_uid", {}) or {}).get(u) if u else None
+                tree = (b or {}).get("tree")
+                if tree is None and not u:
+                    tree = getattr(w, "_tree", None)
+            except Exception:                            # noqa: BLE001
+                tree = None
+        vs = list(getattr(tree, "vessels", {}).values()) if tree else []
+        r_ = [v for v in vs if v.role == "RCA" and len(v.points)]
+        l_ = [np.asarray(v.points[0], float) for v in vs
+              if v.role in ("LM", "LAD", "LCX") and len(v.points)]
+        if not r_:
+            return None, l_
+        return np.asarray(r_[0].points[0], float), l_
+
+    def rca_space_for(self, viewer):
+        """RCA想定空間 of *viewer*'s CT (core.rca_space) for the RCA想定空間
+        button, or None (a message says why)."""
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtWidgets import QApplication, QMessageBox
+        from multi_dicomviewer.core.rca_space import build_rca_space
+        if getattr(viewer, "_vol", None) is None:
+            return None
+        epi = self._autotree_epi(viewer)
+        if epi is None:
+            QMessageBox.information(
+                self, t("RCA想定空間"),
+                t("この CT には左室 Epi がありません。RCA想定空間は Epi（弁輪面・"
+                  "心臓表面）から作ります。FullLv / EpiLv を読み込むか、LV モードで"
+                  "Epi を設定してください。"))
+            return None
+        rca, lca = self._rca_space_ostia(viewer)
+        if rca is None:
+            QMessageBox.information(
+                self, t("RCA想定空間"),
+                t("RCA の起始部がわかりません。全冠動脈描出で起始部を設定するか、"
+                  "役割 RCA の線を登録してください。"))
+            return None
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            return build_rca_space(viewer._vol, viewer._dims, rca, lca,
+                                   epi=epi[0], epi_origin_mm=epi[1],
+                                   apex=epi[2], axis_dir=epi[3])
+        except Exception as exc:                         # noqa: BLE001
+            traceback.print_exc()
+            QMessageBox.warning(self, t("RCA想定空間"),
+                                t("RCA想定空間を作れませんでした: {e}",
+                                  e=f"{type(exc).__name__}: {exc}"))
+            return None
+        finally:
+            QApplication.restoreOverrideCursor()
+
     def coronary_auto_tree_run(self, viewer, ostia):
         """Run the extraction for the set *ostia* and register the lines."""
         import os
         from datetime import datetime
         from PyQt6.QtWidgets import QMessageBox
-        from multi_dicomviewer.core.coronary_autotree import (
-            extract_coronary_tree)
+        from multi_dicomviewer.core.coronary_tracktree import (
+            track_coronary_tree)
         import numpy as np
         from multi_dicomviewer.ui.autotrack_progress import (
             AutoTrackProgress, show_result)
@@ -4325,9 +4393,9 @@ class MainWindow(QMainWindow):
         if epi is None:
             if QMessageBox.question(
                     self, t("全冠動脈描出"),
-                    t("この CT には左室 Epi がありません。Epi なし（起始部からの"
-                      "内腔の連続性だけ）で抽出しますか？\n（Epi を設定すると精度が"
-                      "上がり、未接続血管も探せます）")) \
+                    t("この CT には左室 Epi がありません。Epi なしで抽出しますか？"
+                      "\n（Epi を設定すると、心臓の外・弁輪の上へ出た線をそこで"
+                      "止められます）")) \
                     != QMessageBox.StandardButton.Yes:
                 return None
         w = self._open_coronary_tree()
@@ -4368,31 +4436,47 @@ class MainWindow(QMainWindow):
             return None
         folder = os.path.join(base, "AutoTree_"
                               + datetime.now().strftime("%Y%m%d_%H%M%S"))
-        stages = {"ROI": t("範囲を準備中"), "Epi": t("Epi 面からの距離を計算中"),
-                  "space": t("探索範囲を作成中"), "lumen": t("内腔を抽出中"),
-                  "gaps": t("途切れをつなぎ中"), "centreline": t("中心線を作成中"),
-                  "extend": t("途切れた先を Auto-Track で延長中"),
-                  "unconnected": t("未接続血管を探索中")}
+        def stage_text(info):
+            if isinstance(info, dict):
+                nm = info.get("line", "")
+                return t("{name} を Auto-Track で追跡中 {a:.0f} mm（登録 {k} 本・"
+                         "待ち {n} 本・{s:.0f} 秒）",
+                         name=nm if nm in ("LM", "LAD", "LCX", "RCA")
+                         else t("枝 {n}", n=nm.lstrip("#")),
+                         a=info.get("mm", 0.0), k=info.get("done", 0),
+                         n=info.get("queued", 0), s=info.get("s", 0.0))
+            return t("準備中")
+
         try:
             panes = getattr(viewer, "pane", None) or {}
             anchor = ([panes[k].canvas for k in ("A", "B") if k in panes]
                       or viewer)
             with AutoTrackProgress(self, name=t("全冠動脈描出"),
                                    anchor=anchor) as pg:
-                res = extract_coronary_tree(
+                res = track_coronary_tree(
                     vol, dims, ostia,
                     epi=None if epi is None else epi[0],
                     epi_origin_mm=None if epi is None else epi[1],
                     apex=None if epi is None else epi[2],
                     axis_dir=None if epi is None else epi[3],
                     progress=lambda s: pg.update(
-                        "autotree", 0, 0, name=stages.get(s, s)),
+                        "autotree", 0, 0, name=stage_text(s)),
                     cancel=pg.cancelled)
         except Exception as exc:                         # noqa: BLE001
             traceback.print_exc()
             show_result(self, t("全冠動脈描出でエラーが発生しました: {e}",
                                 e=f"{type(exc).__name__}: {exc}"), ok=False)
             return None
+        try:                                 # RCA想定空間 follows this run
+            viewer._autotree_ostia = [(r, np.asarray(p, float).tolist())
+                                      for r, p in ostia]
+            sp = getattr(res, "rca_space", None)
+            if hasattr(viewer, "_rca_space_set"):
+                viewer._rca_space_set(sp)
+            if sp is not None and getattr(viewer, "_rca_space_show", False):
+                viewer._guides_redraw()
+        except Exception:                                # noqa: BLE001
+            traceback.print_exc()
         if res.stop == "cancel":
             show_result(self, t("全冠動脈描出を停止しました。"), ok=False)
             return None

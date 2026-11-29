@@ -2433,6 +2433,18 @@ class _Pane:
             cvd.GetProperty().SetRenderLinesAsTubes(True)
         self.ren.AddActor(cvd)
         self._meas_line_actors.append((2.6, cvd))    # coronary off-plane dotted
+        # guides on the MPR plane (user 2026-11-29): the Epi border (心外膜,
+        # solid green) + the RCA想定空間 outline (dotted) — per-cell RGBA
+        self.guide_mapper = vtkPolyDataMapper()
+        self.guide_mapper.SetInputData(vtkPolyData())
+        self.guide_mapper.ScalarVisibilityOn()
+        self.guide_mapper.SetScalarModeToUseCellData()
+        self.guide_mapper.SetColorModeToDirectScalars()
+        gda = vtkActor()
+        gda.SetMapper(self.guide_mapper)
+        gda.GetProperty().SetLineWidth(1.6)
+        self.ren.AddActor(gda)
+        self._meas_line_actors.append((1.6, gda))
         # The vessel selected in the Coronary Tree list: orange, 1.5× wide
         # (solid + off-plane dotted), on top of the other centrelines.
         self.coro_sel_mappers = []
@@ -3964,10 +3976,24 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             "QPushButton:checked{background:#2e8b57;color:white;}"
             + self._BTN_DIS)
         self._cpr_epi_show_btn.setHelpToolTip(t(
-            "Epi 境界の表示・非表示（左ペインの短軸像のみ）。このCTに Epi 境界が"
+            "Epi 境界の表示・非表示（短軸像と MPR）。このCTに Epi 境界が"
             "ある場合、自動トレースで中抜き丸になる編集点は Epi 面上に置かれます。"))
         self._cpr_epi_show_btn.toggled.connect(self._cpr_epi_show_toggle)
         row.addWidget(self._cpr_epi_show_btn)
+        # RCA想定空間 (user 2026-11-29): where the RCA may run, dotted on the
+        # short axis and the MPR panes (built from the ostia + the Epi)
+        self._rca_space_btn = FitButton(t("RCA想定空間"))
+        self._rca_space_btn.setCheckable(True)
+        self._rca_space_btn.setStyleSheet(
+            "QPushButton:checked{background:#c2409a;color:white;}"
+            + self._BTN_DIS)
+        self._rca_space_btn.setHelpToolTip(t(
+            "RCA想定空間（全冠動脈描出で RCA が追跡される範囲：右房室間溝側の"
+            "回廊＋左室 Epi の殻＋RCA 起始部の周り）を点線で表示します（短軸・"
+            "MPR）。起始部は直前の全冠動脈描出、なければツリーの RCA / LM 等の"
+            "線の始点から取ります。"))
+        self._rca_space_btn.toggled.connect(self._rca_space_show_toggle)
+        row.addWidget(self._rca_space_btn)
         # 腔除外 / 除外クリア buttons REMOVED (user 2026-10-22): a coronary lumen is
         # itself contrast-bright (HU 200–1000), so a chamber flood by HU threshold
         # risks grabbing the proximal coronary too, and the Snap already auto-rejects
@@ -12526,12 +12552,35 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         except Exception:                                # noqa: BLE001
             pass
 
+    def _redraw_guides(self, key):
+        """The Epi border (心外膜) and the RCA想定空間 outline (dotted) on MPR
+        pane *key* (the CPR short axis draws its own in _draw_cpr_overlay)."""
+        p = self.pane[key]
+        gm = getattr(p, "guide_mapper", None)
+        if gm is None:
+            return
+        polys, cols = [], []
+        try:
+            epi = self._mpr_epi_section_out(key)
+            polys += [list(sg) for sg in epi]
+            cols += [self._CPR_EPI_RGB + (230,)] * len(epi)
+            from multi_dicomviewer.core.rca_space import dashes
+            rd = dashes(self._mpr_rca_section_out(key))
+            polys += [list(sg) for sg in rd]
+            cols += [self._RCA_SPACE_RGB + (230,)] * len(rd)
+        except Exception:                                # noqa: BLE001
+            import traceback
+            traceback.print_exc()
+        gm.SetInputData(_colored_multi_pd(polys, cols) if polys
+                        else vtkPolyData())
+
     def _redraw_coronary(self, key):
         """Draw the Coronary Tree overlay on pane *key*'s current plane: every
         visible vessel's world-mm centreline reprojected via _world3d_to_out,
         coloured by its root, off-plane stretches dotted + faded, a name label
         at the proximal end. 3-D MPR only."""
         p = self.pane[key]
+        self._redraw_guides(key)
         spec = self._coro_overlay if self._mode == "3D" else None
         # During CPR, pane A is the cross-section disc — keep the (grey) reference
         # centrelines off it so they don't clutter the short-axis.
@@ -21788,6 +21837,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # after Measure is turned off. Cheap guard: only runs when such a trace
         # exists (a plain measure has no pts3d).
         if self._mode == "3D" and (self._lv is not None or self._coro_overlay
+                or getattr(self, "_cpr_epi_show", False)
+                or getattr(self, "_rca_space_show", False)
                 or any(m.get("pts3d") for kk in ("A", "B")
                        for m in self._measures[kk])):
             for kk in ("A", "B"):
@@ -21954,11 +22005,16 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         p.meas_pts_mapper.SetInputData(_points_pd(filled))
         gap = filled if (filled and self._cpr_at_gap()) else []
         epi = self._cpr_epi_section_2d()          # CPR row → Epi (short axis)
+        try:                                       # RCA想定空間 (dotted)
+            from multi_dicomviewer.core.rca_space import dashes
+            rsp = dashes(self._cpr_rca_section_2d())
+        except Exception:                          # noqa: BLE001
+            rsp = []
         mapl = self._cpr_map_plane_section_2d()    # right-pane plane line
         slab = self._cpr_map_slab_section_2d()     # its slab faces (点線 25 %)
         forks = self._cpr_fork_label_pts("A")      # fork candidates (rings)
         srch = self._cpr_search_ring_2d()          # Auto-Track search range
-        if hollow or gap or epi or mapl or forks or srch:
+        if hollow or gap or epi or rsp or mapl or forks or srch:
             dpr = max(1.0, p.canvas.devicePixelRatioF())
             ps = p.ren.GetActiveCamera().GetParallelScale()
             h_phys = max(1.0, p.canvas.height() * dpr)
@@ -21973,6 +22029,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             if epi:                              # the Epi border on this section
                 rings = list(rings) + list(epi)
                 cols += [self._CPR_EPI_RGB + (255,)] * len(epi)
+            if rsp:                              # the RCA space, dotted
+                rings = list(rings) + [list(sg) for sg in rsp]
+                cols += [self._RCA_SPACE_RGB + (230,)] * len(rsp)
             if mapl:                             # the right pane's plane
                 rings = list(rings) + list(mapl)
                 cols += [self._CPR_MAP_LINE_RGB + (128,)] * len(mapl)

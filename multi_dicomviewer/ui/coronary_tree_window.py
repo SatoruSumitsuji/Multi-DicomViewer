@@ -4025,7 +4025,8 @@ class CoronaryTreeWindow(SnapDock):
         """Auto-Track on a registered line: extend vessel *vid*
         distally through the lumen (its file rewritten) and add every branch
         met on the way as its own line. {"trunk_mm", "branches", "stop"}."""
-        from multi_dicomviewer.core.cpr_autoextend import extend_vessel
+        from multi_dicomviewer.core.cpr_autoextend import (extend_vessel,
+                                                           manual_params)
         uid = self._bundle_uid(vid)
         if uid is None or vol is None or dims is None:
             return None
@@ -4037,7 +4038,8 @@ class CoronaryTreeWindow(SnapDock):
             return None
         ctrl = np.asarray(v.ctrl if v.ctrl is not None and len(v.ctrl) >= 2
                           else v.points, float)
-        res = extend_vessel(vol, dims, ctrl, cancel=cancel, progress=progress)
+        res = extend_vessel(vol, dims, ctrl, prm=manual_params(), cancel=cancel,
+                            progress=progress)
         from multi_dicomviewer.core.cpr_autoextend import (save_log,
                                                            stop_detail)
         log_path = save_log(res.log)
@@ -4077,7 +4079,10 @@ class CoronaryTreeWindow(SnapDock):
         the ostium lines as LM / LAD / LCX / RCA roots, every branch hung on
         its parent where it leaves it, the 未接続血管 left unconnected.
         *replace*: the current tree is replaced (its files are not
-        touched). {"lines", "roots", "branches", "unconnected", "paths"}."""
+        touched). The LM / LAD / LCX / RCA lines are NAMED after their role
+        at once (user 2026-11-29: no question per line), their files
+        following (<name> + FixName). {"lines", "roots", "branches",
+        "unconnected", "paths"}."""
         b = self._bundle()
         if series:
             b["series"] = dict(series)
@@ -4092,16 +4097,27 @@ class CoronaryTreeWindow(SnapDock):
         os.makedirs(folder, exist_ok=True)
         made, out = {}, {"lines": 0, "roots": 0, "branches": 0,
                          "unconnected": 0, "paths": []}
+        fix = self._tree_fix() or ""
         for av in vessels:
             ctrl = np.asarray(av.ctrl, float)
             if len(ctrl) < 2:
                 continue
             name = self._serial_name(folder)
+            base = ""
+            role = av.role if av.role in ROOT_ROLES else "branch"
+            if role in ROOT_ROLES and not any(
+                    self._display_name(x) == role
+                    for x in tree.vessels.values()) and not os.path.exists(
+                    os.path.join(folder, role + fix + ".cpr.json")):
+                # named after the role at once (no question), the file too
+                base, name = role, role + fix
             vid = self._unique_vid()
             pts = CenterLine.from_points(ctrl, step_mm=_CPR_STEP_MM).points
-            nv = tree.add_vessel(vid, name, av.role if av.role in ROOT_ROLES
-                                 else "branch", pts, ctrl=ctrl)
+            nv = tree.add_vessel(vid, name, role, pts, ctrl=ctrl)
             nv.auto_traced = True
+            if base:
+                nv.detail_name = base
+                nv.fix_name = fix
             pv = made.get(av.parent) if av.parent is not None else None
             if pv is not None and pv in tree.vessels:
                 par = tree.vessels[pv]
@@ -4118,6 +4134,10 @@ class CoronaryTreeWindow(SnapDock):
             rec = self._cpr_file_with(None, ctrl, b.get("series"),
                                       b.get("ct_dir", "") or src_dir)
             rec["auto_traced"] = True
+            if base:
+                rec["detail_name"] = base
+                if fix:
+                    rec["fix_name"] = fix
             if self._write_cpr(p, rec):
                 b["paths"][vid] = p
                 out["paths"].append(p)

@@ -104,6 +104,12 @@ class ExtendParams:
     # instead of stopping (going proximally the wider one is the parent).
     trunk_only: bool = False
     fork_take_wider: bool = False
+    # 分岐も側枝と同じ (user 2026-11-29): at a fork (≥ 2 lumens, or no
+    # clear trunk) the line never stops — it goes on along the lumen most
+    # along the course (the old choice 「1」) and every other lumen is
+    # traced as a branch, exactly like a side branch (over-extraction is
+    # accepted; the user deletes what is not wanted)
+    fork_follow_straight: bool = False
     # PEAK rescue (user 2026-11-26): when nothing is found with the
     # thresholds of the lumen so far (a vessel suddenly fainter / thinner,
     # or merged with the myocardium beside it at a low threshold), the HU
@@ -142,6 +148,29 @@ class ExtendParams:
     min_branch_mm: float = 10.0
     max_depth: int = 3
     ctrl_mm: float = 3.0           # output edit-point spacing
+    # CALCIUM-aware centre (user 2026-11-29): a centre next to / on a
+    # calcification is taken again — the calcium's centre first, then the
+    # circle of calc_circle_mm (diameter) round it is binarised (lumen =
+    # half-max of the local lumen … below the calcium, the calcium and its
+    # blooming rim left out) and the most circle-like region's AREA centre
+    # is the lumen centre.
+    calc_recentre: bool = True
+    calc_circle_mm: float = 8.0    # diameter of the circle round the calcium
+    calc_hi_frac: float = 0.5      # calcium ≥ lumen + this · contrast …
+    calc_min_above_hu: float = 150.0  # … and ≥ lumen + this
+    calc_min_area_mm2: float = 0.3
+    calc_rim_mm: float = 0.5       # blooming rim left out round the calcium
+    calc_near_mm: float = 0.25     # only a centre ON (this near) the calcium
+
+
+def manual_params(**kw) -> ExtendParams:
+    """The Auto-Track the user runs on a line (CPR Auto / a registered
+    line): forks are never asked about any more — the straightest lumen
+    goes on, the others are traced as branches like side branches (user
+    2026-11-29)."""
+    kw.setdefault("ask_at_fork", False)
+    kw.setdefault("fork_follow_straight", True)
+    return ExtendParams(**kw)
 
 
 @dataclass
@@ -163,6 +192,9 @@ class ExtendResult:
     # the trunk stopped at a fork (ask_at_fork): the candidate lumens there
     # [{c, r, ang, hu}] (world mm) — the user picks which one to follow
     fork: list = field(default_factory=list)
+    # side branches seen along the trunk [{P, w, r, Q}] (also with
+    # trunk_only, which does not trace them) — 全冠動脈描出 queues them
+    seeds: list = field(default_factory=list)
 
 
 class _Vol:
@@ -336,6 +368,80 @@ def _wide_centre(img, A, B, rr, R, ij, e, lo, cap, hi):
             break
         ca, cb = na, nb
     return ca, cb
+
+
+def calc_centre(V, C, d, lumen, bg, prm, r=1.5, h=0.25):
+    """The lumen centre next to a calcification (ExtendParams.calc_*), or
+    None when the centre *C* is not on / right next to calcium (≤
+    calc_near_mm, in the section ⟂ *d*) or there is no round lumen beside
+    it. Returns (centre world, info)."""
+    C = np.asarray(C, float)
+    u, v = _frame(d)
+    half = 0.5 * prm.calc_circle_mm
+    near_r = float(r) + 1.5
+    R = near_r + 2.0 * half
+    g = np.arange(-R, R + 1e-6, h)
+    A, B = np.meshgrid(g, g, indexing="ij")
+    img = V.sample(C + A[..., None] * u + B[..., None] * v)
+    rr = np.hypot(A, B)
+    thr0 = bg + 0.5 * (float(lumen) - bg)
+    near = rr <= near_r
+    vals = img[near & (img > thr0)]
+    if vals.size < 4:
+        return None
+    # the lumen HU: the local median, never above the line's reference (a
+    # big calcification is no minority of the bright voxels round it)
+    lum = min(float(np.median(vals)), float(lumen))
+    hi = max(lum + prm.calc_hi_frac * (lum - bg), lum + prm.calc_min_above_hu)
+    calc = img >= hi
+    if not (calc & near).any():
+        return None
+    if float(rr[calc].min()) > prm.calc_near_mm:
+        return None          # a plaque beside a well-centred lumen: kept
+    lab, n = ndimage.label(calc)
+    ids = np.unique(lab[calc & near])
+    ids = ids[ids > 0]
+    best, bd = None, 1e9
+    for i in ids:
+        m = lab == i
+        if float(m.sum()) * h * h < prm.calc_min_area_mm2:
+            continue
+        dd = float(rr[m].min())
+        if dd < bd:
+            best, bd = m, dd
+    if best is None:
+        return None
+    ca, cb = float(A[best].mean()), float(B[best].mean())   # calcium centre
+    circ = np.hypot(A - ca, B - cb) <= half
+    rim = ndimage.binary_dilation(
+        calc, iterations=max(1, int(round(prm.calc_rim_mm / h))))
+    thr = bg + 0.5 * (lum - bg)
+    m = circ & (img >= thr) & ~rim
+    lab2, n2 = ndimage.label(m)
+    pick, score = None, -1e9
+    for i in range(1, n2 + 1):
+        comp = lab2 == i
+        area = float(comp.sum()) * h * h
+        if area < np.pi * 0.4 ** 2:
+            continue
+        e = float(ndimage.distance_transform_edt(
+            np.pad(comp, 1))[1:-1, 1:-1].max()) * h + 0.5 * h
+        ratio = area / (np.pi * e * e)              # 1 = a circle
+        if ratio > 3.0 or e < 0.4:
+            continue                    # a thin ring = blooming, not lumen
+        a_, b_ = float(A[comp].mean()), float(B[comp].mean())
+        sc = e / max(1.0, ratio / 1.3) - 0.15 * float(np.hypot(a_, b_))
+        if sc > score:
+            pick, score = (a_, b_, e, ratio, area), sc
+    if pick is None:
+        return None
+    a_, b_, e, ratio, area = pick
+    if np.hypot(a_, b_) > half:
+        return None
+    return (C + a_ * u + b_ * v,
+            {"calc": _r3(C + ca * u + cb * v), "hi": round(hi, 1),
+             "r": round(e, 2), "round": round(ratio, 2), "lum": round(lum, 1),
+             "moved": round(float(np.hypot(a_, b_)), 2)})
 
 
 def _ring_hu(V, c, d, rad, n=24):
@@ -524,6 +630,9 @@ class _Tracer:
                 rej.append({**info, "why": "not_connected",
                             "seg_min": round(smin, 1), "need": round(conn, 1)})
                 continue                         # not connected (fat gap)
+            if prm.calc_recentre and self._through_calcium(P, c, lumen):
+                rej.append({**info, "why": "through_calcium"})
+                continue                         # the far side of a plaque
             if g["big"] or g["r"] > prm.max_radius_mm * 1.3:
                 near = bool(np.linalg.norm(c - Q) < max(2.5, 2.0 * r))
                 if near:
@@ -541,6 +650,20 @@ class _Tracer:
             out.append({"c": c, "w": w, "r": g["r"], "hu": g["hu"],
                         "ang": ang, "s": s, "how": "disc"})
         return out, chamber, n_tr
+
+    def _through_calcium(self, P, c, lumen) -> bool:
+        """The straight way P → c crosses a calcification (its blooming
+        halo beyond looks like lumen and is "connected" through it)."""
+        L = float(np.linalg.norm(np.asarray(c) - np.asarray(P)))
+        n = max(6, int(L / 0.25))
+        t = np.linspace(0.0, 1.0, n + 2)[1:-1]
+        pts = np.asarray(P)[None] + t[:, None] * (np.asarray(c)
+                                                  - np.asarray(P))
+        val = self.V.sample(pts)
+        con = float(lumen) - self.bg
+        hi = max(float(lumen) + self.p.calc_hi_frac * con,
+                 float(lumen) + self.p.calc_min_above_hu)
+        return bool(val.max() >= hi)
 
     def _traced(self, c, own) -> bool:
         """*c* lies on an already traced line (not this line's own last
@@ -919,7 +1042,13 @@ class _Tracer:
                 main, others, amb = self._choose(cands)
                 big_enough = [c for c in cands
                               if c["r"] >= prm.branch_min_radius_mm]
-                if depth == 0 and prm.ask_at_fork and len(big_enough) >= 2:
+                if prm.fork_follow_straight and (amb or len(big_enough)
+                                                 >= 2):
+                    g_ = sorted(cands, key=lambda c: c["ang"])
+                    main, others, amb = g_[0], g_[1:], False
+                    rec["event"] = "fork: followed the straightest"
+                elif (depth == 0 and prm.ask_at_fork
+                        and len(big_enough) >= 2):
                     # a fork: stop here, the user chooses the lumen to follow
                     self.fork = [{"c": _r3(c["c"]), "r": round(c["r"], 2),
                                   "ang": round(c["ang"], 1),
@@ -953,6 +1082,13 @@ class _Tracer:
             C = g["c"] if g is not None else main["c"]
             rn = g["r"] if g is not None else main["r"]
             hu = g["hu"] if g is not None else main["hu"]
+            if prm.calc_recentre:
+                cc = calc_centre(self.V, C, _unit(C - P), lumen, self.bg,
+                                 prm, r=max(r, rn))
+                if cc is not None and cc[1]["moved"] > 0.25:
+                    C = cc[0]
+                    hu = min(hu, cc[1]["lum"])   # the reference: no calcium
+                    rec["calcium"] = cc[1]
             rec["pick"] = {"c": _r3(C), "r": round(rn, 2), "hu": round(hu, 1),
                            "how": main["how"]}
             if not self.V.inside(C):
@@ -1126,10 +1262,12 @@ def _lumen_stats(V, C, dir_mm=3.0, bg_hu=50.0):
 
 def extend_vessel(vol, dims, ctrl, prm: ExtendParams | None = None,
                   cancel=None, progress=None, on_step=None,
-                  guided: bool = False, log=None) -> ExtendResult:
+                  guided: bool = False, log=None,
+                  known=None) -> ExtendResult:
     """Trace on from the LAST point of *ctrl* (world mm, ≥ 2 points,
     proximal → distal). The trunk's continuation (A案) and every branch met
-    on the way (each its own unbranched Segment)."""
+    on the way (each its own unbranched Segment). *known* = other lines
+    (world mm polylines) that count as traced (nothing runs into them)."""
     prm = prm or ExtendParams()
     V = _Vol(vol, dims)
     C = np.asarray(ctrl, float).reshape(-1, 3)
@@ -1154,6 +1292,10 @@ def extend_vessel(vol, dims, ctrl, prm: ExtendParams | None = None,
                                               axis=1).sum()) - 3.0)]
     if len(keep):
         T.add_done(np.vstack([keep, _arc_point(C, 3.0)[None]]))
+    for K in known or []:
+        K = np.asarray(K, float).reshape(-1, 3)
+        if len(K):
+            T.add_done(K)
     # start from the lumen centre near the last point (a click slightly
     # off-centre would break the "connected" test of the first step)
     P0 = C[-1].copy()
@@ -1163,6 +1305,11 @@ def extend_vessel(vol, dims, ctrl, prm: ExtendParams | None = None,
         g = min(regs, key=lambda x: np.linalg.norm(x["c"] - P0))
         if np.linalg.norm(g["c"] - P0) < 1.5 and not g["big"]:
             P0 = g["c"]
+    if prm.calc_recentre:
+        cc = calc_centre(V, P0, d, lumen, bg, prm, r=r)
+        if cc is not None and cc[1]["moved"] > 0.25:
+            P0 = cc[0]
+            log.append({"start_calcium": cc[1]})
     path, stop, seeds = T.trace(P0, d, r, 0, 0, prefix=[_arc_point(C, 3.0)])
     path = np.vstack([C[-1][None], path[1:]]) if len(path) > 1 else path
     trunk = None
@@ -1206,7 +1353,8 @@ def extend_vessel(vol, dims, ctrl, prm: ExtendParams | None = None,
     log.append({"result": {"trunk_mm": round(float(np.linalg.norm(
         np.diff(path, axis=0), axis=1).sum()) if trunk is not None else 0.0,
         1), "stop": stop, "branches": len(branches)}})
-    return ExtendResult(trunk, branches, stop, log, list(T.fork))
+    return ExtendResult(trunk, branches, stop, log, list(T.fork),
+                        [dict(s_) for s_ in seeds])
 
 
 class LineStops:
