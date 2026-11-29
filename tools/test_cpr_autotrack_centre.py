@@ -2,7 +2,10 @@
 a found lumen is the centre of the whole bright round shape (voxels above
 bg + 30 % of the contrast, weights saturating at the lumen HU), with calcium
 and its blooming rim left out — not the HU-weighted centre above the
-half-max threshold, which a calcified wall pulled ~1 mm off. Synthetic data.
+half-max threshold, which a calcified wall pulled ~1 mm off. Since
+2026-11-29 the default centre is the largest circle in the section's own
+half-maximum outline (core.lumen_centre); the same checks hold. Synthetic
+data.
 
     python tools/test_cpr_autotrack_centre.py
 """
@@ -89,7 +92,8 @@ def trace(**kw):
 
 
 P, off = trace()
-_Po, off_old = trace(center_frac=0.5)          # = the old half-max centre
+# the old half-max centre (the wide window off, no inscribed circle)
+_Po, off_old = trace(center_frac=0.5, centre_method="wide")
 away = np.abs(P[:, 0] - 20.0) > 2.0 if len(P) else np.array([True])
 check("Auto-Track runs past the calcified wall",
       len(P) > 5 and P[:, 0].max() > 30.0, len(P))

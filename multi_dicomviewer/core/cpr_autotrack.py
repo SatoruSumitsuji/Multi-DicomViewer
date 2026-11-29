@@ -84,8 +84,12 @@ class TraceParams:
     smooth_mm: float = 0.6          # Gaussian smoothing of the dense path
     sample_mm: float = 0.25         # dense path resampling step
     center_iters: int = 2           # cross-section re-centring passes
-    center_radius_mm: float = 2.0   # cross-section half-size for re-centring
+    center_radius_mm: float = 3.0   # cross-section half-size for re-centring
     center_max_move_mm: float = 0.8  # per-pass limit (never jumps vessels)
+    # the centre (user 2026-11-29): "inscribed" = the largest circle in the
+    # section's half-maximum outline, calcium left out (core.lumen_centre);
+    # "centroid" = the intensity centroid of that outline (before)
+    center_method: str = "inscribed"
     ctrl_step_mm: float = 5.0       # MAX control-point spacing for pts3d
     ctrl_min_mm: float = 1.2        # min spacing (where the course bends)
     ctrl_tol_mm: float = 0.12       # max deviation of the CPR spline from path
@@ -414,11 +418,27 @@ def _center_path(volf, dims, P, prm: TraceParams):
             if lid == 0:
                 continue
             reg = lab == lid
-            w = (im - thr) * reg
-            ws = float(w.sum())
-            if ws <= 0:
-                continue
-            da = float((w * A).sum() / ws); db = float((w * B).sum() / ws)
+            if prm.center_method == "inscribed":
+                from multi_dicomviewer.core.lumen_centre import (
+                    calcium_mask, inscribed_centre)
+                lum = float(np.median(im[reg]))
+                calc = calcium_mask(im, lum, bg, 0.1)
+                # the current sample is the section's centre (0, 0)
+                ins = inscribed_centre(im, A, B, (0.0, 0.0), bg,
+                                       lim=prm.center_max_move_mm,
+                                       peak_r=0.8, calc=calc,
+                                       min_contrast=prm.contrast_lo,
+                                       move_max=prm.center_max_move_mm)
+                if ins is None:
+                    continue
+                da, db = ins[0], ins[1]
+            else:
+                w = (im - thr) * reg
+                ws = float(w.sum())
+                if ws <= 0:
+                    continue
+                da = float((w * A).sum() / ws)
+                db = float((w * B).sum() / ws)
             mv = np.hypot(da, db)
             if mv > prm.center_max_move_mm:
                 da *= prm.center_max_move_mm / mv

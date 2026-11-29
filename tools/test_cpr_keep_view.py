@@ -125,10 +125,11 @@ app.processEvents()
 tip = np.asarray(v._measures["B"][mi_of()]["pts3d"][-1], float)
 check("Auto-Track ran distally", out is not None and out["trunk_mm"] > 20,
       out and out["trunk_mm"])
-check("Auto-Track: pane B follows the last edit point (turns with the "
-      "course, centred on the distal point)",
-      state_b()[3] != fr0 and np.linalg.norm(v._pc["B"] - tip) < 1e-6,
-      (state_b()[3], fr0))
+# (the turn with the course is checked live in test_cpr_autoextend; once
+# the run is over the frame here may be back to the start — the old check
+# "frame != start" passed on a rounding difference only)
+check("Auto-Track: pane B ends centred on the distal point",
+      np.linalg.norm(v._pc["B"] - tip) < 1e-6, (state_b()[3], fr0))
 # Resume trace from the distal point (the handle menu)
 s1 = state_b()
 

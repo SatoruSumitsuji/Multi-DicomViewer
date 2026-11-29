@@ -90,7 +90,11 @@ P1, sh1 = run(True)
 P0, sh0 = run(False)
 check("Auto-Track along the plaque stays in the lumen, not on the calcium",
       sh1 <= 0.0 and P1[-1, 2] > 22.0, (round(sh1, 2), np.round(P1[-1], 1)))
-check("… (the old centring sat on the calcium side)", sh0 > 0.8, sh0)
+# since 2026-11-29 the centre itself (the largest circle in the section's
+# half-maximum outline, calcium left out) keeps off the calcium even
+# without the calcium re-centring (the old centring sat ~0.9 mm on it)
+check("… and so does the centre alone (calcium re-centring off)",
+      sh0 <= 0.3, sh0)
 print(f"   (shift toward the plaque: before {sh0:+.2f} mm, now {sh1:+.2f} mm)")
 
 # ---- 2. the whole tree on the synthetic heart ----------------------------

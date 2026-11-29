@@ -92,6 +92,12 @@ class ExtendParams:
     # center_hi_frac·(lumen − bg)) is left out.
     center_frac: float = 0.3
     center_hi_frac: float = 0.8
+    # How the centre is taken (user 2026-11-29): "inscribed" = the outline
+    # at the half-maximum of THIS section (its own peak ↔ background),
+    # calcium left out, centre = the centre of the largest circle inside
+    # it (core.lumen_centre); "wide" = the 2026-11-25 weighted centre in
+    # the wider window above.
+    centre_method: str = "inscribed"
     # A FAINT but ROUND lumen (user 2026-11-25): when nothing passes the
     # normal threshold, the section is searched again from bg + round_frac
     # of the contrast, and a region counts as the vessel if it is nearly a
@@ -259,7 +265,8 @@ def _r3(a):
     return [round(float(x), 2) for x in np.asarray(a, float).ravel()]
 
 
-def _regions(V, Q, d, thr, R=5.0, h=0.25, lo=None, cap=None, hi=None):
+def _regions(V, Q, d, thr, R=5.0, h=0.25, lo=None, cap=None, hi=None,
+             bg=None, centre="wide"):
     """Lumen regions of the section ⟂ *d* at *Q* (disc radius *R*):
     [{c (world), r (inscribed radius), hu, big, area}]. A region holding
     two vessels (merged near a carina) gives one entry per vessel.
@@ -267,7 +274,9 @@ def _regions(V, Q, d, thr, R=5.0, h=0.25, lo=None, cap=None, hi=None):
     *lo* / *cap* / *hi* (HU): the centre is taken with the wider window
     (see ExtendParams.center_frac) — the voxels above *lo* connected to the
     vessel within its circle, weighted min(HU − lo, cap − lo), none above
-    *hi*. Without them: the HU-weighted centre above *thr* (as before)."""
+    *hi*. Without them: the HU-weighted centre above *thr* (as before).
+    *centre* "inscribed" (with *bg*): the centre of the largest circle in
+    the section's own half-maximum outline (core.lumen_centre)."""
     u, v = _frame(d)
     g = np.arange(-R, R + 1e-6, h)
     A, B = np.meshgrid(g, g, indexing="ij")
@@ -320,7 +329,18 @@ def _regions(V, Q, d, thr, R=5.0, h=0.25, lo=None, cap=None, hi=None):
         for ij in keep:
             e = float(edt[ij[0], ij[1]])
             a0, b0 = A[ij[0], ij[1]], B[ij[0], ij[1]]
-            if lo is not None and lo < thr:
+            ins = None
+            if centre == "inscribed" and bg is not None:
+                from multi_dicomviewer.core.lumen_centre import (
+                    calcium_mask, inscribed_centre)
+                calc = calcium_mask(img, cap if cap is not None else thr,
+                                    bg, h, hi)
+                ins = inscribed_centre(img, A, B, (a0, b0), bg,
+                                       lim=max(0.5, e), peak_r=max(0.5, e),
+                                       calc=calc)
+            if ins is not None:
+                ca, cb = ins[0], ins[1]
+            elif lo is not None and lo < thr:
                 ca, cb = _wide_centre(img, A, B, rr, R, ij, e, lo,
                                       cap if cap is not None else thr, hi)
             else:
@@ -1216,7 +1236,8 @@ def _centre_window(bg, lumen, prm) -> dict:
     if c <= 0:
         return {}
     return {"lo": float(bg) + prm.center_frac * c, "cap": float(lumen),
-            "hi": float(lumen) + prm.center_hi_frac * c}
+            "hi": float(lumen) + prm.center_hi_frac * c, "bg": float(bg),
+            "centre": getattr(prm, "centre_method", "wide")}
 
 
 def _arc_point(C, back_mm):

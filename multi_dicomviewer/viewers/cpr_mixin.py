@@ -1194,14 +1194,11 @@ class CPRMixin:
         last = len(m["pts"]) - 1
         if vi not in (0, last):
             return acts
-        a_s = menu.addAction(t("始点にする"))
-        a_e = menu.addAction(t("終点にする"))
+        a_s = menu.addAction(t("始点（現在）") if vi == 0 else t("始点にする"))
+        a_e = menu.addAction(t("終点（現在）") if vi == last
+                             else t("終点にする"))
         a_s.setEnabled(vi == last)               # the end → start (reverse)
         a_e.setEnabled(vi == 0)                  # the start → end (reverse)
-        if vi == 0:
-            a_s.setText(t("始点（現在）"))
-        else:
-            a_e.setText(t("終点（現在）"))
         acts["start"], acts["end"] = a_s, a_e
         return acts
 

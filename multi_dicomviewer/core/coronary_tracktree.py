@@ -516,6 +516,19 @@ def _run(vol, dims, ostia, epi, epi_origin_mm, apex, axis_dir, prm,
                 out_.append(np.asarray(run))
         return out_
 
+    def meet_on(K, p0, q):
+        """The point of known lines *K* within meet_mm of the step p0 → q
+        (the whole segment), or None."""
+        if K is None or not len(K):
+            return None
+        p0 = np.asarray(p0, float)
+        q = np.asarray(q, float)
+        ab = q - p0
+        tt = np.clip(((K - p0) @ ab) / max(float(ab @ ab), 1e-9), 0.0, 1.0)
+        dk = np.linalg.norm(K - (p0 + tt[:, None] * ab), axis=1)
+        k = int(np.argmin(dk))
+        return K[k].copy() if dk[k] <= prm.meet_mm else None
+
     # ---- the search-space guard (on every Auto-Track step) ---------------
     def make_guard(sysname, ost_pt, ref_hu, branch=False):
         # a THIN branch (start radius < thin_branch_r_mm) is judged darker
@@ -563,14 +576,14 @@ def _run(vol, dims, ostia, epi, epi_origin_mm, apex, axis_dir, prm,
             if why is not None:
                 st["hit"] = why
                 return False
-            K = st.get("K")
-            if K is not None and len(K):
-                dk = np.linalg.norm(K - q, axis=1)
-                k = int(np.argmin(dk))
-                if dk[k] <= prm.meet_mm:
-                    st["hit"] = "met_line"
-                    st["meet"] = K[k].copy()
-                    return False
+            # the whole step from the last point, not only its end: a line
+            # passing a line's end BETWEEN two 3 mm steps meets it
+            hitp = meet_on(st.get("K"), path[-2] if len(path) >= 2 else q,
+                           q)
+            if hitp is not None:
+                st["hit"] = "met_line"
+                st["meet"] = hitp
+                return False
             hu = float(_peak_hu(V, q[None])[0])
             own = not branch or len(st["hist"]) >= prm.dark_own_steps
             rec = float(np.median(st["hist"][-10:])) if own else hu
@@ -751,6 +764,13 @@ def _run(vol, dims, ostia, epi, epi_origin_mm, apex, axis_dir, prm,
                 if bad(c0) is not None:
                     stop = "space:fork"
                     break
+                # a fork right at another line: end ON it (a junction)
+                hitp = meet_on(st.get("K"), pts[-1], c0)
+                if hitp is not None:
+                    pts.append(hitp)
+                    stop = "met-line"
+                    stats["met_line"] = stats.get("met_line", 0) + 1
+                    break
                 pts.append(c0)
                 guided, fails = True, 0
                 continue
@@ -778,6 +798,18 @@ def _run(vol, dims, ostia, epi, epi_origin_mm, apex, axis_dir, prm,
             if jumps < prm.max_jumps:
                 j = jump(pts, known, bad)
                 if j is not None and all(bad(q) is None for q in j):
+                    # a jump over another line: end ON it
+                    hitp, prev = None, pts[-1]
+                    for q_ in j:
+                        hitp = meet_on(st.get("K"), prev, q_)
+                        if hitp is not None:
+                            break
+                        prev = q_
+                    if hitp is not None:
+                        pts.append(hitp)
+                        stop = "met-line"
+                        stats["met_line"] = stats.get("met_line", 0) + 1
+                        break
                     total[0] += _arc([pts[-1]] + j)
                     pts.extend(j)
                     jumps += 1
@@ -875,10 +907,13 @@ def _run(vol, dims, ostia, epi, epi_origin_mm, apex, axis_dir, prm,
         if parent is None:
             ref = it.get("ref", 400.0)
         else:
+            # the parent's own lumen round the branch (15 mm, its brighter
+            # quarter): a vein crossing right at the junction (it reads
+            # darker there) must not lower the parent's reference
             Pp = lines[parent]["pts"]
-            near = Pp[np.linalg.norm(Pp - it["start"][0], axis=1) <= 6.0]
-            ref = float(np.median(_peak_hu(V, near if len(near) else
-                                           it["start"][:1])))
+            near = Pp[np.linalg.norm(Pp - it["start"][0], axis=1) <= 15.0]
+            ref = float(np.percentile(_peak_hu(V, near if len(near) else
+                                               it["start"][:1]), 75))
         pts, stop, forks, seeds, info = follow(
             it["start"], it["guided"], it["sys"],
             it.get("ost") if it.get("ost") is not None
@@ -932,6 +967,16 @@ def _run(vol, dims, ostia, epi, epi_origin_mm, apex, axis_dir, prm,
                 note_drop("dup", it, pts)
                 continue
         elif L < 3.0:
+            continue
+        elif lines and float(np.mean(
+                np.min(np.linalg.norm(
+                    np.asarray(pts, float)[:, None, :]
+                    - _dense([ln["pts"] for ln in lines])[None, :, :],
+                    axis=2), axis=1) < prm.meet_mm)) >= 0.6:
+            # a start set on a line traced already (the LM run on into
+            # it): that line is the vessel — no second one in its lumen
+            stats["dropped_dup"] += 1
+            note_drop("dup", it, pts)
             continue
         idx = add_line(pts, parent, it["role"], it["sys"], stop, depth, info)
         if it.get("lcatrunk"):
