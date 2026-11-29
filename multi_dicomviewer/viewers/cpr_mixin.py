@@ -568,7 +568,8 @@ class CPRMixin:
         # VR表示 open: keep the VR — save the line WITHOUT building its short-axis
         # (the short-axis is built when the VR is closed, or from the line's
         # right-click 「この線で短軸CPRを作成」).
-        if c is None and self._cpr_vr_active():
+        if c is None and (self._cpr_vr_active()
+                          or self._measures[k][i].get("_cpr_pending")):
             m = self._measures[k][i]
             pk = getattr(self, "_cpr_parked", None)
             if not pk or pk.get("m") is not m:
@@ -734,6 +735,38 @@ class CPRMixin:
         if data.get("fin_traced"):
             m["_cpr_fin"] = True
             m["_cpr_fin_ctrl"] = data.get("ctrl")    # the line as it was marked
+
+    def _cpr_plan_confirm(self, pane, m) -> None:
+        """A Draw(範囲内) / (延長) line finished (user 2026-11-29: no waiting
+        between lines): it is confirmed AS PLACED — no auto trace, no
+        short-axis built (the centreline between the points, its centring
+        and the short-axis come with 一括描出 / when the line is opened) —
+        and Draw stays armed. SaveNext saves it without a short-axis."""
+        m["smooth"] = True                       # a CPR line is always splined
+        m["_cpr_src"] = True                     # a CPR line (Exit removes it)
+        self._cpr_parked = {"m": m, "data": {}, "vid": "", "sug": ""}
+        self._cpr_plan_precompute(m)
+        if not getattr(self, "_coronary_mpr_pending", False):
+            self._coronary_draw()                # re-arm Draw for the next one
+        self._redraw_meas(pane)
+        self._coronary_sync_ui()
+        if self._cpr_vr_active() and hasattr(self, "_cpr_vr_line_update"):
+            self._cpr_vr_line_update()
+
+    def _cpr_plan_precompute(self, m) -> None:
+        """Queue the line through the confirmed points for 一括描出 in the
+        background worker process (core.bg_precompute) — the screen is not
+        slowed and nobody waits; 一括描出 takes the finished line."""
+        p3 = m.get("pts3d")
+        vol = getattr(self, "_vol", None)
+        if vol is None or not p3 or len(p3) < 2 or m.get("_cpr_auto"):
+            return
+        try:
+            from multi_dicomviewer.core.bg_precompute import get_precompute
+            get_precompute().submit(vol, tuple(float(d) for d in self._dims),
+                                    [list(map(float, q)) for q in p3])
+        except Exception:                        # noqa: BLE001
+            pass
 
     def _cpr_vr_confirm(self, pane, m) -> None:
         """A trace finished (right-click) while VR表示 is open: keep the VR and
@@ -1229,8 +1262,13 @@ class CPRMixin:
     def _cpr_finish_trace(self, pane, m) -> None:
         """A Draw trace was finished: (Auto) trace it through the lumen in the
         background, then build the short-axis from it. Shared by both viewers'
-        _commit_draft. With Auto off this runs synchronously, as before."""
+        _commit_draft. With Auto off this runs synchronously, as before.
+        A Draw(範囲内) / (延長) line is only confirmed (_cpr_plan_confirm):
+        no waiting before the next line — 一括描出 does the rest."""
         self._cpr_mark_mode(m)
+        if m.get("_cpr_pending"):
+            self._cpr_plan_confirm(pane, m)
+            return
         def build():
             lst = self._measures.get(pane, [])
             mi = next((i for i, mm in enumerate(lst) if mm is m), None)

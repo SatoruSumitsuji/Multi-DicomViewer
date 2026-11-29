@@ -135,6 +135,64 @@ v._coronary_mode = False
 check("a plain measurement polyline: no start / end items",
       v._cpr_se_menu_add(QMenu(), "B", 0, 1) == {})
 
+# no waiting between lines (user 2026-11-29): a Draw(範囲内) / (延長) line
+# is confirmed as placed — no auto trace, no short-axis — Draw re-armed,
+# and SaveNext saves it without building a short-axis
+built, traced = [], []
+v._enter_cpr = lambda *a, **k: built.append(a)
+v._cpr_auto_run = lambda *a, **k: traced.append(a)
+v._coronary_draw = fake_draw
+v._coronary_mode = True
+v._coronary_mpr_pending = False              # _commit_draft clears it
+v._cpr_draw_mode = "range"
+mp = {"type": "polyline", "pts": [(0, 0), (3, 3), (6, 6)],
+      "pts3d": [[10.0, 10.0, 10.0], [13.0, 13.0, 10.0], [16.0, 16.0, 10.0]]}
+v._measures["A"] = [mp]
+v._cpr = None
+v._cpr_auto = True
+import multi_dicomviewer.core.bg_precompute as BG  # noqa: E402
+
+
+class FakePC:
+    jobs = []
+
+    def submit(self, vol, dims, pts):
+        self.jobs.append((vol, dims, pts))
+        return True
+
+
+BG._PC = FakePC()
+v._vol = np.zeros((4, 4, 4), np.float32)
+v._cpr_finish_trace("A", mp)
+check("… its line queued for the background worker (一括描出 takes it)",
+      len(FakePC.jobs) == 1 and FakePC.jobs[0][2][0] == [10.0, 10.0, 10.0],
+      FakePC.jobs)
+check("finished Draw(範囲内) line: no auto trace, no short-axis built",
+      not built and not traced, (built, traced))
+check("… confirmed (a CPR line, parked for SaveNext), Draw armed again",
+      mp.get("_cpr_src") and mp.get("_cpr_pending")
+      and v._cpr_parked_target() == ("A", 0) and v._coronary_mpr_pending)
+v._dims = (0.5, 0.5, 0.5)
+ok = v._cpr_ensure_built(("A", 0))
+check("SaveNext: saved WITHOUT building its short-axis (headless)",
+      ok and not built and getattr(v, "_cpr_headless", None) is not None
+      and v._cpr_headless["ctrl"][0] == [10.0, 10.0, 10.0],
+      (ok, built, getattr(v, "_cpr_headless", None)))
+v._cpr_headless = None
+mo = {"type": "polyline", "pts": [(0, 0), (6, 6)], "_cpr_src": True,
+      "pts3d": [[10.0, 10.0, 10.0], [16.0, 16.0, 10.0]]}
+v._measures["A"] = [mo]
+v._cpr_finish_trace("A", mo)
+check("an older line (no Draw mode): its trace / short-axis as before",
+      traced and not mo.get("_cpr_pending"), traced)
+src = (ROOT / "multi_dicomviewer/viewers/cpr_mixin.py").read_text(
+    encoding="utf-8")
+i = src.index("    def _cpr_plan_confirm")
+body = src[i:src.index(chr(10) + "    def ", i + 10)]
+check("the confirm does no lumen work (no trace / snap / short-axis)",
+      "_cpr_snap_ctrl_to_lumen" not in body and "_enter_cpr" not in body
+      and "_cpr_auto_run" not in body)
+
 # both viewers: wired in the handle menu, the two buttons on the row
 for f in ("ct_viewer.py", "ct_viewer_pygfx.py"):
     s = (ROOT / "multi_dicomviewer" / "viewers" / f).read_text(encoding="utf-8")

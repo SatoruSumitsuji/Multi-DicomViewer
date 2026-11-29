@@ -164,5 +164,26 @@ check("Auto trace past the vein: the line stays on the vessel (< 0.3 mm) "
       dev)
 print(f"   Auto-Track section: {off};  Auto trace: {dev}")
 
+# ---- clicks on the lumen's EDGE (user 2026-11-29, the yellow point on the
+# rim): every point of the traced line — the clicked start / via / end
+# too — goes to the centre of its lumen outline
+vol2 = np.where((y - CY) ** 2 + (z - CZ) ** 2 <= 2.2 ** 2, LUM, BG)
+vol2 = ndimage.gaussian_filter(vol2.astype(np.float32), 0.35 / hv)
+vol2 += np.random.default_rng(4).normal(0, 15, vol2.shape).astype(np.float32)
+edge = [np.array([5.0, CY + 2.0, CZ]), np.array([20.0, CY, CZ - 2.0]),
+        np.array([35.0, CY - 1.9, CZ + 0.5])]
+r = trace_vessel(vol2, dims, edge)
+offs = np.hypot(r.ctrl_mm[:, 1] - CY, r.ctrl_mm[:, 2] - CZ)
+ck = [int(np.argmin(np.abs(r.ctrl_mm[:, 0] - q[0]))) for q in edge]
+check("clicks on the lumen edge (2 mm off in a 2.2 mm lumen): the clicked "
+      "start / middle / end on the centre (< 0.15 mm)",
+      r.ok and float(offs[ck].max()) < 0.15, (ck, offs.round(2)))
+check("… and every edit point near it (< 0.5 mm)",
+      r.ok and float(offs.max()) < 0.5, offs.round(2))
+r0 = trace_vessel(vol2, dims, edge, TraceParams(center_final_mm=0.0))
+offs0 = np.hypot(r0.ctrl_mm[:, 1] - CY, r0.ctrl_mm[:, 2] - CZ)
+check("… closer than without the final centring of the clicks",
+      float(offs.max()) < float(offs0.max()), (offs.max(), offs0.max()))
+
 print("ALL PASS" if not fails else f"{len(fails)} FAIL: {fails}")
 sys.exit(1 if fails else 0)

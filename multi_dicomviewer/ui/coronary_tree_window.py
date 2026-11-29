@@ -4403,6 +4403,28 @@ class CoronaryTreeWindow(SnapDock):
         tree.set_parent(vid, best, None)
         return best
 
+    def _batch_precomputed(self, vol, dims, pts, cancel, prog):
+        """The line through *pts* traced in the background worker (a
+        RangeResult) — waiting, the screen alive, while it is still being
+        traced; None when it was not queued / failed (traced here then)."""
+        try:
+            from multi_dicomviewer.core.bg_precompute import get_precompute
+            pc = get_precompute()
+            if pc.take(vol, dims, pts) is None                     and not pc.pending(vol, dims, pts):
+                return None
+            from PyQt6.QtWidgets import QApplication
+            app = QApplication.instance()
+            prog(None, 0, 1, 0.5)
+
+            def _idle():
+                if app is not None:
+                    app.processEvents()
+            r = pc.wait(vol, dims, pts, cancel=cancel, idle=_idle,
+                        timeout_s=self.BATCH_LINE_TIMEOUT_S)
+            return r if r is not None and r.ok else None
+        except Exception:                                # noqa: BLE001
+            return None
+
     def _batch_plan_line(self, vol, dims, kind, vid, k, n, cancel, progress,
                          out, logs, b) -> None:
         """One Draw(範囲内) / (延長) line of 一括描出: the line between its
@@ -4435,8 +4457,16 @@ class CoronaryTreeWindow(SnapDock):
             def job(cc, pp, _lg, _p=pts):
                 return trace_range(vol, dims, _p, cancel=cc, progress=pp)
 
-            r, _lg, how = self._run_line(job, cancel, lambda *a: prog_r(*a),
-                                         self.BATCH_LINE_TIMEOUT_S)
+            # traced already in the background while the points were placed
+            # (core.bg_precompute) — or wait for the one being traced
+            r = self._batch_precomputed(vol, dims, pts, cancel, prog_r)
+            how = "ok"
+            if r is None:
+                r, _lg, how = self._run_line(job, cancel,
+                                             lambda *a: prog_r(*a),
+                                             self.BATCH_LINE_TIMEOUT_S)
+            else:
+                logs.append({"batch_line": k + 1, "precomputed": True})
             if r is None or not r.ok:
                 stop = how if r is None else r.stop
                 if stop not in self._STOP_TEXT:  # "error: …" → its log

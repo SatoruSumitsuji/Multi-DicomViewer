@@ -7,6 +7,10 @@ Usage:
 import sys
 
 if __name__ == "__main__":
+    # the background line worker (core.bg_precompute) is a spawned process:
+    # a frozen app must run it instead of a second window
+    import multiprocessing
+    multiprocessing.freeze_support()
     if any(a in ("--version", "-V") for a in sys.argv[1:]):
         # Print the SAME build string the window title shows, computed from
         # the source on disk right now — the authoritative "latest" to

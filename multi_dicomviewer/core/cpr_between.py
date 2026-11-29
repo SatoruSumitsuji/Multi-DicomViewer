@@ -54,9 +54,9 @@ def trace_range(vol, dims, pts, cancel=None, progress=None) -> RangeResult:
         return RangeResult(P, P, False, r.message or "error")
     gaps = [tuple(map(float, g)) for g in (r.gaps or [])]
     gap_mm = float(sum(max(0.0, b - a) for a, b in gaps))
+    # the ends are the user's start / end moved to their lumen centre (a
+    # click on the lumen's edge is not kept there)
     ctrl = np.asarray(r.ctrl_mm, float)
-    # the user's start / end stay the ends
-    ctrl[0], ctrl[-1] = P[0], P[-1]
     return RangeResult(ctrl, np.asarray(r.path_mm, float), True, "ok",
                        gaps, gap_mm)
 

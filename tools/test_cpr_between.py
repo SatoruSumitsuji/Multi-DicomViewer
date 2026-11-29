@@ -70,8 +70,10 @@ for nm, truth, pts in (
           f"it, never stops ({time.time() - t0:.1f} s)",
           r.ok and mo < 0.3 and mx < 2.0 and cv > 0.9,
           (r.stop, round(mo, 2), round(mx, 2), round(cv, 2)))
-    check(f"{nm}: the start / end stay; nothing beyond the end",
-          np.allclose(r.ctrl[0], pts[0]) and np.allclose(r.ctrl[-1], pts[-1])
+    check(f"{nm}: the start / end at the clicks (moved to the lumen "
+          f"centre only); nothing beyond the end",
+          np.linalg.norm(r.ctrl[0] - pts[0]) < 2.5
+          and np.linalg.norm(r.ctrl[-1] - pts[-1]) < 2.5
           and len(r.ctrl) >= 3)
     k = np.rint(r.path / S).astype(int)[:, ::-1]
     k = np.clip(k, 0, np.array(PH["vol"].shape) - 1)

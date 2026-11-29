@@ -90,6 +90,11 @@ class TraceParams:
     # section's half-maximum outline, calcium left out (core.lumen_centre);
     # "centroid" = the intensity centroid of that outline (before)
     center_method: str = "inscribed"
+    # finally the hand-clicked start / via / end go to the centre of their
+    # lumen outline, at most this far (mm; and about the lumen's radius;
+    # 0 = off), and the line within center_final_taper_mm of each
+    center_final_mm: float = 2.5
+    center_final_taper_mm: float = 4.0
     ctrl_step_mm: float = 5.0       # MAX control-point spacing for pts3d
     ctrl_min_mm: float = 1.2        # min spacing (where the course bends)
     ctrl_tol_mm: float = 0.12       # max deviation of the CPR spline from path
@@ -448,6 +453,53 @@ def _center_path(volf, dims, P, prm: TraceParams):
     return P
 
 
+def _centre_final(volf, dims, Pd, prm: TraceParams, clicks):
+    """The hand-clicked points (start / via / end) to the centre of their
+    lumen outline (core.lumen_centre.centre_points; ≤ center_final_mm and
+    about the lumen's radius) — a click on the lumen's edge is not kept
+    there (user 2026-11-29). Each point within ± center_final_taper_mm of a
+    click is centred so too; the rest of the line (centred above already)
+    is untouched — moving every point that far let a junction /
+    a vein crossing pull it into the bigger lumen."""
+    from multi_dicomviewer.core.lumen_centre import centre_points
+    if len(Pd) < 2 or not len(clicks):
+        return Pd
+    s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(Pd, axis=0),
+                                                        axis=1))])
+    T = _tangents(_smooth(Pd, 2.0, keep_ends=False))
+    # the move allowed: center_final_mm AT a click, falling to the usual
+    # per-pass 0.8 mm at center_final_taper_mm from it (the line there was
+    # held off the centre by the click; farther, it is centred already)
+    tp = max(prm.center_final_taper_mm, 1e-3)
+    mv = np.zeros(len(Pd))
+    at_click = np.zeros(len(Pd), bool)
+    base = min(prm.center_max_move_mm, prm.center_final_mm)
+    for q in clicks:
+        k = int(np.argmin(np.linalg.norm(Pd - np.asarray(q, float), axis=1)))
+        at_click[k] = True
+        w = np.clip(1.0 - np.abs(s - s[k]) / tp, 0.0, 1.0)
+        mv = np.maximum(mv, np.where(w > 0, base + (prm.center_final_mm
+                                                    - base) * w, 0.0))
+    idx = np.nonzero(mv > 0)[0]
+    if not len(idx):
+        return Pd
+    # the line's usual lumen radius (every 5 mm): a click where the lumen
+    # is much wider — a junction / an ostium, a bigger vessel joined in the
+    # section — is not moved (it would slide into that vessel)
+    k5 = max(1, int(round(5.0 / max(prm.sample_mm, 1e-3))))
+    rr = []
+    centre_points(volf, dims, Pd[::k5], T[::k5], move_max=0.0, radii=rr)
+    rr = np.asarray(rr, float)
+    r_line = float(np.nanmedian(rr)) if np.isfinite(rr).any() else 1.5
+    out = Pd.copy()
+    out[idx] = centre_points(volf, dims, Pd[idx], T[idx],
+                             move_max=mv[idx], radius_cap=True,
+                             climb=~at_click[idx],
+                             big_mm=min(3.0, 1.4 * r_line + 0.2))
+    # the moved stretch joins the rest smoothly
+    return _smooth(out, 1.0, keep_ends=True)
+
+
 def _adaptive_ctrl(Pd, prm: TraceParams):
     """Control points for the CPR spline: as FEW as possible (≤ ctrl_step_mm
     apart) but dense enough where the course bends that the Catmull-Rom
@@ -701,6 +753,8 @@ def trace_vessel(vol, dims, points_mm, prm: TraceParams | None = None,
         Pd = _center_path(volf, dims, Pd, prm)
         Pd = _smooth(Pd, prm.smooth_mm / prm.sample_mm, keep_ends=False)
     Pd = _resample(Pd, prm.sample_mm)
+    if prm.center_method == "inscribed" and prm.center_final_mm > 0:
+        Pd = _centre_final(volf, dims, Pd, prm, pts)
     length = float(np.sum(np.linalg.norm(np.diff(Pd, axis=0), axis=1)))
     gaps = _find_gaps(volf, dims, Pd, prm)
     if straight:                     # replaced segments are gaps to review

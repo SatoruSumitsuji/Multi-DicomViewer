@@ -118,8 +118,9 @@ def on_vessel(P, truth, tol=1.5):
 
 check("range LCX: drawn between its points (◯), along the vessel",
       res["lcx"]["reached"] and not lc.batch_pending and lc.fin_traced
-      and np.allclose(lc.ctrl[0], lcx_pts[0])
-      and np.allclose(lc.ctrl[-1], lcx_pts[-1])
+      # its ends = the clicks moved to their lumen centre only
+      and np.linalg.norm(np.subtract(lc.ctrl[0], lcx_pts[0])) < 2.5
+      and np.linalg.norm(np.subtract(lc.ctrl[-1], lcx_pts[-1])) < 2.5
       and on_vessel(lc.points, CenterLine.from_points(lcx, 0.5).points),
       res["lcx"])
 check("… its start lies on the LM line → connected to the LM",

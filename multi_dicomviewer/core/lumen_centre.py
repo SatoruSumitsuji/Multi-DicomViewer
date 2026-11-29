@@ -136,3 +136,79 @@ def inscribed_centre(img, A, B, seed, bg, lim, peak_r=None, calc=None,
             ca = sa + (ca - sa) * move_max / mv
             cb = sb + (cb - sb) * move_max / mv
     return ca, cb, emax, peak, thr
+
+
+def centre_points(vol, dims, P, T, R=3.5, h=0.1, find_mm=1.5, move_max=2.5,
+                  min_contrast=45.0, radius_cap=False, big_mm=3.0,
+                  radii=None, climb=None):
+    """Every point of *P* (N, 3 world mm; tangents *T*) moved to the centre
+    of ITS lumen in the section across *T* (user 2026-11-29: the lumen is
+    outlined, the point goes to its centre — also a start / end / middle
+    point clicked on the lumen's edge). The lumen is the one of the
+    brightest voxel within *find_mm*; a point moves at most *move_max* mm
+    (one value, or one per point; it also narrows the search);
+    a point with no lumen round it (a faint stretch) stays. *radius_cap*:
+    never farther than the lumen's radius + 0.5 mm (a point on the edge of
+    its lumen reaches the centre; a bigger lumen joined at a junction does
+    not pull it across). A lumen wider than *big_mm* in radius (a chamber,
+    the aorta at an ostium) moves nothing. *big_mm* may be one value per
+    point. *radii*: a list that gets each point's lumen radius (nan = none).
+    *climb* (bool per point): that point only climbs within the lumen it
+    is in (never over a waist) instead of going to the brightest lumen
+    near it — for the points of a line that is on its lumen already.
+    Returns (N, 3)."""
+    from scipy.ndimage import map_coordinates
+    P = np.asarray(P, float).reshape(-1, 3)
+    T = np.asarray(T, float).reshape(-1, 3)
+    if len(P) == 0:
+        return P.copy()
+    sx, sy, sz = (float(v) for v in dims)
+    g = np.arange(-R, R + 1e-9, h)
+    A, B = np.meshgrid(g, g, indexing="ij")
+    disc = A * A + B * B <= R * R
+    out = P.copy()
+    volf = vol if vol.dtype == np.float32 else None
+    big = np.broadcast_to(np.asarray(big_mm, float), (len(P),))
+    mvs = np.broadcast_to(np.asarray(move_max, float), (len(P),))
+    clb = np.broadcast_to(np.asarray(False if climb is None else climb,
+                                     bool), (len(P),))
+    for i in range(len(P)):
+        if radii is not None:
+            radii.append(float("nan"))
+        t = T[i] / (float(np.linalg.norm(T[i])) or 1.0)
+        ref = np.array([0.0, 0.0, 1.0]) if abs(t[2]) < 0.9 else \
+            np.array([1.0, 0.0, 0.0])
+        u = np.cross(t, ref)
+        u /= float(np.linalg.norm(u)) or 1.0
+        v = np.cross(t, u)
+        Q = P[i] + A[..., None] * u + B[..., None] * v
+        im = map_coordinates(volf if volf is not None else vol,
+                             [Q[..., 2].ravel() / sz, Q[..., 1].ravel() / sy,
+                              Q[..., 0].ravel() / sx],
+                             order=1, mode="nearest").reshape(A.shape)
+        bg = float(np.percentile(im[disc], 20))
+        fm = min(find_mm, max(float(mvs[i]), 0.5))
+        near = A * A + B * B <= fm * fm
+        pk = float(im[near].max())
+        if pk - bg < min_contrast:
+            continue
+        lab, _n = ndimage.label(im > 0.5 * (pk + bg))
+        lum = float(np.median(im[lab == lab[np.unravel_index(
+            int(np.argmax(np.where(near, im, -np.inf))), im.shape)]]))
+        calc = calcium_mask(im, lum, bg, h)
+        r = inscribed_centre(im, A, B, (0.0, 0.0), bg, lim=fm,
+                             peak_r=fm, calc=calc,
+                             min_contrast=min_contrast,
+                             move_max=None if clb[i] else float(mvs[i]))
+        if r is not None and radii is not None:
+            radii[-1] = float(r[2])
+        if r is None or float(r[2]) > big[i]:
+            continue                 # no lumen / a chamber or the aorta
+        da, db = r[0], r[1]
+        if radius_cap:
+            lim_r = float(r[2]) + 0.5
+            mv = float(np.hypot(da, db))
+            if mv > lim_r:
+                da, db = da * lim_r / mv, db * lim_r / mv
+        out[i] = P[i] + da * u + db * v
+    return out
