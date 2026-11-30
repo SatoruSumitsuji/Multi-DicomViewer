@@ -22224,15 +22224,17 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                            for c_ in atl["rej"]]
                         + [(c_, self._CPR_AT_CAND_RGB, 220)
                            for c_ in atl["cands"]]
-                        + [(atl["pick"], self._CPR_AT_PICK_RGB, 255)]):
+                        + ([(atl["pick"], self._CPR_AT_PICK_RGB, 255)]
+                           if atl["pick"] else [])):
                     rr_ = _ring_polylines([q_], max(r_, 0.05), seg=48)
                     rings = list(rings) + list(rr_)
                     cols += [tuple(rgb_) + (a_,)] * len(rr_)
-                (pu, pv), _pr = atl["pick"]       # its centre: a cross
-                k_ = ring_r_world
-                rings = list(rings) + [[(pu - k_, pv), (pu + k_, pv)],
-                                       [(pu, pv - k_), (pu, pv + k_)]]
-                cols += [self._CPR_AT_PICK_RGB + (255,)] * 2
+                if atl["pick"]:                   # its centre: a cross
+                    (pu, pv), _pr = atl["pick"]
+                    k_ = ring_r_world
+                    rings = list(rings) + [[(pu - k_, pv), (pu + k_, pv)],
+                                           [(pu, pv - k_), (pu, pv + k_)]]
+                    cols += [self._CPR_AT_PICK_RGB + (255,)] * 2
             if forks:                            # fork candidates: a ring
                 fr = _ring_polylines([q for _t, q in forks],
                                      ring_r_world * 2.2)

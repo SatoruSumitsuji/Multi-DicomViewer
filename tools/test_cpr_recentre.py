@@ -162,6 +162,7 @@ class TW:
     _plan_connect = CTW._plan_connect
     PLAN_CONNECT_MM = CTW.PLAN_CONNECT_MM
     BATCH_LINE_TIMEOUT_S = 60.0
+    RECENTRE_LOOK_S = 0.0
 
     def __init__(self):
         self._tree = CoronaryTree()
@@ -221,7 +222,9 @@ _jobs = []
 BG.get_precompute = lambda: type("PC", (), {
     "submit": lambda self, vol, dims, pts: _jobs.append(pts)})()
 prog = []
-out = tw.recentre_lines(VOL, dims, progress=lambda *a: prog.append(a))
+looked = []
+out = tw.recentre_lines(VOL, dims, progress=lambda *a: prog.append(a),
+                        on_look=lambda vid, c, rec: looked.append((vid, rec)))
 lad = tr.vessels["lad"]
 dl = off_centre(lad.points[(lad.points[:, 0] > 5) & (lad.points[:, 0] < 42)])
 check("… the × line now on its lumen centre (tree line)",
@@ -261,6 +264,10 @@ check("… progress per line, the tree refreshed",
       and tw.pushed == 1 and tw.treeChanged.n == 1)
 txt = CTW.recentre_text(out)
 check("… the result text names the line", "LAD" in txt, txt)
+# (user 2026-11-30) the live view: each point handed to the viewer
+check("… every line's points handed to the live view (GUI thread)",
+      {vid for vid, _r in looked} == {"lad", "pend"}
+      and all("P" in r and "R" in r for _v, r in looked), len(looked))
 check("stop before a line: nothing done, cancelled",
       tw.recentre_lines(VOL, dims, cancel=lambda: True)["cancelled"])
 

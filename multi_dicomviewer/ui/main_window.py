@@ -4694,12 +4694,21 @@ class MainWindow(QMainWindow):
             panes = getattr(viewer, "pane", None) or {}
             anchor = ([panes[k].canvas for k in ("A", "B") if k in panes]
                       or viewer)
-            with AutoTrackProgress(self, name=t("中心点補正"),
-                                   anchor=anchor) as pg:
-                out = w.recentre_lines(getattr(viewer, "_vol", None),
-                                       getattr(viewer, "_dims", None),
-                                       cancel=pg.cancelled,
-                                       progress=pg.update)
+            # each line's short-axis shown in turn with what every point
+            # looks at (user 2026-11-30, as Auto-Track)
+            look = bool(hasattr(viewer, "_cpr_look_begin")
+                        and viewer._cpr_look_begin())
+            try:
+                with AutoTrackProgress(self, name=t("中心点補正"),
+                                       anchor=anchor) as pg:
+                    out = w.recentre_lines(
+                        getattr(viewer, "_vol", None),
+                        getattr(viewer, "_dims", None),
+                        cancel=pg.cancelled, progress=pg.update,
+                        on_look=viewer._cpr_look_show if look else None)
+            finally:
+                if look:
+                    viewer._cpr_look_end()
         except Exception as exc:                         # noqa: BLE001
             traceback.print_exc()
             show_result(self, t("中心点補正でエラーが発生しました: {e}",

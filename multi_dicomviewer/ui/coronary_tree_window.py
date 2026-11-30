@@ -4959,16 +4959,26 @@ class CoronaryTreeWindow(SnapDock):
                 and getattr(v, "draw_mode", "") in ("range", "extend")]
         return sorted(vids, key=lambda x: len(tree.ancestors(x)))
 
-    def recentre_lines(self, vol, dims, cancel=None, progress=None) -> dict:
+    #: 中心点補正's live view: each point stays on screen this long (s)
+    RECENTRE_LOOK_S = 0.08
+
+    def recentre_lines(self, vol, dims, cancel=None, progress=None,
+                       on_look=None) -> dict:
         """中心点補正 (user 2026-11-30): every recentre_targets line moved
         onto the centre of its lumen (core.cpr_recentre.recentre_line; a
         branch keeps its start on its parent). Each runs in a worker thread
         (the GUI stays responsive). FinTrace stays ×; the points before are
         kept as the hand points (手動の点に戻す) when there are none yet;
         the .cpr.json rewritten. {"done": [{vid, name, moved_mm}],
-        "failed": [names], "cancelled", "changed": {vid: path}}."""
+        "failed": [names], "cancelled", "changed": {vid: path}}.
+        *on_look(vid, ctrl, rec)* (GUI thread): each point's search range /
+        lumen as it is centred (the short-axis live view, user 2026-11-30;
+        see lumen_centre.centre_points)."""
+        import time as _time
+
         from multi_dicomviewer.core.cpr_recentre import (recentre_points,
                                                          recentre_split)
+        pace = float(self.RECENTRE_LOOK_S)
         out = {"done": [], "failed": [], "unchanged": [], "cancelled": False,
                "changed": {}}
         if vol is None or dims is None:
@@ -5018,16 +5028,30 @@ class CoronaryTreeWindow(SnapDock):
                 ctrl, drawn, pend = dc, True, False
 
             def job(_cc, _pp, _lg, _c=ctrl, _k=keep, _pend=pend):
+                op = None
+                if on_look is not None:
+                    def op(_i, rec):
+                        _pp("look", rec)           # → the GUI thread
+                        _time.sleep(pace)          # … time to draw it
                 if _pend:
                     # 未描出 (側枝抽出 not run yet): only the clicked points
                     # to their lumen centre — none added, still 未描出
-                    pp, mv_ = recentre_points(vol, dims, _c, keep_start=_k)
+                    pp, mv_ = recentre_points(vol, dims, _c, keep_start=_k,
+                                              on_point=op)
                     return pp, None, mv_, 0.0
                 # the points kept, new ones only between two ≥ sp apart,
                 # every point to its lumen centre (user 2026-11-30)
                 return recentre_split(vol, dims, _c, keep_start=_k,
-                                      ctrl_mm=sp)
-            r, _lg, how = self._run_line(job, cancel, None,
+                                      ctrl_mm=sp, on_point=op)
+
+            def show(*a, _vid=vid, _c=ctrl):
+                if a and a[0] == "look" and on_look is not None:
+                    try:
+                        on_look(_vid, _c, a[1])
+                    except Exception:                    # noqa: BLE001
+                        import traceback
+                        traceback.print_exc()
+            r, _lg, how = self._run_line(job, cancel, show,
                                          self.BATCH_LINE_TIMEOUT_S)
             if r is None or len(r[0]) < 2:
                 if how != "ok" and cancel is not None and cancel():

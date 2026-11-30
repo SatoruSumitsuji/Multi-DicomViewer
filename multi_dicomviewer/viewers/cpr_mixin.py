@@ -2147,18 +2147,121 @@ class CPRMixin:
             o, u, vv, n = (np.asarray(x, float) for x in self._cpr_frame())
         except Exception:                                # noqa: BLE001
             return None
-        pc, pr = lk["pick"]
-        if abs(float((pc - o) @ n)) > 1.0 or \
-                float(np.linalg.norm(pc - o)) > 3.0:
+        pk = lk.get("pick")              # None: no lumen found (中心点補正)
+        anc = np.asarray(pk[0] if pk else lk["Q"], float)
+        if abs(float((anc - o) @ n)) > 1.0 or \
+                float(np.linalg.norm(anc - o)) > 3.0:
             return None                  # another section on screen
 
         def uv(q):
             d3 = np.asarray(q, float) - o
             return (float(d3 @ u), float(d3 @ vv))
         return {"search": (uv(lk["Q"]), float(lk["R"])),
-                "pick": (uv(pc), float(pr)),
+                "pick": (uv(pk[0]), float(pk[1])) if pk else None,
                 "cands": [(uv(q), r) for q, r in lk["cands"]],
                 "rej": [(uv(q), r) for q, r in lk["rej"]]}
+
+    # ---- 中心点補正 live view (user 2026-11-30) ------------------------
+    #: the section FOV (half width, mm) of a line shown by 中心点補正
+    _CPR_LOOK_HALF_MM = 10.0
+
+    def _cpr_look_begin(self) -> bool:
+        """Before 中心点補正 shows its lines: False (no live view) when a
+        line with unsaved edits is open in the short-axis — it is left as
+        it is. Else the open short-axis is left (its tree line comes back)
+        and the view remembered for _cpr_look_end."""
+        if self._image is None or getattr(self, "_mode", "3D") != "3D" \
+                or not hasattr(self, "_cpr_apply_saved"):
+            return False
+        if self._cpr is not None:
+            m = self._cpr_src_measure() if hasattr(
+                self, "_cpr_src_measure") else None
+            orig = (m or {}).get("_cpr_orig_ctrl")
+            if m is not None and orig is not None and not self._cpr_same_ctrl(
+                    m.get("pts3d"), orig):
+                return False
+        self._cpr_look_state = {
+            "view": (self._view_snapshot() if hasattr(self, "_view_snapshot")
+                     else None),
+            "pending": bool(getattr(self, "_coronary_mpr_pending", False)),
+            "keep": [(k, m) for k in ("A", "B")
+                     for m in self._measures.get(k, [])
+                     if m.get("_cpr_src")],
+            "vid": None}
+        if self._cpr is not None:
+            self._exit_cpr(keep_view=True)
+            if hasattr(self, "_coro_edit_end"):
+                self._coro_edit_end()
+        return True
+
+    def _cpr_look_show(self, vid, ctrl, rec) -> None:
+        """One point of 中心点補正 (lumen_centre.centre_points' *rec*): its
+        line's short-axis (opened when the line changes), paged to the
+        point, with the search range (orange), the lumen's inscribed circle
+        and its centre (green + cross) — as Auto-Track's look."""
+        st = getattr(self, "_cpr_look_state", None)
+        if st is None:
+            return
+        from PyQt6.QtWidgets import QApplication
+        if st["vid"] != vid or self._cpr is None:
+            self._cpr_at_look = None
+            st["vid"] = None
+            ok = self._cpr_apply_saved(
+                [list(map(float, q)) for q in np.asarray(ctrl, float)], None,
+                {"half": self._CPR_LOOK_HALF_MM}, keep_view=True)
+            if not ok or self._cpr is None:
+                return
+            m = self._cpr_src_measure()
+            if m is not None:
+                m["_cpr_look"] = True
+            st["vid"] = vid
+        c = self._cpr
+        P = np.asarray(rec["P"], float)
+        i = int(np.argmin(np.linalg.norm(c["cl"].points - P, axis=1)))
+        c["idx"] = i
+        self._cpr_sync_bar()
+        lu = rec.get("lumen")
+        self._cpr_at_look = {
+            "Q": P, "R": float(rec.get("R", 1.5)), "cands": [], "rej": [],
+            "pick": ((np.asarray(lu[0], float), float(lu[1]))
+                     if lu is not None else None)}
+        self._refresh()
+        app = QApplication.instance()
+        if app is not None:
+            app.processEvents()
+
+    def _cpr_look_end(self) -> None:
+        """中心点補正 done: its short-axis closed, its temporary lines gone,
+        the session's loaded lines and the view as before, Draw armed again
+        when it was."""
+        st = getattr(self, "_cpr_look_state", None)
+        self._cpr_look_state = None
+        self._cpr_at_look = None
+        if st is None:
+            return
+        try:
+            if self._cpr is not None:
+                self._exit_cpr(keep_view=True)
+            pk = getattr(self, "_cpr_parked", None)
+            if pk and (pk.get("m") or {}).get("_cpr_look"):
+                self._cpr_parked = None
+            for k in ("A", "B"):
+                lst = [m for m in self._measures.get(k, [])
+                       if not m.get("_cpr_look")]
+                for kk, m in st["keep"]:
+                    if kk == k and not any(x is m for x in lst):
+                        lst.append(m)
+                self._measures[k] = lst
+                self._redraw_meas(k)
+            if st.get("view") is not None and hasattr(self, "_view_restore"):
+                self._view_restore(st["view"])
+            if st.get("pending") and getattr(self, "_coronary_mode", False) \
+                    and not getattr(self, "_coronary_mpr_pending", False):
+                self._coronary_draw()
+            self._refresh()
+        except Exception:                                # noqa: BLE001
+            import traceback
+            traceback.print_exc()
 
     def _cpr_search_ring_2d(self):
         """The Auto-Track search range on the short axis (user 2026-11-25):

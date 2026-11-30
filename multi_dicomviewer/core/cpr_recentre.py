@@ -149,7 +149,7 @@ def recentre_line(vol, dims, ctrl, keep_start=False, ctrl_mm=3.0):
     return nc, out, mv, corr_mm
 
 
-def recentre_points(vol, dims, ctrl, keep_start=False):
+def recentre_points(vol, dims, ctrl, keep_start=False, on_point=None):
     """中心点補正 on a line still waiting for 側枝抽出 (user 2026-11-30): the
     line is only the points the user clicked, so only THOSE are brought to
     their lumen's centre - none added, none dropped (側枝抽出 traces
@@ -179,7 +179,8 @@ def recentre_points(vol, dims, ctrl, keep_start=False):
     r_line = float(np.nanmedian(rr)) if np.isfinite(rr).any() else 1.5
     moved = centre_points(volf, dims, C, T, move_max=MOVE_MAX_MM,
                           radius_cap=True, climb=True,
-                          big_mm=min(3.0, 1.4 * r_line + 0.2))
+                          big_mm=min(3.0, 1.4 * r_line + 0.2),
+                          on_point=on_point)
     # not clearly seen: tested along the line through the CENTRED points
     try:
         Pm = CenterLine.from_points(moved, step_mm=STEP_MM).points
@@ -240,7 +241,8 @@ def split_points(ctrl, ctrl_mm=5.0):
     return np.asarray(out, float), added
 
 
-def recentre_split(vol, dims, ctrl, keep_start=False, ctrl_mm=5.0):
+def recentre_split(vol, dims, ctrl, keep_start=False, ctrl_mm=5.0,
+                   on_point=None):
     """中心点補正 (user 2026-11-30): within the line, no extension — two
     neighbouring points *ctrl_mm* or more apart get new points between
     them (split_points), then EVERY point is brought to its lumen's centre
@@ -251,7 +253,8 @@ def recentre_split(vol, dims, ctrl, keep_start=False, ctrl_mm=5.0):
     from multi_dicomviewer.core.centerline import CenterLine
     P = np.asarray(ctrl, float).reshape(-1, 3)
     dense, added = split_points(P, ctrl_mm)
-    pts, mv = recentre_points(vol, dims, dense, keep_start=keep_start)
+    pts, mv = recentre_points(vol, dims, dense, keep_start=keep_start,
+                              on_point=on_point)
     if mv <= 0.0 and not added:
         return P.copy(), None, 0.0, 0
     path = CenterLine.from_points(pts, step_mm=STEP_MM).points

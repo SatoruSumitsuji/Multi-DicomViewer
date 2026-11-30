@@ -140,7 +140,7 @@ def inscribed_centre(img, A, B, seed, bg, lim, peak_r=None, calc=None,
 
 def centre_points(vol, dims, P, T, R=3.5, h=0.1, find_mm=1.5, move_max=2.5,
                   min_contrast=45.0, radius_cap=False, big_mm=3.0,
-                  radii=None, climb=None):
+                  radii=None, climb=None, on_point=None):
     """Every point of *P* (N, 3 world mm; tangents *T*) moved to the centre
     of ITS lumen in the section across *T* (user 2026-11-29: the lumen is
     outlined, the point goes to its centre — also a start / end / middle
@@ -156,6 +156,10 @@ def centre_points(vol, dims, P, T, R=3.5, h=0.1, find_mm=1.5, move_max=2.5,
     *climb* (bool per point): that point only climbs within the lumen it
     is in (never over a waist) instead of going to the brightest lumen
     near it — for the points of a line that is on its lumen already.
+    *on_point(i, rec)*: called after each point with what it looked at —
+    {"P" (the point), "R" (the search radius mm), "lumen" ((centre, r) of
+    the lumen's largest inscribed circle, or None), "out" (the point
+    after)} — the 中心点補正 live view (user 2026-11-30).
     Returns (N, 3)."""
     from scipy.ndimage import map_coordinates
     P = np.asarray(P, float).reshape(-1, 3)
@@ -172,7 +176,16 @@ def centre_points(vol, dims, P, T, R=3.5, h=0.1, find_mm=1.5, move_max=2.5,
     mvs = np.broadcast_to(np.asarray(move_max, float), (len(P),))
     clb = np.broadcast_to(np.asarray(False if climb is None else climb,
                                      bool), (len(P),))
+    pend = []                            # (i, rec) not reported yet
+
+    def _flush():
+        if on_point is not None and pend:
+            i_, rec_ = pend.pop()
+            rec_["out"] = out[i_].copy()
+            on_point(i_, rec_)
+        pend.clear()
     for i in range(len(P)):
+        _flush()
         if radii is not None:
             radii.append(float("nan"))
         t = T[i] / (float(np.linalg.norm(T[i])) or 1.0)
@@ -188,6 +201,8 @@ def centre_points(vol, dims, P, T, R=3.5, h=0.1, find_mm=1.5, move_max=2.5,
                              order=1, mode="nearest").reshape(A.shape)
         bg = float(np.percentile(im[disc], 20))
         fm = min(find_mm, max(float(mvs[i]), 0.5))
+        rec = {"P": P[i].copy(), "R": float(fm), "lumen": None}
+        pend.append((i, rec))
         near = A * A + B * B <= fm * fm
         pk = float(im[near].max())
         if pk - bg < min_contrast:
@@ -202,6 +217,9 @@ def centre_points(vol, dims, P, T, R=3.5, h=0.1, find_mm=1.5, move_max=2.5,
                              move_max=None if clb[i] else float(mvs[i]))
         if r is not None and radii is not None:
             radii[-1] = float(r[2])
+        if r is not None:
+            rec["lumen"] = (P[i] + float(r[0]) * u + float(r[1]) * v,
+                            float(r[2]))
         if r is None or float(r[2]) > big[i]:
             continue                 # no lumen / a chamber or the aorta
         da, db = r[0], r[1]
@@ -211,4 +229,5 @@ def centre_points(vol, dims, P, T, R=3.5, h=0.1, find_mm=1.5, move_max=2.5,
             if mv > lim_r:
                 da, db = da * lim_r / mv, db * lim_r / mv
         out[i] = P[i] + da * u + db * v
+    _flush()
     return out
