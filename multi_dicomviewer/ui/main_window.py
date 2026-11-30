@@ -4580,6 +4580,7 @@ class MainWindow(QMainWindow):
                                 "ありません。"), ok=False)
             return None
         plans = w.batch_plans() if hasattr(w, "batch_plans") else []
+        open_file = self._cpr_open_file(viewer)      # (SaveNext afterwards)
         try:
             panes = getattr(viewer, "pane", None) or {}
             anchor = ([panes[k].canvas for k in ("A", "B") if k in panes]
@@ -4610,11 +4611,54 @@ class MainWindow(QMainWindow):
         if sb is not None:
             sb.showMessage(txt.split("\n")[0], 15000)
         done = out.get("done") or []
-        show_result(self, txt, ok=bool(done) and all(
-            d["reached"] for d in done) and not out.get("cancelled"))
+        show_result(self, txt, ok=bool(done) and not out.get("cancelled"))
         if plans and hasattr(viewer, "_cpr_plans_done"):
             viewer._cpr_plans_done(out)          # session lines: not pending
+        self._batch_save_next(viewer, out, open_file)
         return out
+
+    @staticmethod
+    def _cpr_open_file(viewer) -> str:
+        """The .cpr.json of the line open in *viewer*'s short-axis ("")."""
+        try:
+            if getattr(viewer, "_cpr", None) is None:
+                return ""
+            m = viewer._cpr_source_measure()
+            p = (m or {}).get("_cpr_saved") or (m or {}).get("_cpr_file") \
+                or getattr(viewer, "_cpr_last_path", "") or ""
+            return p if isinstance(p, str) else ""
+        except Exception:                                # noqa: BLE001
+            return ""
+
+    def _batch_save_next(self, viewer, out, open_file: str) -> None:
+        """After 自動延長: SaveNext at once (user 2026-11-30) — the line open
+        in the short-axis saved + registered and Draw armed for the next.
+        A line 自動延長 itself just rewrote is NOT saved over (its open copy
+        is from before the extension): its short-axis is only left and Draw
+        armed."""
+        if viewer is None or not hasattr(viewer, "_cpr_can_save"):
+            return
+        try:
+            if not viewer._cpr_can_save():
+                return
+            changed = {os.path.normcase(os.path.abspath(p))
+                       for p in (out.get("changed") or {}).values() if p}
+            ev = getattr(viewer, "_coro_edit_vid", "") or ""
+            stale = bool(open_file and os.path.normcase(os.path.abspath(
+                open_file)) in changed) or (ev and ev in (
+                    out.get("changed") or {}))
+            if stale:
+                if getattr(viewer, "_cpr", None) is not None:
+                    viewer._exit_cpr(keep_view=True)
+                if hasattr(viewer, "_coro_edit_end"):
+                    viewer._coro_edit_end()
+                if not getattr(viewer, "_coronary_mpr_pending", False) \
+                        and hasattr(viewer, "_coronary_draw"):
+                    viewer._coronary_draw()
+            else:
+                viewer._cpr_register_to_tree()     # = the SaveNext button
+        except Exception:                                # noqa: BLE001
+            traceback.print_exc()
 
     def coronary_recentre(self, viewer):
         """「中心点補正」 on *viewer* (user 2026-11-30): every CPR line of its

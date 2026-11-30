@@ -127,8 +127,10 @@ check("targets = the 延長 lines with 状況 × (not an older loose line)",
 seen = []
 out = w.batch_extend(vol, dims, progress=lambda *a: seen.append(a))
 d1, d2 = tree.vessels["d1"], tree.vessels["d2"]
-check("reached: extended from its end to the LAD, connected there, 状況 ◯",
-      d1.parent == "lad" and d1.fin_traced and not d1.batch_pending
+# (user 2026-11-30) 状況 is not judged by itself: ◯ / × only by hand
+check("reached: extended from its end to the LAD, connected there, 状況 "
+      "left ×",
+      d1.parent == "lad" and not d1.fin_traced and not d1.batch_pending
       and abs(tree.vessels["lad"].points[d1.junction][0] - J1[0]) < 4.0,
       (d1.parent, d1.junction, d1.fin_traced))
 check("reached: the line spans the branch (drawn end → the LAD)",
@@ -137,9 +139,9 @@ check("reached: the line spans the branch (drawn end → the LAD)",
       and min(np.linalg.norm(d1.points[0] - E1), np.linalg.norm(
           d1.points[-1] - E1)) < 2.5, (d1.points[0], d1.points[-1]))
 data = json.load(open(p1, encoding="utf-8"))
-check("reached: its .cpr.json rewritten with the whole line, ◯",
+check("reached: its .cpr.json rewritten with the whole line, not ◯",
       len(data["ctrl"]) > 3 and np.allclose(data["ctrl"], d1.ctrl)
-      and data.get("fin_traced") and "batch_pending" not in data)
+      and not data.get("fin_traced") and "batch_pending" not in data)
 check("occluded: stopped, left unconnected, 状況 ×",
       d2.parent is None and not d2.fin_traced and not d2.batch_pending
       and min(np.linalg.norm(d2.points[0] - M2), np.linalg.norm(
@@ -156,8 +158,9 @@ check("progress: 'line k of n' with the line's name",
       any(a[0] == "batch_ext" and a[3] == 1 and a[4] == 2 for a in seen)
       and any(a[0] == "batch_ext" and a[3] == 2 for a in seen), seen[:2])
 txt = ctw.CoronaryTreeWindow.batch_extend_text(out)
-check("summary names ◯ and × lines",
-      "◯ " in txt and "× " in txt and "D1" in txt and "D2" in txt, txt)
+check("summary only: no ◯ / × per line",
+      "◯ [" not in txt and "× [" not in txt and "D1" not in txt
+      and txt.strip() != "", txt)
 
 
 def fin_cell(vid):
@@ -170,7 +173,8 @@ def kind_cell(vid):
     return it.text(ctw._C_BR) if it is not None else None
 
 
-check("状況 column shows ◯ / ×",
+w._set_fin_traced(["d1"], True)                  # ◯ by hand
+check("状況 column shows ◯ / × (◯ set by hand)",
       fin_cell("d1") == ctw._MARK_YES and fin_cell("d2") == ctw._MARK_NO,
       (fin_cell("d1"), fin_cell("d2")))
 check("種類 column: 延長 / empty (where it hangs: the tooltip)",
@@ -244,8 +248,8 @@ gaps = np.diff(ticks) if len(ticks) > 1 else np.array([99.0])
 check("the GUI keeps running meanwhile (no frozen window)",
       len(ticks) >= 20 and float(gaps.max()) < 0.5,
       (len(ticks), float(gaps.max())))
-check("timeout named in the summary",
-      t("時間切れ（この線の追跡が終わらなかった）")
+check("the line not finished named in the summary",
+      t("終わらなかった線：{names}", names="D2")
       in ctw.CoronaryTreeWindow.batch_extend_text(out))
 
 # ---- loops (X → Y → X) can never freeze the app -------------------------

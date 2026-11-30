@@ -110,8 +110,9 @@ out = w.batch_extend(PH["vol"], D3, progress=lambda *a: seen.append(a))
 res = {d["vid"]: d for d in out["done"]}
 ex, bd, rg = (tree.vessels[k] for k in ("ext", "bad", "rng"))
 check("extend (drawn distal → proximal): drawn, traced on from its end, "
-      "met the LM (or the LCX at the bifurcation) → connected, 状況 ◯",
-      res["ext"]["reached"] and res["ext"]["met"] and ex.fin_traced
+      "met the LM (or the LCX at the bifurcation) → connected, 状況 left × "
+      "(user 2026-11-30: ◯ by hand only)",
+      res["ext"]["reached"] and res["ext"]["met"] and not ex.fin_traced
       and ex.parent in ("lm", "lcx") and not ex.batch_pending
       and res["ext"]["added_mm"] > 5.0, res["ext"])
 check("… the drawn part is kept (its points still on the line)",
@@ -127,13 +128,14 @@ check("a 範囲 line not drawn yet: untouched (中心点補正 draws it)",
 check("a ◯ 延長 line: untouched", "fin" not in res
       and np.allclose(tree.vessels["fin"].ctrl, done_pts))
 txt = w.batch_extend_text(out)
-check("result text: ◯ / × per line",
-      sum(ln.startswith("◯ ") for ln in txt.splitlines()) == 1
-      and sum(ln.startswith("× ") for ln in txt.splitlines()) == 1, txt)
+check("result text: a summary, no ◯ / × per line",
+      not any(ln.startswith(("◯ ", "× ")) for ln in txt.splitlines())
+      and txt.strip() != "", txt)
 check("progress: the extend stage reported",
       any(a[0] == "batch_ext" for a in seen))
-check("after the run: only the failed line is still a job",
-      [v for _k, v in w.batch_jobs()] == ["bad"], w.batch_jobs())
+check("after the run: both × lines are still jobs (◯ by hand only)",
+      sorted(v for _k, v in w.batch_jobs()) == ["bad", "ext"],
+      w.batch_jobs())
 
 print(txt)
 print("ALL PASS" if not fails else f"{len(fails)} FAIL: {fails}")

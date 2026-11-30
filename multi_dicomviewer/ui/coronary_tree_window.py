@@ -18,7 +18,7 @@ import os
 import numpy as np
 
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QFont
+from PyQt6.QtGui import QColor, QFont, QFontMetrics
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -677,9 +677,23 @@ class CoronaryTreeWindow(SnapDock):
             _C_ROLE, t("列名右の × で列を折りたたみ（× をもう一度押すと戻ります）"))
         self._tree_w.headerItem().setToolTip(
             _C_EXCL, t("チェックした CPR 線は Territory 計算から除外します（RCA #1-3、側枝のない LM など）"))
-        # 血管 column auto-fits its contents so the full vessel name (now with the
-        # @SeNN suffix) is always visible instead of being truncated at a fixed width.
-        hdr.setSectionResizeMode(_C_NAME, QHeaderView.ResizeMode.ResizeToContents)
+        # 血管 column: fitted to the vessel names when the list is built, and
+        # resizable by hand (user 2026-11-30: ResizeToContents fixed it to the
+        # long 「CT: …」 row — that row now runs on over the empty columns to
+        # its right, so it no longer sets the width). Once the user drags it,
+        # their width is kept.
+        hdr.setSectionResizeMode(_C_NAME, QHeaderView.ResizeMode.Interactive)
+        # rows the user folded (v → >) stay folded across list rebuilds;
+        # only a click on > opens them again (user 2026-11-30: they kept
+        # opening by themselves)
+        self._collapsed_keys = set()
+        self._tree_w.itemCollapsed.connect(
+            lambda it: self._collapsed_keys.add(self._row_key(it)))
+        self._tree_w.itemExpanded.connect(
+            lambda it: self._collapsed_keys.discard(self._row_key(it)))
+        self._name_w_user = False
+        self._name_w_auto = False
+        hdr.sectionResized.connect(self._on_name_col_resized)
         for c, w in _COL_DEFAULT_W.items():
             self._tree_w.setColumnWidth(c, w)
         self._col_w = dict(_COL_DEFAULT_W)       # width to restore on unfold
@@ -1734,9 +1748,38 @@ class CoronaryTreeWindow(SnapDock):
         it.setFont(_C_MYO, mf)
         return it
 
+    @staticmethod
+    def _row_key(it):
+        """A list row's identity across rebuilds: a vessel (CT, vid), a CT
+        group, or a CT's 「未接続」 group."""
+        vid = it.data(0, _UID_ROLE)
+        ct = it.data(0, _CTUID_ROLE) or ""
+        if vid:
+            return ("v", ct, vid)
+        g = it.data(0, _GRP_ROLE)
+        if g is not None:
+            return ("g", g)
+        return ("l", ct)
+
+    def _walk_rows(self):
+        out = []
+
+        def walk(p):
+            for i in range(p.childCount()):
+                ch = p.child(i)
+                out.append(ch)
+                walk(ch)
+        walk(self._tree_w.invisibleRootItem())
+        return out
+
     def _populate(self):
         self._building = True
         self._tree_w.blockSignals(True)
+        # the selection (the line edited last stays marked, user 2026-11-30)
+        # and the current row come back after the rebuild
+        keep_sel = {self._row_key(it) for it in self._tree_w.selectedItems()}
+        cur = self._tree_w.currentItem()
+        keep_cur = self._row_key(cur) if cur is not None else None
         self._tree_w.clear()
         saved_active = self._active_uid
         # One top-level group per source CT — collapsible (▲▼) with a show/hide-all
@@ -1759,6 +1802,7 @@ class CoronaryTreeWindow(SnapDock):
             gf = grp.font(0); gf.setBold(True); grp.setFont(0, gf)
             grp.setForeground(0, QColor("#1a3a6b"))
             self._tree_w.addTopLevelItem(grp)
+            grp.setFirstColumnSpanned(True)      # runs on over the empty cols
             parent = grp
             loose = set(tree.unconnected())
 
@@ -1788,6 +1832,7 @@ class CoronaryTreeWindow(SnapDock):
                     self._tree_w.addTopLevelItem(lg)
                 else:
                     parent.addChild(lg)
+                lg.setFirstColumnSpanned(True)
                 # with their own lines below them (user 2026-11-26: a
                 # separate / Auto-Track branch hung on an unconnected line
                 # was missing from the list)
@@ -1796,11 +1841,71 @@ class CoronaryTreeWindow(SnapDock):
                         add_recursive(vid, lg)
         self._active_uid = saved_active
         self._tree_w.expandAll()
+        folded = getattr(self, "_collapsed_keys", set())
+        for it in self._walk_rows():
+            k = self._row_key(it)
+            if k in folded:
+                it.setExpanded(False)        # as the user left it
+            if k == keep_cur:                # (the selection left as is)
+                from PyQt6.QtCore import QItemSelectionModel
+                self._tree_w.setCurrentItem(
+                    it, 0, QItemSelectionModel.SelectionFlag.NoUpdate)
+            if k in keep_sel:
+                it.setSelected(True)
+        self._fit_name_col()
         self._tree_w.blockSignals(False)
         self._building = False
         self._refresh_hint()
         self._sync_fix_edit()
         self._refresh_bulk_btns()
+
+    def _name_col_fit_w(self) -> int:
+        """The 血管 column width that shows every vessel name in full (the
+        「CT: …」 / 「未接続」 rows run on over the next columns, so they do
+        not count)."""
+        tw = self._tree_w
+        fm = tw.fontMetrics()
+        ind = tw.indentation()
+        best = 0
+
+        def depth(it):
+            d = 0
+            p = it.parent()
+            while p is not None:
+                d += 1
+                p = p.parent()
+            return d
+
+        def walk(it):
+            nonlocal best
+            if not it.isFirstColumnSpanned():
+                f = it.font(_C_NAME)
+                w = (QFontMetrics(f).horizontalAdvance(it.text(_C_NAME))
+                     if f is not None else fm.horizontalAdvance(
+                         it.text(_C_NAME)))
+                # the branch indent, the check box / decoration, a margin
+                best = max(best, w + ind * (depth(it) + 1) + 40)
+            for i in range(it.childCount()):
+                walk(it.child(i))
+        for i in range(tw.topLevelItemCount()):
+            walk(tw.topLevelItem(i))
+        return max(80, best)
+
+    def _fit_name_col(self) -> None:
+        """Fit the 血管 column to the vessel names — unless the user has set
+        its width by hand."""
+        if getattr(self, "_name_w_user", False):
+            return
+        self._name_w_auto = True
+        try:
+            self._tree_w.setColumnWidth(_C_NAME, self._name_col_fit_w())
+        finally:
+            self._name_w_auto = False
+
+    def _on_name_col_resized(self, col, _old, _new) -> None:
+        if col == _C_NAME and not getattr(self, "_name_w_auto", False) \
+                and not getattr(self, "_building", False):
+            self._name_w_user = True             # the user's width is kept
 
     def _refresh_hint(self):
         n = len(self._tree.vessels)
@@ -4151,10 +4256,9 @@ class CoronaryTreeWindow(SnapDock):
             # so 自動延長 never took it
             nv.draw_mode = "extend"
             nv.batch_pending = False
-            # traced to its distal end already (it thinned out / the contrast
-            # faded) → ◯, so the next 自動延長 does not take it again (user
-            # 2026-11-30); else × (it stopped on its way)
-            nv.fin_traced = getattr(seg, "stop", "") in self.AT_END_STOPS
+            # 状況 is never judged automatically (user 2026-11-30): × until
+            # the user sets ◯ by hand
+            nv.fin_traced = False
             par = tree.vessels[pv]
             nv.parent = pv
             nv.junction = int(np.argmin(
@@ -4167,10 +4271,7 @@ class CoronaryTreeWindow(SnapDock):
             rec["auto_traced"] = True
             rec["draw_mode"] = "extend"          # its file keeps 種類 延長
             rec.pop("batch_pending", None)
-            if nv.fin_traced:
-                rec["fin_traced"] = True
-            else:
-                rec.pop("fin_traced", None)
+            rec.pop("fin_traced", None)
             if self._write_cpr(p, rec):
                 b["paths"][nv_id] = p
             made.append(nv_id)
@@ -4668,7 +4769,8 @@ class CoronaryTreeWindow(SnapDock):
         rec["reached"] = (bool(rec["met"] or rec["end"]) if kind == "extend"
                           else True)
         v.batch_pending = False
-        v.fin_traced = bool(rec["reached"])
+        # 状況 is not judged automatically (user 2026-11-30): left as it was
+        # (×) — the user sets ◯ by hand
         if old_ctrl is not None and not getattr(v, "auto_traced", False) \
                 and v.ctrl_manual is None:
             v.ctrl_manual = old_ctrl             # the user's points (undo)
@@ -5029,37 +5131,18 @@ class CoronaryTreeWindow(SnapDock):
         ng = [d for d in done if not d["reached"]]
         L = []
         if plans:
-            pok = [d for d in plans if d["reached"]]
-            L.append(t("自動延長：延長の {n} 本中 {a} 本が完了（他の線に到達 / "
-                       "末端まで追跡：状況 ◯）、{b} 本は途中で停止（状況 ×）。",
-                       n=len(plans), a=len(pok), b=len(plans) - len(pok)))
+            # a summary only — no ◯ / × per line (user 2026-11-30)
+            ext = [d for d in plans if d["kind"] == "extend"]
+            mm = sum(float(d.get("added_mm", 0.0) or 0.0) for d in ext)
             nb = sum(int(d.get("branches", 0) or 0) for d in plans)
-            if nb:
-                L.append(t("側枝 {k} 本を新しい延長の線として追加しました"
-                           "（末端まで追跡済みは状況 ◯）。", k=nb))
-            for d in plans:
-                mk = "◯ " if d["reached"] else "× "
-                lab = (t("延長") if d["kind"] == "extend" else t("範囲"))
-                tx = mk + f"[{lab}] " + "「" + str(d["name"]) + "」"
-                if d["kind"] == "extend" and d["added_mm"] > 0:
-                    tx += " " + t("{mm:.0f} mm 延長", mm=d["added_mm"])
-                if d.get("met") or (d.get("parent") and not d.get("end")):
-                    tx += " → " + t("接続")
-                elif d.get("end"):
-                    tx += " → " + t("末端まで")
-                if d.get("branches"):
-                    tx += " " + t("側枝 {k} 本", k=int(d["branches"]))
-                if not d.get("drawn", d["reached"]):
-                    tx += "（" + cls.stop_text(d["stop"]) + "）"
-                elif d["kind"] == "extend" and not d.get("met") \
-                        and not d.get("end"):
-                    tx += "（" + t("延長の停止: {s}",
-                                   s=cls.stop_text(d["stop"])) + "）"
-                elif d.get("gap_mm", 0.0) > cls.PLAN_GAP_WARN_MM:
-                    tx += " " + t("⚠ 要確認：{mm:.0f} mm が内腔を追えていません"
-                                  "（曲がりに中点を追加してください）",
-                                  mm=d["gap_mm"])
-                L.append(tx)
+            L.append(t("自動延長：延長の {n} 本に Auto-Track を行いました"
+                       "（合計 {mm:.0f} mm 延長、側枝 {k} 本を新しい延長の線と"
+                       "して追加）。状況（◯ / ×）は変えていません。",
+                       n=len(plans), mm=mm, k=nb))
+            bad = [d for d in plans if d.get("stop") in ("timeout", "error")]
+            if bad:
+                L.append(t("終わらなかった線：{names}", names=", ".join(
+                    str(d["name"]) for d in bad[:12])))
         if done or not plans:
             L.append(t("自動延長：{n} 本中 {a} 本が分岐部まで到達（状況 ◯）、"
                        "{b} 本は途中で停止（状況 ×）。",

@@ -125,29 +125,29 @@ check("the Auto-Track's own settings (not the old restrained ones)",
       and calls[0]["prm"].fork_follow_straight is True
       and calls[0]["prm"].min_contrast_hu
       == CAE.ExtendParams().min_contrast_hu, calls and calls[0]["prm"])
-check("the line extended from its end, traced to its distal end → 状況 ◯",
-      float(np.asarray(lcx.ctrl)[-1][0]) > 45 and lcx.fin_traced,
+# (user 2026-11-30, later the same day) 状況 is never judged by itself
+check("the line extended from its end; 状況 left × (no automatic ◯)",
+      float(np.asarray(lcx.ctrl)[-1][0]) > 45 and not lcx.fin_traced,
       (np.asarray(lcx.ctrl)[-1], lcx.fin_traced))
 kids = [vv for vv in tree.vessels.values() if vv.parent == "lcx"]
 check("its 2 side branches: own lines hung on it, 種類 延長",
       len(kids) == 2 and all(vv.draw_mode == "extend" for vv in kids),
       [(vv.name, vv.draw_mode) for vv in kids])
 fins = sorted(bool(vv.fin_traced) for vv in kids)
-check("… the one traced to its end ◯, the stopped one ×",
-      fins == [False, True], fins)
-fl = [json.load(open(b["paths"][vv.vid if hasattr(vv, "vid") else k],
-                     encoding="utf-8"))
+check("… both 状況 × (no automatic ◯)", fins == [False, False], fins)
+fl = [json.load(open(b["paths"][k], encoding="utf-8"))
       for k, vv in tree.vessels.items() if vv.parent == "lcx"]
-check("… their files: 延長, ◯ only on the finished one",
-      all(f.get("draw_mode") == "extend" for f in fl)
-      and sorted(bool(f.get("fin_traced")) for f in fl) == [False, True])
+check("… their files: 延長, no ◯",
+      all(f.get("draw_mode") == "extend" and not f.get("fin_traced")
+          for f in fl))
 txt = ctw.CoronaryTreeWindow.batch_extend_text(out)
-check("the result text: 末端まで, 2 side branches",
-      t("末端まで") in txt and t("側枝 {k} 本", k=2) in txt, txt)
-check("the next 自動延長 takes only the × (stopped) branch",
-      [vid for _k, vid in w.batch_plans()]
-      == [k for k, vv in tree.vessels.items()
-          if vv.parent == "lcx" and not vv.fin_traced])
+check("the result text: a summary (30 mm, 2 side branches), no ◯ / × lines",
+      "LCX" not in txt and "◯ [" not in txt and "× [" not in txt
+      and "30" in txt and "2" in txt, txt)
+check("the next 自動延長 takes every × line (the user sets ◯ by hand)",
+      sorted(vid for _k, vid in w.batch_plans())
+      == sorted(["lcx"] + [k for k, vv in tree.vessels.items()
+                           if vv.parent == "lcx"]))
 
 # a stop: tried once more from the stop section, kept when it goes on
 for vv in list(tree.vessels.values()):
