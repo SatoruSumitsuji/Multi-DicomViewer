@@ -1332,6 +1332,24 @@ class _Overlay(QWidget):
         # in-plane. On an interpolated section → a HOLLOW yellow ring at the
         # spline centre (not editable; Alt+F/A steps to an edit point, or
         # right-click ▸ Add Point).
+        atl = v._cpr_at_look_2d()                 # Auto-Track: this step
+        if atl:
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            for (q_, r_), rgb_, a_, wd_ in (
+                    [(atl["search"], v._CPR_SEARCH_RGB, 170, 1.6)]
+                    + [(c_, v._CPR_AT_REJ_RGB, 130, 1.2) for c_ in atl["rej"]]
+                    + [(c_, v._CPR_AT_CAND_RGB, 220, 1.4)
+                       for c_ in atl["cands"]]
+                    + [(atl["pick"], v._CPR_AT_PICK_RGB, 255, 2.0)]):
+                acx, acy = v._cpr_offset_to_screen(*q_)
+                aex, _aey = v._cpr_offset_to_screen(q_[0] + r_, q_[1])
+                p.setPen(QPen(QColor(*rgb_, a_), wd_))
+                p.drawEllipse(QPointF(acx, acy), abs(aex - acx),
+                              abs(aex - acx))
+            pcx, pcy = v._cpr_offset_to_screen(*atl["pick"][0])
+            p.setPen(QPen(QColor(*v._CPR_AT_PICK_RGB, 255), 2.0))
+            p.drawLine(QPointF(pcx - 5, pcy), QPointF(pcx + 5, pcy))
+            p.drawLine(QPointF(pcx, pcy - 5), QPointF(pcx, pcy + 5))
         srch = v._cpr_search_ring_2d()            # Auto-Track search range
         if srch:
             (sdu, sdv), sr = srch

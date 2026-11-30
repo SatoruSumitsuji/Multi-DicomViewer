@@ -234,6 +234,51 @@ app.processEvents()
 check("the wheel pages the short axis: down = forward, up = back",
       d_dn == d_w + 1 and v._cpr_disp(v._cpr["idx"]) == d_w
       and v._cpr_branch_on(), (d_w, d_dn, v._cpr_disp(v._cpr["idx"])))
+# (user 2026-11-30) the section paged to = the centre of the right pane:
+# Paging drag, wheel, seek bar — as the edit-point ◀ ▶ / |◀ ▶| buttons
+def sec_pt():
+    return np.asarray(v._cpr["cl"].points[v._cpr["idx"]], float)
+
+
+def centred_b():
+    cam = v.pane["B"].ren.GetActiveCamera()
+    fx, fy, _fz = cam.GetFocalPoint()
+    return (np.allclose(v._pc["B"], sec_pt(), atol=1e-6)
+            and np.allclose(v._center, sec_pt(), atol=1e-6)
+            and abs(fx) < 1e-6 and abs(fy) < 1e-6)
+
+
+v.pane["B"].ren.GetActiveCamera().SetFocalPoint(7.0, -4.0, 0.0)
+QTest.mousePress(cv, Qt.MouseButton.LeftButton, pos=cp)
+for dy in range(6, 60, 6):
+    QTest.mouseMove(cv, QPoint(cp.x(), cp.y() - dy))
+    app.processEvents()
+QTest.mouseRelease(cv, Qt.MouseButton.LeftButton,
+                   pos=QPoint(cp.x(), cp.y() - 54))
+app.processEvents()
+check("側枝候補: Paging drag → the right pane centred on the new section",
+      centred_b(), (v._pc["B"], sec_pt()))
+v.pane["B"].ren.GetActiveCamera().SetFocalPoint(7.0, -4.0, 0.0)
+v._wheel("A", -120)
+app.processEvents()
+check("… the wheel too", centred_b())
+v.pane["B"].ren.GetActiveCamera().SetFocalPoint(7.0, -4.0, 0.0)
+v._cpr_slider.setValue(max(0, v._cpr_slider.value() - 7))
+app.processEvents()
+check("… the seek bar too", centred_b())
+v.pane["B"].ren.GetActiveCamera().SetFocalPoint(7.0, -4.0, 0.0)
+v._cpr_bar_step_ctrl(+1)
+app.processEvents()
+k_ = v._cpr_at_ctrl()
+p3_ = v._cpr_ctrl_pts3d()
+check("… the edit-point ▶ button (as before): on the edit point",
+      k_ is not None and np.allclose(v._pc["B"], p3_[k_], atol=1e-6))
+v._cpr_bar_ctrl_end(False)
+app.processEvents()
+k_ = v._cpr_at_ctrl()
+check("… |◀ (as before)",
+      k_ is not None and np.allclose(v._pc["B"], p3_[k_], atol=1e-6)
+      and v._cpr_branch_on())
 v._cpr_branch["pts3d"].clear()
 
 # ---- every other CPR line on the short axis (no second extraction) -----

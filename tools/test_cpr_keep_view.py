@@ -120,8 +120,37 @@ check("confirm: pane B keeps its zoom / pan", state_b() == s0,
       (s0, state_b()))
 # Auto-Track: pane B pans to each point, its orientation unchanged
 fr0 = state_b()[3]
+# (user 2026-11-30) what each step looks at, live on the short axis
+looks = []
+_view0 = v._cpr_autotrack_view
+
+
+def _view_rec(*a, **k):
+    _view0(*a, **k)
+    looks.append(v._cpr_at_look_2d())
+    v._draw_cpr_ctrl_markers()                  # drawn without error
+
+
+v._cpr_autotrack_view = _view_rec
 out = v._cpr_autotrack("B", mi_of())
 app.processEvents()
+v._cpr_autotrack_view = _view0
+lk = [x for x in looks if x]
+check("Auto-Track live: the short axis shows each step's look",
+      looks and len(lk) == len(looks), (len(looks), len(lk)))
+if lk:
+    x0 = lk[-1]
+    (pu, pv), pr = x0["pick"]
+    (su, sv), sr = x0["search"]
+    check("… the chosen lumen circle centred on the point just taken "
+          "(the section's centre), its radius ~ the lumen",
+          abs(pu) < 0.3 and abs(pv) < 0.3 and 0.8 < pr < 2.5, x0["pick"])
+    check("… the search disc (5 mm) round the section searched, "
+          "the chosen centre inside it",
+          abs(sr - 5.0) < 1e-6 and np.hypot(pu - su, pv - sv) <= sr,
+          x0["search"])
+check("… gone once the run is over", v._cpr_at_look_2d() is None
+      and getattr(v, "_cpr_at_look", None) is None)
 tip = np.asarray(v._measures["B"][mi_of()]["pts3d"][-1], float)
 check("Auto-Track ran distally", out is not None and out["trunk_mm"] > 20,
       out and out["trunk_mm"])

@@ -631,6 +631,7 @@ class _Tracer:
         Returns (cands, chamber, n_traced)."""
         prm = self.p
         Q = P + s * d
+        self.last_Q = Q                # the section searched (log / view)
         regs = _regions(self.V, Q, d, thr, prm.search_mm, prm.grid_mm,
                         **self._cw(lumen))
         out, chamber, n_tr = [], False, 0
@@ -989,6 +990,10 @@ class _Tracer:
             cands, chamber, n_tr = self._cands(P, d, prm.step_mm, thr, lumen,
                                                r, own)
             rec["regions"] = self.last_n_regions
+            # the section searched: its centre + disc radius (the live view
+            # draws it on the short axis, user 2026-11-30)
+            rec["Q"] = _r3(self.last_Q)
+            rec["R"] = float(prm.search_mm)
             if self.last_rej:
                 rec["rejected"] = list(self.last_rej)
             if depth == 0 and length < 1e-6 and not chamber \

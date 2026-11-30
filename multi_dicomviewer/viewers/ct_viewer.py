@@ -22131,10 +22131,11 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         slab = self._cpr_map_slab_section_2d()     # its slab faces (点線 25 %)
         forks = self._cpr_fork_label_pts("A")      # fork candidates (rings)
         srch = self._cpr_search_ring_2d()          # Auto-Track search range
+        atl = self._cpr_at_look_2d()               # Auto-Track: this step
         bpoly, bnear, bfar = self._cpr_branch_section_2d()   # 側枝候補
         others = self._cpr_other_section_2d()     # every other CPR line
         if (hollow or gap or epi or rsp or lsp or mapl or forks or srch
-                or bnear or bfar or others):
+                or bnear or bfar or others or atl):
             dpr = max(1.0, p.canvas.devicePixelRatioF())
             ps = p.ren.GetActiveCamera().GetParallelScale()
             h_phys = max(1.0, p.canvas.height() * dpr)
@@ -22162,6 +22163,22 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 sr = _ring_polylines([srch[0]], srch[1], seg=72)
                 rings = list(rings) + list(sr)
                 cols += [self._CPR_SEARCH_RGB + (150,)] * len(sr)
+            if atl:                              # Auto-Track's look
+                for (q_, r_), rgb_, a_ in (
+                        [(atl["search"], self._CPR_SEARCH_RGB, 170)]
+                        + [(c_, self._CPR_AT_REJ_RGB, 130)
+                           for c_ in atl["rej"]]
+                        + [(c_, self._CPR_AT_CAND_RGB, 220)
+                           for c_ in atl["cands"]]
+                        + [(atl["pick"], self._CPR_AT_PICK_RGB, 255)]):
+                    rr_ = _ring_polylines([q_], max(r_, 0.05), seg=48)
+                    rings = list(rings) + list(rr_)
+                    cols += [tuple(rgb_) + (a_,)] * len(rr_)
+                (pu, pv), _pr = atl["pick"]       # its centre: a cross
+                k_ = ring_r_world
+                rings = list(rings) + [[(pu - k_, pv), (pu + k_, pv)],
+                                       [(pu, pv - k_), (pu, pv + k_)]]
+                cols += [self._CPR_AT_PICK_RGB + (255,)] * 2
             if forks:                            # fork candidates: a ring
                 fr = _ring_polylines([q for _t, q in forks],
                                      ring_r_world * 2.2)

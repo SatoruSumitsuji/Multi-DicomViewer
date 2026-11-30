@@ -2095,6 +2095,69 @@ class CPRMixin:
     #: Auto-Track search range on the stop section (light orange)
     _CPR_SEARCH_RGB = (255, 190, 120)
 
+    # ---- what Auto-Track looks at, live on the short axis (user 2026-11-30)
+    #: a lumen region taken as a candidate but not chosen / rejected
+    _CPR_AT_CAND_RGB = (235, 235, 235)
+    _CPR_AT_REJ_RGB = (150, 150, 150)
+    #: the lumen circle chosen (its centre = the new point)
+    _CPR_AT_PICK_RGB = (60, 255, 120)
+
+    @staticmethod
+    def _cpr_at_look_from(log):
+        """The last trunk step of an Auto-Track *log*: {"Q", "R" (the
+        section searched: centre, disc radius), "cands" / "rej" [(c, r)]
+        (the lumen regions' largest inscribed circles: candidates /
+        rejected), "pick" (c, r) — the circle taken, its centre the new
+        point} or None."""
+        for rec in reversed(log or []):
+            if not isinstance(rec, dict) or rec.get("line", 0) != 0 \
+                    or "pick" not in rec or "Q" not in rec:
+                continue
+            pk = rec["pick"]
+            pc = np.asarray(pk["c"], float)
+
+            def _cr(lst):
+                out = []
+                for c in lst or []:
+                    try:
+                        q = np.asarray(c["c"], float)
+                        if float(np.linalg.norm(q - pc)) > 1e-3:
+                            out.append((q, float(c["r"])))
+                    except (KeyError, TypeError, ValueError):
+                        pass
+                return out
+            return {"Q": np.asarray(rec["Q"], float),
+                    "R": float(rec.get("R", 5.0)),
+                    "cands": _cr(rec.get("cands")),
+                    "rej": _cr(rec.get("rejected")),
+                    "pick": (pc, float(pk["r"]))}
+        return None
+
+    def _cpr_at_look_2d(self):
+        """The Auto-Track step on the short axis now shown (pane A in-plane
+        mm): {"search": ((du, dv), R), "pick": ((du, dv), r), "cands" /
+        "rej": [((du, dv), r)]} — only while the section shown is the one
+        through the point just taken; else None."""
+        lk = getattr(self, "_cpr_at_look", None)
+        if not lk or getattr(self, "_cpr", None) is None:
+            return None
+        try:
+            o, u, vv, n = (np.asarray(x, float) for x in self._cpr_frame())
+        except Exception:                                # noqa: BLE001
+            return None
+        pc, pr = lk["pick"]
+        if abs(float((pc - o) @ n)) > 1.0 or \
+                float(np.linalg.norm(pc - o)) > 3.0:
+            return None                  # another section on screen
+
+        def uv(q):
+            d3 = np.asarray(q, float) - o
+            return (float(d3 @ u), float(d3 @ vv))
+        return {"search": (uv(lk["Q"]), float(lk["R"])),
+                "pick": (uv(pc), float(pr)),
+                "cands": [(uv(q), r) for q, r in lk["cands"]],
+                "rej": [(uv(q), r) for q, r in lk["rej"]]}
+
     def _cpr_search_ring_2d(self):
         """The Auto-Track search range on the short axis (user 2026-11-25):
         ((du, dv), radius mm) of the disc searched for the lumen 3 mm ahead
@@ -3488,6 +3551,7 @@ class CPRMixin:
 
         pg_ref = {}
         drawn = {"t": 0.0}
+        at_log = []                     # the trace's log, watched live
 
         def on_step(line_id, depth, path, course):
             pg = pg_ref.get("pg")
@@ -3507,6 +3571,9 @@ class CPRMixin:
                 return not (pg is not None and pg.cancelled())
             drawn["t"] = now
             try:
+                # what this step looked at (search disc, lumen circles, the
+                # one taken) — drawn on the short axis (user 2026-11-30)
+                self._cpr_at_look = self._cpr_at_look_from(at_log)
                 _apply(np.asarray(path, float)[1:])
                 if live and self._cpr is not None:
                     self._cpr_rebuild()
@@ -3536,10 +3603,15 @@ class CPRMixin:
                 pg_ref["pg"] = pg
                 from multi_dicomviewer.core.cpr_autoextend import (
                     manual_params)
-                res = extend_vessel(self._vol, self._dims, p3,
-                                    prm=manual_params(),
-                                    cancel=pg.cancelled, progress=pg.update,
-                                    on_step=on_step, guided=guided)
+                try:
+                    res = extend_vessel(self._vol, self._dims, p3,
+                                        prm=manual_params(),
+                                        cancel=pg.cancelled,
+                                        progress=pg.update,
+                                        on_step=on_step, guided=guided,
+                                        log=at_log)
+                finally:
+                    self._cpr_at_look = None     # live only
             trunk_mm = 0.0
             if res.trunk is not None and len(res.trunk.ctrl) > 1:
                 add = np.asarray(res.trunk.ctrl, float)[1:]
@@ -5071,6 +5143,11 @@ class CPRMixin:
         changed = (idx != c["idx"])
         c["idx"] = idx
         self._cpr_sync_bar()
+        if changed:
+            # the section paged to (Paging drag / wheel / seek bar) is the
+            # centre of the right (long-axis) pane too — as the edit-point
+            # ◀ ▶ / |◀ ▶| buttons (user 2026-11-30)
+            self._cpr_center_map_on_current()
         self._refresh()
         if changed:
             self.cpr_index_changed.emit(d)        # CoSync: broadcast display pos
