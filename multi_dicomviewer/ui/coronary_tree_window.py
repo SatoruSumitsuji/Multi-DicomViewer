@@ -18,7 +18,7 @@ import os
 import numpy as np
 
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QFontMetrics
+from PyQt6.QtGui import QColor, QFont, QFontMetrics, QPalette
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -711,6 +711,15 @@ class CoronaryTreeWindow(SnapDock):
         # Ctrl = arbitrary multi-select, Shift = contiguous range (for 消去).
         self._tree_w.setSelectionMode(
             QAbstractItemView.SelectionMode.ExtendedSelection)
+        # the selected row looks selected also while the image has the focus
+        # (user 2026-11-30: a line picked on the image showed no selection in
+        # the list — Qt greys the selection of an unfocused list)
+        pal = self._tree_w.palette()
+        for role in (QPalette.ColorRole.Highlight,
+                     QPalette.ColorRole.HighlightedText):
+            pal.setColor(QPalette.ColorGroup.Inactive, role,
+                         pal.color(QPalette.ColorGroup.Active, role))
+        self._tree_w.setPalette(pal)
         self._tree_w.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self._tree_w.customContextMenuRequested.connect(self._menu)
         self._tree_w.itemChanged.connect(self._on_item_changed)
@@ -1848,8 +1857,8 @@ class CoronaryTreeWindow(SnapDock):
                 it.setExpanded(False)        # as the user left it
             if k == keep_cur:                # (the selection left as is)
                 from PyQt6.QtCore import QItemSelectionModel
-                self._tree_w.setCurrentItem(
-                    it, 0, QItemSelectionModel.SelectionFlag.NoUpdate)
+                self._set_current_quiet(
+                    it, QItemSelectionModel.SelectionFlag.NoUpdate)
             if k in keep_sel:
                 it.setSelected(True)
         self._fit_name_col()
@@ -1978,10 +1987,24 @@ class CoronaryTreeWindow(SnapDock):
         if it is None:
             return
         self._tree_w.clearSelection()
-        self._tree_w.setCurrentItem(it)
+        self._set_current_quiet(it)
         it.setSelected(True)
         if self.selected_vid() == vid:
             self._push_overlay()
+
+    def _set_current_quiet(self, it, flags=None) -> None:
+        """setCurrentItem without Qt's auto-scroll — it opens every folded
+        row above *it* (only > opens them, user 2026-11-30)."""
+        tw = self._tree_w
+        auto = tw.hasAutoScroll()
+        tw.setAutoScroll(False)
+        try:
+            if flags is None:
+                tw.setCurrentItem(it)
+            else:
+                tw.setCurrentItem(it, 0, flags)
+        finally:
+            tw.setAutoScroll(auto)
 
     def editing_vid(self) -> str:
         """The vid of the line being edited in the source viewer ("" =
@@ -2064,12 +2087,36 @@ class CoronaryTreeWindow(SnapDock):
                 self._push_overlay()
             return
         it = self._item_for_vid(vid)
-        if it is None or it is self._tree_w.currentItem():
+        if it is None:
             return
+        if (it is self._tree_w.currentItem() and it.isSelected()
+                and len(self._tree_w.selectedItems()) == 1):
+            return                               # shown so already
         self._activate_item_ct(it)
-        self._tree_w.setCurrentItem(it)      # → _on_selection → vesselSelected
-        self._tree_w.scrollToItem(it)
+        # that row alone, selected (a current-but-unselected row or other
+        # selected rows left the list showing no / the wrong selection)
+        self._tree_w.blockSignals(True)
+        self._tree_w.clearSelection()
+        self._tree_w.blockSignals(False)
+        self._set_current_quiet(it)          # → _on_selection → vesselSelected
+        it.setSelected(True)
+        self._scroll_to_visible(it)
         self._push_overlay()
+
+    def _scroll_to_visible(self, it) -> None:
+        """Scroll *it* into view WITHOUT opening folded rows (only > opens
+        them, user 2026-11-30): inside a folded row, its folded ancestor is
+        scrolled to instead."""
+        target = it
+        p = it.parent()
+        while p is not None:
+            if not p.isExpanded():
+                target = p
+            p = p.parent()
+        if target is it:
+            self._tree_w.scrollToItem(it)
+        else:
+            self._tree_w.scrollTo(self._tree_w.indexFromItem(target))
 
     def _bundle_uid(self, vid: str):
         """The CT bundle key owning *vid*, or None. Unlike _ct_of_vessel the
@@ -4319,6 +4366,9 @@ class CoronaryTreeWindow(SnapDock):
                 old = self._read_cpr(path) if path else None
                 if path and old is not None:
                     self._write_cpr(path, self._cpr_file_with(old, merged))
+        from multi_dicomviewer.core import cpr_autoextend as _cae
+        if not _cae.AUTO_SIDE_BRANCHES:
+            res.branches = []                    # 自動側枝抽出 なし
         made = self.add_auto_branches(vid, res.branches, folder) \
             if res.branches else []
         if not made:
@@ -4888,6 +4938,9 @@ class CoronaryTreeWindow(SnapDock):
                 stop = "existing" if met2.get("Q") is not None else (
                     res2.stop if how2 == "ok" else how2)
                 met = met2
+        from multi_dicomviewer.core import cpr_autoextend as _cae
+        if not _cae.AUTO_SIDE_BRANCHES:
+            branches = []                        # 自動側枝抽出 なし
         return {"ctrl": pts, "mm": float(mm), "met": met.get("Q") is not None,
                 "stop": stop, "branches": branches}
 

@@ -3330,6 +3330,13 @@ class MainWindow(QMainWindow):
             if v.apply_cpr_data({"ctrl": data["ctrl"], **(data.get("meta") or {})},
                                 keep_view=True):
                 self._coro_editing_vid = vid
+                # the line edited is the one selected in the list (user
+                # 2026-11-30: a line picked on the image shows there)
+                if hasattr(w, "select_row"):
+                    try:
+                        w.select_row(vid)
+                    except Exception:                    # noqa: BLE001
+                        pass
                 try:
                     _sm = v._cpr_source_measure()
                     if _sm is not None and _sm.get("pts3d"):

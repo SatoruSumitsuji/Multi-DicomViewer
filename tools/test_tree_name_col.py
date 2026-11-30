@@ -103,5 +103,37 @@ check("the selected (last edited) row stays selected after a rebuild",
       it is not None and it.isSelected() and w.selected_vid() == "lcx",
       w.selected_vid())
 
+# ---- a line picked on the image shows selected in the list ----
+from PyQt6.QtGui import QPalette  # noqa: E402
+pal = tw.palette()
+check("the selection keeps its colour while the list has no focus",
+      pal.color(QPalette.ColorGroup.Inactive, QPalette.ColorRole.Highlight)
+      == pal.color(QPalette.ColorGroup.Active, QPalette.ColorRole.Highlight))
+tw.collapseItem(w._item_for_vid("lad"))
+app.processEvents()
+w.select_vessel("d1")                       # = a click on D1 on the image
+app.processEvents()
+d1 = w._item_for_vid("d1")
+check("image click → that row alone selected (also inside a folded row)",
+      d1.isSelected() and [x.data(0, ctw._UID_ROLE)
+                           for x in tw.selectedItems()] == ["d1"]
+      and w.selected_vid() == "d1", [x.text(0) for x in tw.selectedItems()])
+check("… the folded row is not opened", not w._item_for_vid("lad").isExpanded())
+w._populate()
+app.processEvents()
+check("… nor by a rebuild (the selected row inside it restored)",
+      not w._item_for_vid("lad").isExpanded()
+      and w._item_for_vid("d1").isSelected())
+tw.clearSelection()                         # current kept, nothing selected
+app.processEvents()
+w.select_vessel("d1")
+app.processEvents()
+check("a current-but-unselected row is selected again",
+      w._item_for_vid("d1").isSelected())
+w.select_vessel("lcx")
+app.processEvents()
+check("another line: only it selected",
+      [x.data(0, ctw._UID_ROLE) for x in tw.selectedItems()] == ["lcx"])
+
 print("ALL PASS" if not fails else f"{len(fails)} FAILED")
 sys.exit(1 if fails else 0)

@@ -3660,6 +3660,9 @@ class CPRMixin:
             self._refresh()
             made = []
             lost = 0
+            from multi_dicomviewer.core import cpr_autoextend as _cae
+            if not _cae.AUTO_SIDE_BRANCHES:
+                res.branches = []                # 自動側枝抽出 なし
             if res.branches:
                 lost = len(res.branches)
                 if shell is not None and hasattr(shell,

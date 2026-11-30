@@ -224,6 +224,8 @@ class TW2:
     _menu = ctw.CoronaryTreeWindow._menu
     select_row = ctw.CoronaryTreeWindow.select_row
     select_vessel = ctw.CoronaryTreeWindow.select_vessel
+    _set_current_quiet = ctw.CoronaryTreeWindow._set_current_quiet
+    _scroll_to_visible = ctw.CoronaryTreeWindow._scroll_to_visible
     selected_vid = ctw.CoronaryTreeWindow.selected_vid
     _item_for_vid = ctw.CoronaryTreeWindow._item_for_vid
     editing_vid = ctw.CoronaryTreeWindow.editing_vid

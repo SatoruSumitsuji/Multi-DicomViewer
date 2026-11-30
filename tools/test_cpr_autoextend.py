@@ -37,6 +37,10 @@ QMessageBox.warning = staticmethod(lambda *a, **k: shown.append(("warn", a)))
 QMessageBox.information = staticmethod(lambda *a, **k: shown.append(("info", a)))
 from multi_dicomviewer.core.centerline import CenterLine  # noqa: E402
 import multi_dicomviewer.core.cpr_autoextend as CAE  # noqa: E402
+
+# 自動側枝抽出 is off in the app (user 2026-11-30); the branch handling
+# itself is still tested here, switched on
+CAE.AUTO_SIDE_BRANCHES = True
 # The trunk now STOPS at a fork for the user to choose (ask_at_fork). The
 # automatic A案 choice (still used for the side branches) is tested with
 # ask_at_fork off — also through the viewer / dock (patched module func).

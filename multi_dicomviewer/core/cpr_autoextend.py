@@ -50,6 +50,11 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 
 import numpy as np
+
+#: 自動側枝抽出 — side branches the Auto-Track finds on its way are added
+#: as their own lines. Off (user 2026-11-30: 「なし」): the trunk is traced
+#: as before, the branches it passes are not registered.
+AUTO_SIDE_BRANCHES = False
 from scipy import ndimage
 
 

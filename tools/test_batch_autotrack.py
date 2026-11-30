@@ -113,9 +113,25 @@ def fake(vol, dims, base, prm=None, cancel=None, progress=None,
 
 
 CAE.extend_vessel = fake
+lcx0 = np.asarray(tree.vessels["lcx"].ctrl, float).copy()
 VOL = np.zeros((10, 10, 10), np.int16)
 DIMS = (1.0, 1.0, 1.0)
 
+# 自動側枝抽出 is off by default (user 2026-11-30: 「なし」)
+check("自動側枝抽出: off by default", CAE.AUTO_SIDE_BRANCHES is False)
+script[:] = ["trunk+branches", "thin"]
+n0 = len(tree.vessels)
+off = w.batch_extend(VOL, DIMS)
+check("… off: the trunk extended, no side-branch lines added",
+      len(tree.vessels) == n0 and float(np.asarray(
+          tree.vessels["lcx"].ctrl)[-1][0]) > 45
+      and all(int(d.get("branches", 0) or 0) == 0 for d in off["done"]),
+      (len(tree.vessels), n0))
+# put the line back and switch the branches on for the checks below
+w._set_vessel_ctrl(tree, "lcx", lcx0)
+tree.vessels["lcx"].fin_traced = False
+CAE.AUTO_SIDE_BRANCHES = True
+calls.clear()
 script[:] = ["trunk+branches", "thin"]     # (+ the one retry: no further)
 out = w.batch_extend(VOL, DIMS)
 lcx = tree.vessels["lcx"]
