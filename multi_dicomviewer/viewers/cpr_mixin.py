@@ -1208,6 +1208,85 @@ class CPRMixin:
             return
         self._coronary_draw()                    # arm / disarm
 
+    # ---- every other CPR line on the short axis (user 2026-11-30) ------------
+    #: a line within this distance (mm) of the section shows as a stub
+    _CPR_OTHER_STUB_MM = 2.0
+
+    @staticmethod
+    def _cpr_hex_rgb(col, default=(120, 200, 255)):
+        try:
+            h = str(col).lstrip("#")
+            if len(h) == 3:
+                h = "".join(c * 2 for c in h)
+            return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+        except (TypeError, ValueError):
+            return tuple(default)
+
+    def _cpr_other_lines(self) -> list:
+        """[(rgb, (N, 3) dense points)] of the CPR lines CHECKED in the
+        Coronary Tree tab (user 2026-11-30: 表示CPR線 = チェックが入っている
+        線; incl. 側枝抽出 pending ones) — the tree overlay, which leaves out
+        the unchecked lines / CT groups — except the line being edited."""
+        out = []
+        evid = getattr(self, "_coro_edit_vid", "") or ""
+        for ves in (getattr(self, "_coro_overlay", None) or []):
+            if evid and ves.get("vid") == evid:
+                continue                         # the line being edited
+            p3 = ves.get("points")
+            if p3 is not None and len(p3) >= 2:
+                out.append((self._cpr_hex_rgb(ves.get("color")),
+                            np.asarray(p3, float).reshape(-1, 3)))
+        return out
+
+    def _cpr_other_section_2d(self) -> list:
+        """Every other CPR line on the current short-axis section (pane A
+        in-plane mm), so a branch already set is seen (no second
+        extraction): [(rgb, crossings [(du, dv)], stubs [[(du, dv)…]])] —
+        where the line crosses the section, and its stretches within
+        _CPR_OTHER_STUB_MM of it, projected."""
+        c = self._cpr
+        if c is None:
+            return []
+        try:
+            o, u, vv, n = (np.asarray(a, float) for a in self._cpr_frame())
+        except Exception:                                # noqa: BLE001
+            return []
+        lim = float(c.get("half", 25.0)) * 1.5
+        out = []
+        for rgb, P in self._cpr_other_lines():
+            D = P - o
+            dn = D @ n
+            du, dv = D @ u, D @ vv
+            inside = (np.abs(du) <= lim) & (np.abs(dv) <= lim)
+            cross = []
+            sgn = np.sign(dn)
+            for i in np.nonzero(sgn[:-1] * sgn[1:] < 0)[0]:
+                if not (inside[i] or inside[i + 1]):
+                    continue
+                tt = dn[i] / (dn[i] - dn[i + 1])
+                cross.append((float(du[i] + tt * (du[i + 1] - du[i])),
+                              float(dv[i] + tt * (dv[i + 1] - dv[i]))))
+            for i in np.nonzero(dn == 0.0)[0]:
+                if inside[i]:
+                    cross.append((float(du[i]), float(dv[i])))
+            near = (np.abs(dn) <= self._CPR_OTHER_STUB_MM) & inside
+            stubs = []
+            i, m = 0, len(near)
+            while i < m:
+                if near[i]:
+                    j = i
+                    while j + 1 < m and near[j + 1]:
+                        j += 1
+                    if j > i:
+                        stubs.append([(float(du[q]), float(dv[q]))
+                                      for q in range(i, j + 1)])
+                    i = j + 1
+                else:
+                    i += 1
+            if cross or stubs:
+                out.append((tuple(rgb), cross, stubs))
+        return out
+
     # ---- 側枝候補 on the short axis (user 2026-11-30) -------------------------
     #: colour of the side-branch candidate's points / line
     _CPR_BRANCH_RGB = (255, 70, 200)
@@ -1255,28 +1334,11 @@ class CPRMixin:
                     pass
 
     def _cpr_branch_draft_show(self) -> None:
-        """The candidate on the right (map) pane too, as a plain polyline
-        (removed when it is confirmed / dropped)."""
-        b = getattr(self, "_cpr_branch", None) or {}
-        p3 = b.get("pts3d") or []
-        k = self._cpr_branch_map_pane()
-        lst = self._measures.get(k)
-        if lst is None:
-            return
-        lst[:] = [m for m in lst if not m.get("_cpr_branch_draft")]
-        if len(p3) >= 2:
-            try:
-                pts = [self._world3d_to_out(k, q) for q in p3]
-            except Exception:                            # noqa: BLE001
-                pts = []
-            if len(pts) >= 2:
-                lst.append({"type": "polyline", "pts": pts,
-                            "pts3d": [list(map(float, q)) for q in p3],
-                            "_cpr_branch_draft": True})
-        try:
-            self._redraw_meas(k)
-        except Exception:                                # noqa: BLE001
-            pass
+        """The unconfirmed candidate is shown on the short axis only (a
+        plain polyline put among the measures crashed the redraw - a
+        measure needs id / color / hidden …, user 2026-11-30); once saved
+        it is a tree line on both panes. Leftovers are cleared."""
+        self._cpr_branch_draft_drop()
 
     def _cpr_branch_redraw(self) -> None:
         if self._cpr is None:
@@ -1308,6 +1370,35 @@ class CPRMixin:
             (near if abs(float(d @ n)) <= self._CPR_BRANCH_NEAR_MM
              else far).append(xy)
         return (poly if len(poly) >= 2 else []), near, far
+
+    #: a left press that moves more than this (px) is a drag (Paging …),
+    #: not a candidate point
+    _CPR_BRANCH_CLICK_PX = 5.0
+
+    def _cpr_branch_click_begin(self, sx, sy) -> None:
+        """側枝候補: a left press on the short axis — a point only if it is
+        released without moving (else the selected tool drags: Paging
+        pages, user 2026-11-30)."""
+        self._cpr_branch_click = (float(sx), float(sy))
+
+    def _cpr_branch_click_move(self, sx, sy) -> str:
+        """"" = no pending click; "hold" = still a click (the tool waits);
+        "drag" = it became a drag just now (the tool takes over)."""
+        bc = getattr(self, "_cpr_branch_click", None)
+        if bc is None:
+            return ""
+        if (float(sx) - bc[0]) ** 2 + (float(sy) - bc[1]) ** 2 \
+                < self._CPR_BRANCH_CLICK_PX ** 2:
+            return "hold"
+        self._cpr_branch_click = None
+        return "drag"
+
+    def _cpr_branch_click_end(self):
+        """The pending click's press position (released without a drag) or
+        None; cleared."""
+        bc = getattr(self, "_cpr_branch_click", None)
+        self._cpr_branch_click = None
+        return bc if bc is not None and self._cpr_branch_on() else None
 
     def _cpr_branch_press(self, left, right, du, dv) -> bool:
         """A press on the short axis while 側枝候補 is on. Left = a point at

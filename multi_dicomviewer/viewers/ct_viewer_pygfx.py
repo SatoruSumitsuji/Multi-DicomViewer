@@ -1376,6 +1376,16 @@ class _Overlay(QWidget):
                 ax_, ay_ = v._cpr_offset_to_screen(*a)
                 bx_, by_ = v._cpr_offset_to_screen(*b)
                 p.drawLine(QPointF(ax_, ay_), QPointF(bx_, by_))
+        for rgb_, cr_, st_ in v._cpr_other_section_2d():   # other CPR lines
+            p.setPen(QPen(QColor(*rgb_, 150), 1.4))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            for sg in st_:
+                pts_ = [QPointF(*v._cpr_offset_to_screen(*q)) for q in sg]
+                for q0, q1 in zip(pts_[:-1], pts_[1:]):
+                    p.drawLine(q0, q1)
+            p.setPen(QPen(QColor(*rgb_, 255), 2.0))
+            for q in cr_:
+                p.drawEllipse(QPointF(*v._cpr_offset_to_screen(*q)), 7.0, 7.0)
         bpoly, bnear, bfar = v._cpr_branch_section_2d()   # 側枝候補
         if bpoly:
             p.setPen(QPen(QColor(*v._CPR_BRANCH_RGB, 150), 1.4))
@@ -3633,6 +3643,11 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         if (key == "A" and self._cpr is not None and self._cpr_branch_on()
                 and "Alt" not in (ev.get("modifiers") or ())
                 and self._drag_btn in (1, 2)):
+            if self._drag_btn == 1:
+                # a point on release without a drag; a drag = the tool
+                # (Paging pages the short axis, user 2026-11-30)
+                self._cpr_branch_click_begin(x, y)
+                return
             _du, _dv = self._cpr_screen_to_offset(x, y)
             if self._cpr_branch_press(self._drag_btn == 1,
                                       self._drag_btn == 2, _du, _dv):
@@ -4162,6 +4177,15 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # the pull-back. WL/Zoom/Move fall through to the normal _drag (they
         # operate on the cross-section's window-level / camera).
         if self._cpr is not None and key == "A":
+            # 側枝候補: a press still within a click waits; once it moves it
+            # is the selected tool's drag (Paging …)
+            _bp = getattr(self, "_cpr_branch_click", None)
+            _bc = self._cpr_branch_click_move(x, y)
+            if _bc == "hold":
+                return
+            if (_bc == "drag" and _bp is not None
+                    and self._tool in ("ROTATE", "SPIN")):
+                self._cpr_rot_start(*_bp)
             if self._cpr_drag is not None:
                 self._cpr_drag_move(x, y)
                 return
@@ -4185,6 +4209,14 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         if _input_debug.ENABLED:
             _input_debug.log(f"up {key} btn={ev.get('button')} | "
                              f"{self._input_state()}")
+        # 側枝候補: released without a drag → the candidate point
+        if key == "A" and getattr(self, "_cpr_branch_click", None) is not None:
+            _bp = self._cpr_branch_click_end()
+            self._reset_pointer_state()
+            if _bp is not None:
+                self._cpr_branch_press(True, False,
+                                       *self._cpr_screen_to_offset(*_bp))
+            return
         if getattr(self, "_cpr_band", None) is not None:   # CPR map selection
             self._cpr_band_move(ev["x"], ev["y"])
             self._cpr_band_end()

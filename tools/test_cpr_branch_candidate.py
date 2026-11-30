@@ -140,9 +140,27 @@ poly, near, far = v._cpr_branch_section_2d()
 check("second point: shown ON this section, the first off it, a line",
       len(b["pts3d"]) == 2 and len(near) == 1 and len(far) == 1
       and len(poly) == 2, (near, far))
-drafts = [m for m in v._measures["B"] if m.get("_cpr_branch_draft")]
-check("… the candidate drawn on the right (map) pane too",
-      len(drafts) == 1 and len(drafts[0]["pts"]) == 2)
+n_meas = {k: len(v._measures[k]) for k in ("A", "B")}
+check("… nothing put among the measures (the redraw crashed on it)",
+      not any(m.get("_cpr_branch_draft")
+              for k in ("A", "B") for m in v._measures[k]))
+# user 2026-11-30: paging with 2 points set crashed (KeyError 'id' in
+# _redraw_geom) — page back and forth, redraw everything
+try:
+    for dd in (3, -3, 5):
+        v._cpr_set_index(v._cpr_disp(v._cpr["idx"]) + dd)
+        app.processEvents()
+    v._refresh()
+    for k in ("A", "B"):
+        v._redraw_geom(k)
+        v._redraw_meas(k)
+    app.processEvents()
+    crash = None
+except Exception as exc:                         # noqa: BLE001
+    crash = repr(exc)
+check("… paging / redrawing with the points set does not crash", crash is None
+      and len(v._cpr_branch["pts3d"]) == 2
+      and {k: len(v._measures[k]) for k in ("A", "B")} == n_meas, crash)
 cand = [list(map(float, q)) for q in b["pts3d"]]
 QTest.mouseClick(cv, Qt.MouseButton.RightButton, pos=c2)
 app.processEvents()
@@ -181,6 +199,86 @@ QTest.mouseClick(cv, Qt.MouseButton.LeftButton,
 app.processEvents()
 check("Alt+click is not taken (the view tools): no point added",
       v._cpr_branch_on() and len(v._cpr_branch["pts3d"]) == n_before)
+
+# ---- (user 2026-11-30) Paging works while 側枝候補 is on ------------------
+v._set_tool("PAGING")
+app.processEvents()
+nb0 = len(v._cpr_branch["pts3d"])
+i_before = v._cpr["idx"]
+cp = QPoint(int(cv.width() * 0.5) - 60, int(cv.height() * 0.5))
+QTest.mousePress(cv, Qt.MouseButton.LeftButton, pos=cp)
+for dy in range(6, 90, 6):
+    QTest.mouseMove(cv, QPoint(cp.x(), cp.y() + dy))
+    app.processEvents()
+QTest.mouseRelease(cv, Qt.MouseButton.LeftButton,
+                   pos=QPoint(cp.x(), cp.y() + 84))
+app.processEvents()
+check("側枝候補 on, Paging tool: a left-DRAG pages the short axis",
+      v._cpr["idx"] != i_before, (i_before, v._cpr["idx"]))
+check("… and sets no point", len(v._cpr_branch["pts3d"]) == nb0
+      and v._cpr_branch_on())
+QTest.mouseClick(cv, Qt.MouseButton.LeftButton, pos=cp)
+app.processEvents()
+check("… a plain click (no drag) still sets a point on the new section",
+      len(v._cpr_branch["pts3d"]) == nb0 + 1)
+o2, u2, v2, n2 = (np.asarray(a, float) for a in v._cpr_frame())
+check("… ON that section",
+      abs(float((v._cpr_branch["pts3d"][-1] - o2) @ n2)) < 1e-6)
+v._cpr_branch["pts3d"].clear()
+
+# ---- every other CPR line on the short axis (no second extraction) -----
+o3, u3, v3, n3 = (np.asarray(a, float) for a in v._cpr_frame())
+X = o3 + 4.0 * u3 - 3.0 * v3                     # crosses the section here
+tree_line = np.array([X - 5.0 * n3 + 0.01 * j * n3 for j in range(1001)])
+v.set_coronary_overlay([
+    {"vid": "d1", "name": "D1", "points": tree_line, "color": "#ff8800",
+     "selected": False},
+    {"vid": "lad", "name": "LAD", "points": tree_line + 2.0 * u3,
+     "color": "#00ff00", "selected": False}])
+app.processEvents()
+oth = v._cpr_other_section_2d()
+cols = [rgb for rgb, _c, _s in oth]
+d1 = [e for e in oth if e[0] == (255, 136, 0)]
+check("a tree line crossing the section: shown where it crosses",
+      len(d1) == 1 and len(d1[0][1]) == 1
+      and abs(d1[0][1][0][0] - 4.0) < 0.05
+      and abs(d1[0][1][0][1] + 3.0) < 0.05, oth)
+check("… with its stretch near the section (stub), in its own colour",
+      d1 and d1[0][2] and len(d1[0][2][0]) >= 2)
+check("… the line being edited (LAD) is not shown again",
+      (0, 255, 0) not in cols, cols)
+far_line = tree_line + 60.0 * u3
+v.set_coronary_overlay([{"vid": "d2", "name": "D2", "points": far_line,
+                         "color": "#ff8800", "selected": False}])
+check("… a line crossing far outside the view is left out",
+      v._cpr_other_section_2d() == [])
+# user 2026-11-30: only the lines CHECKED in the Coronary Tree tab (the
+# overlay, which leaves the unchecked ones out) — a session CPR line not
+# in the tree is not shown
+Y = o3 - 2.0 * u3 + 1.0 * v3
+sl = [list(Y - 6.0 * n3), list(Y + 6.0 * n3)]
+v._measures["B"].append({"id": 99, "type": "polyline", "hidden": False,
+                         "pts": [v._world3d_to_out("B", np.asarray(q))
+                                 for q in sl],
+                         "pts3d": sl, "color": "#ffff00",
+                         "_cpr_saved": "x.cpr.json"})
+v.set_coronary_overlay([
+    {"vid": "d1", "name": "D1", "points": tree_line, "color": "#ff8800",
+     "selected": False}])
+oth = v._cpr_other_section_2d()
+check("only the tree's checked lines: a session line is not shown",
+      [e[0] for e in oth] == [(255, 136, 0)], oth)
+try:
+    v._draw_cpr_ctrl_markers()
+    v.pane["A"].render()
+    v._refresh()
+    app.processEvents()
+    err = None
+except Exception as exc:                         # noqa: BLE001
+    err = repr(exc)
+check("… drawn on the short axis without error", err is None, err)
+v._measures["B"].pop()
+v.set_coronary_overlay(None)
 
 # ---- the same button again ends it; leaving the short axis drops it ----
 v._cpr_branch_press(True, False, 1.0, 1.0)

@@ -1183,6 +1183,16 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
                 and not (e.modifiers() & Qt.KeyboardModifier.AltModifier)
                 and e.button() in (Qt.MouseButton.LeftButton,
                                    Qt.MouseButton.RightButton)):
+            if e.button() == Qt.MouseButton.LeftButton:
+                # a point on release without a drag; a drag = the tool
+                # (Paging pages the short axis, user 2026-11-30)
+                self._owner._cpr_branch_click_begin(
+                    e.position().x(), e.position().y())
+                self._last = e.position()
+                self._cpr_page_anchor = e.position().y()
+                self._cross = False
+                self._meas_drag = False
+                return
             _du, _dv = self._owner._disp_to_world(
                 "A", e.position().x(), e.position().y())
             if self._owner._cpr_branch_press(
@@ -1489,6 +1499,16 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
         # Short-axis (CPR) pane, left-drag in progress → dispatch by tool.
         if (self._owner._cpr is not None and self._which == "A"
                 and self._last is not None):
+            # 側枝候補: a press still within a click waits; once it moves it
+            # is the selected tool's drag (Paging …)
+            _bp = getattr(self._owner, "_cpr_branch_click", None)
+            _bc = self._owner._cpr_branch_click_move(
+                e.position().x(), e.position().y())
+            if _bc == "hold":
+                return
+            if (_bc == "drag" and _bp is not None
+                    and self._owner._tool in ("ROTATE", "SPIN")):
+                self._owner._cpr_rot_start(*_bp)
             if self._owner._cpr_drag is not None:        # moving a control point
                 self._owner._cpr_drag_move(
                     e.position().x(), e.position().y())
@@ -1597,6 +1617,15 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
         self._last = p
 
     def mouseReleaseEvent(self, e):
+        # 側枝候補: released without a drag → the candidate point
+        if (self._which == "A"
+                and getattr(self._owner, "_cpr_branch_click", None) is not None):
+            _bp = self._owner._cpr_branch_click_end()
+            self._last = None
+            if _bp is not None:
+                _du, _dv = self._owner._disp_to_world("A", *_bp)
+                self._owner._cpr_branch_press(True, False, _du, _dv)
+            return
         if getattr(self._owner, "_cpr_band", None) is not None:
             self._owner._cpr_band_move(e.position().x(), e.position().y())
             self._owner._cpr_band_end()
@@ -22103,8 +22132,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         forks = self._cpr_fork_label_pts("A")      # fork candidates (rings)
         srch = self._cpr_search_ring_2d()          # Auto-Track search range
         bpoly, bnear, bfar = self._cpr_branch_section_2d()   # 側枝候補
+        others = self._cpr_other_section_2d()     # every other CPR line
         if (hollow or gap or epi or rsp or lsp or mapl or forks or srch
-                or bnear or bfar):
+                or bnear or bfar or others):
             dpr = max(1.0, p.canvas.devicePixelRatioF())
             ps = p.ren.GetActiveCamera().GetParallelScale()
             h_phys = max(1.0, p.canvas.height() * dpr)
@@ -22137,6 +22167,13 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                                      ring_r_world * 2.2)
                 rings = list(rings) + list(fr)
                 cols += [self._CPR_FORK_RGB + (255,)] * len(fr)
+            for rgb_, cr_, st_ in others:        # the other CPR lines
+                rings = list(rings) + [list(sg) for sg in st_]
+                cols += [tuple(rgb_) + (150,)] * len(st_)
+                if cr_:
+                    oc = _ring_polylines(cr_, ring_r_world * 1.4)
+                    rings = list(rings) + list(oc)
+                    cols += [tuple(rgb_) + (255,)] * len(oc)
             if bnear or bfar:                    # 側枝候補: its points + line
                 if bpoly:
                     rings = list(rings) + [list(bpoly)]
