@@ -117,11 +117,15 @@ add("lad", "LAD", LAD, role="LAD")
 # Draw(延長) lines, drawn distal → proximal (extended from their END)
 p1 = add("d1", "D1", tip(J1, E1)[::-1], mode="extend")
 p2 = add("d2", "D2", tip(J2, E2)[::-1], mode="extend")
-# an older loose branch line (no Draw mode): not 自動延長's any more
+# an older loose branch line (no Draw mode)
 add("d3", "D3", np.array([[4.0, 50.0, ZC], [6.0, 54.0, ZC], [8.0, 58.0, ZC]]))
+# (user 2026-11-30: 種類 removed) 自動延長 goes by 状況 alone: the LAD and
+# the loose line are ◯ (done) here, so they are left alone
+for _v in ("lad", "d3"):
+    tree.vessels[_v].fin_traced = True
 w._populate()
 
-check("targets = the 延長 lines with 状況 × (not an older loose line)",
+check("targets = the lines with 状況 × (the ◯ ones left alone)",
       sorted(w.batch_targets_to_tree()) == ["d1", "d2"],
       w.batch_targets_to_tree())
 seen = []
@@ -177,13 +181,14 @@ w._set_fin_traced(["d1"], True)                  # ◯ by hand
 check("状況 column shows ◯ / × (◯ set by hand)",
       fin_cell("d1") == ctw._MARK_YES and fin_cell("d2") == ctw._MARK_NO,
       (fin_cell("d1"), fin_cell("d2")))
-check("種類 column: 延長 / empty (where it hangs: the tooltip)",
-      kind_cell("d1") == t("延長") and kind_cell("d3") == ""
-      and w._item_for_vid("d1").toolTip(ctw._C_BR).startswith("@"),
-      (kind_cell("d1"), kind_cell("d3")))
-hdr = [w._tree_w.headerItem().text(c) for c in range(ctw._N_COLS)]
-check("AutoTrace column gone; 種類 / 状況 (were 分岐 / FinTrace)",
-      ctw._N_COLS == 6 and t("AutoTrace") not in hdr and t("種類") in hdr
+check("種類 column not shown; where it hangs: the name's tooltip",
+      w._tree_w.isColumnHidden(ctw._C_BR) and kind_cell("d1") == ""
+      and w._item_for_vid("d1").toolTip(ctw._C_NAME).startswith("@"),
+      (kind_cell("d1"), w._item_for_vid("d1").toolTip(ctw._C_NAME)))
+hdr = [w._tree_w.headerItem().text(c) for c in range(ctw._N_COLS)
+       if not w._tree_w.isColumnHidden(c)]
+check("AutoTrace / 種類 columns gone; 状況 (was FinTrace)",
+      t("AutoTrace") not in hdr and t("種類") not in hdr
       and t("状況") in hdr and t("FinTrace") not in hdr,
       hdr)
 

@@ -1,10 +1,8 @@
 # -*- coding: utf-8 -*-
-"""種類 by hand (user 2026-11-30): the Coronary Tree right-click has
-「種類を範囲にする」「種類を延長にする」 just above 「状況を ◯ / × にする」,
-on every selected row (or the clicked one) — existing lines too (an auto
-side branch came with 種類 blank, so 自動延長 never took it). Each line's
-.cpr.json keeps it; 状況 is left as it is. Temp files, fake HOME, the menu
-patched.
+"""種類 removed (user 2026-11-30, later the same day): no 種類 column in the
+Coronary Tree list, no 「種類を範囲 / 延長にする」 in its right-click;
+自動延長 and 中心点補正 take every line with 状況 × and leave the ◯ ones,
+whatever the line's kind. Temp files, fake HOME, the menu patched.
 
     python tools/test_tree_kind_menu.py
 """
@@ -105,48 +103,33 @@ def open_menu(vid, pick, select=()):
     w._menu(QPoint(rect.center()))
 
 
-n2 = t("種類を延長にする ({n}本)", n=2)
-open_menu("a", n2, select=("a", "b"))
+open_menu("a", t("状況を ◯ にする ({n}本)", n=2), select=("a", "c"))
 tx = seen.get("texts", [])
-try:
-    i_r = tx.index(t("種類を範囲にする ({n}本)", n=2))
-    i_e = tx.index(n2)
-    i_f = tx.index(t("状況を ◯ にする ({n}本)", n=2))
-except ValueError:
-    i_r = i_e = i_f = -1
-check("menu: 種類を範囲 / 種類を延長 just above 状況を ◯ / ×",
-      i_r >= 0 and i_e == i_r + 1 and i_f == i_e + 1, tx)
-check("two rows selected → both set to 延長",
-      tree.vessels["a"].draw_mode == "extend"
-      and tree.vessels["b"].draw_mode == "extend"
-      and tree.vessels["c"].draw_mode == "extend")
-check("… shown as 延長 in 種類",
-      w._kind_text("a") == t("延長") and w._kind_text("b") == t("延長"))
-check("… their files keep it (draw_mode extend, not pending)",
-      file_of("a").get("draw_mode") == "extend"
-      and not file_of("a").get("batch_pending")
-      and file_of("b").get("draw_mode") == "extend")
-check("… 状況 left as it was (B02 still ◯)",
-      tree.vessels["b"].fin_traced and file_of("b").get("fin_traced")
-      and not tree.vessels["a"].fin_traced)
-check("… 自動延長 now takes the × one (A01), not the ◯ one",
-      ("extend", "a") in w.batch_plans()
-      and ("extend", "b") not in w.batch_plans())
+check("menu: no 種類 items any more (状況を ◯ / × are there)",
+      not any("種類" in x or "Kind" in x for x in tx)
+      and t("状況を ◯ にする ({n}本)", n=2) in tx
+      and t("状況を × にする ({n}本)", n=2) in tx, tx)
+check("… 状況を ◯ on the two selected rows",
+      tree.vessels["a"].fin_traced and tree.vessels["c"].fin_traced)
+for vid in ("a", "c"):
+    tree.vessels[vid].fin_traced = False
 
-# one clicked row, nothing selected → 範囲
-open_menu("c", t("種類を範囲にする ({n}本)", n=1))
-check("clicked row only → 範囲 (its file too, no longer pending)",
-      tree.vessels["c"].draw_mode == "range"
-      and not tree.vessels["c"].batch_pending
-      and file_of("c").get("draw_mode") == "range"
-      and not file_of("c").get("batch_pending")
-      and tree.vessels["a"].draw_mode == "extend")
+hdr = [w._tree_w.headerItem().text(c) for c in range(ctw._N_COLS)
+       if not w._tree_w.isColumnHidden(c)]
+check("the 種類 column is not shown (the other columns stay)",
+      w._tree_w.isColumnHidden(ctw._C_BR) and t("種類") not in hdr
+      and t("状況") in hdr and t("役割") in hdr, hdr)
+w._set_col_folded(ctw._C_BR, False)
+w._populate()
+check("… also after an unfold / a rebuild",
+      w._tree_w.isColumnHidden(ctw._C_BR))
 
-# reload from the files: kept
-v2 = tree.vessels["a"]
-v2.draw_mode = ""
-w._apply_cpr_meta(v2, file_of("a"))
-check("a reload keeps 延長", v2.draw_mode == "extend")
+# 自動延長 / 中心点補正: by 状況 alone, whatever the line's kind
+plans = [vid for _k, vid in w.batch_plans()]
+check("自動延長: every × line (blank / 延長 alike), not the ◯ one",
+      sorted(plans) == ["a", "c"], plans)
+check("中心点補正: every × line too, not the ◯ one",
+      sorted(w.recentre_targets()) == ["a", "c"], w.recentre_targets())
 
 print("ALL PASS" if not fails else f"{len(fails)} FAILED")
 sys.exit(1 if fails else 0)

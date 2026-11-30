@@ -4583,7 +4583,7 @@ class MainWindow(QMainWindow):
             pass
         n = len(w.batch_targets_to_tree())
         if not n:
-            show_result(self, t("自動延長：種類が「延長」で状況が × の CPR 線が"
+            show_result(self, t("自動延長：状況が × の CPR 線が"
                                 "ありません。"), ok=False)
             return None
         plans = w.batch_plans() if hasattr(w, "batch_plans") else []

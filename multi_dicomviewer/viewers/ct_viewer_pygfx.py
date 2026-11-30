@@ -20319,17 +20319,14 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # used for a while; the row had too many buttons). The button,
         # its handler and the algorithm are kept - show it again here.
         self._cpr_autotree_btn.setVisible(False)
-        # 自動延長 (user 2026-11-30; was 側枝抽出): every 種類 延長 line with
-        # 状況 × = the image's Auto-Track from its end (side branches too).
+        # 自動延長 (user 2026-11-30; was 側枝抽出): every line with 状況 ×
+        # = the image's Auto-Track from its end (種類 removed).
         self._cpr_batch_btn = FitButton(t("自動延長"))
         self._cpr_batch_btn.setHelpToolTip(t(
-            "自動延長：種類が「延長」で状況が × の CPR 線すべてに、画像の"
-            " Auto-Track と同じ処理を行います（終点から延長・途中の側"
-            "枝も抽出し、新しい「延長」の線として登録）。まだ描いていない線は先に"
-            "点と点の間を描きます。他の線に届くか末端まで追跡できた線は状況 ◯（"
-            "末端まで追跡できた側枝も ◯）、途中で止まった線は × のまま（次の"
-            "自動延長で再挑戦）。「範囲」の線は対象外です（中心点補正で描画・補正"
-            "）"))
+            "自動延長：状況が × の CPR 線すべてに、画像の Auto-Track と"
+            "同じ処理を行い、終点から延長します（状況が ◯ の線はそのまま）。"
+            "まだ描いていない線は先に点と点の間を描きます。状況は変えません"
+            "（◯ は手で付けます）"))
         self._cpr_batch_btn.setStyleSheet(self._BTN_DIS)   # grey when off
         self._cpr_batch_btn.clicked.connect(self._coro_batch_extend)
         row.addWidget(self._cpr_batch_btn)
@@ -20337,13 +20334,12 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # (LM / LAD / LCX / RCA and the branches) moved onto its lumen centre
         self._cpr_recentre_btn = FitButton(t("中心点補正"))
         self._cpr_recentre_btn.setHelpToolTip(t(
-            "中心点補正：種類が「範囲」か「延長」で状況が × の CPR 線すべ"
-            "ての編集点を、内腔の中心へ寄せます（最大 1.5 mm・隣の血管や太"
+            "中心点補正：状況が × の CPR 線すべての編集点を、内腔の中心へ"
+            "寄せます（状況が ◯ の線はそのまま。最大 1.5 mm・隣の血管や太"
             "い内腔へは移りません）。元の点はすべて残し、間が 5 mm（自動CP"
             "R編集点距離）以上の2点の間にだけ、5 mm に最も近い間隔で点を足"
-            "します。延長はしません。まだ描いていない「範囲」の線は先に点と点の間"
-            "を描きます。はっきり追えない点・ずれがごく小さい点はそのまま。元の点"
-            "は「手動の点に戻す」で戻せます"))
+            "します。延長はしません。はっきり追えない点・ずれがごく小さい点は"
+            "そのまま。元の点は「手動の点に戻す」で戻せます"))
         self._cpr_recentre_btn.setStyleSheet(self._BTN_DIS)   # grey when off
         self._cpr_recentre_btn.clicked.connect(
             lambda _c=False: self._coro_recentre())

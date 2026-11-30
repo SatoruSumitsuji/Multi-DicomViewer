@@ -95,15 +95,17 @@ add("bad", "06", [lad[30]], mode="extend")       # one point only
 done_pts = np.array([lad[20], lad[26]])
 add("fin", "04", done_pts, mode="extend", pending=False)
 tree.vessels["fin"].fin_traced = True            # 状況 ◯: done
+# (user 2026-11-30: 種類 removed) 自動延長 goes by 状況 alone — the lines
+# the extension meets and the 範囲 line are ◯ (done) here
+for _v in ("lcx", "lm", "rng"):
+    tree.vessels[_v].fin_traced = True
 w._populate()
 
 jobs = w.batch_jobs()
-check("自動延長's lines: 種類 延長 with 状況 × only (no 範囲 line, no ◯ line)",
+check("自動延長's lines: 状況 × only (no ◯ line, whatever its kind)",
       sorted(v for _k, v in jobs) == ["bad", "ext"]
       and all(k == "extend" for k, _v in jobs), jobs)
-check("tree list 種類: 延長 / 範囲 (drawn yet or not is not shown)",
-      w._kind_text("ext") == t("延長") and w._kind_text("rng") == t("範囲")
-      and w._kind_text("lcx") == t("範囲"))
+check("tree list: no 種類 column", w._tree_w.isColumnHidden(ctw._C_BR))
 
 seen = []
 out = w.batch_extend(PH["vol"], D3, progress=lambda *a: seen.append(a))
@@ -121,7 +123,7 @@ check("… the drawn part is kept (its points still on the line)",
 check("one point only: ×, its points kept, still waiting",
       not res["bad"]["reached"] and bd.batch_pending and not bd.fin_traced
       and np.allclose(bd.ctrl, [lad[30]]))
-check("a 範囲 line not drawn yet: untouched (中心点補正 draws it)",
+check("a ◯ line not drawn yet: untouched",
       "rng" not in res and rg.batch_pending
       and np.allclose(rg.ctrl, lcx_pts + np.array([0.0, 0.0, 0.3]))
       and "batch_pending" in json.load(open(p_rng, encoding="utf-8")))

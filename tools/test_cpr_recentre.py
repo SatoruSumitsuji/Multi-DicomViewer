@@ -209,14 +209,18 @@ with open(pp_, "w", encoding="utf-8") as f:
     json.dump({"format": "MDV-CPR", "ctrl": ctrl.tolist(),
                "draw_mode": "extend", "batch_pending": True}, f)
 tw.paths["pend"] = pp_
-# (user 2026-11-30) 種類 blank: not a target (set 範囲 / 延長 by hand first)
+# (user 2026-11-30, later: 種類 removed) a line with no kind is a target
+# too — 中心点補正 goes by 状況 alone
 blk = tr.add_root("blk", "BLK", "LCX", _line(ctrl))
 blk.ctrl = ctrl.copy()
 # (user 2026-11-30: a tree of 未描出 lines answered 「ありません」) — a
 # Draw line waiting for 側枝抽出 is a target too
-check("中心点補正 targets: 種類 範囲 / 延長 with 状況 ×, 未描出 ones too "
-      "(not ◯, not 種類 blank)",
-      tw.recentre_targets() == ["lad", "pend"], tw.recentre_targets())
+check("中心点補正 targets: every 状況 × line (no kind too), 未描出 ones too "
+      "(not ◯)",
+      sorted(tw.recentre_targets()) == ["blk", "lad", "pend"],
+      tw.recentre_targets())
+blk.fin_traced = True                    # ◯: left alone from here on
+check("… a ◯ line is not", "blk" not in tw.recentre_targets())
 import multi_dicomviewer.core.bg_precompute as BG  # noqa: E402
 _jobs = []
 BG.get_precompute = lambda: type("PC", (), {

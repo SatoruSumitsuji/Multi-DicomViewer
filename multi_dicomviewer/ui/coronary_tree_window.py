@@ -135,6 +135,9 @@ _C_NAME, _C_ROLE, _C_EXCL, _C_BR, _C_FIN, _C_MYO = range(6)
 _N_COLS = 6
 _COL_DEFAULT_W = {_C_ROLE: 76, _C_EXCL: 64, _C_BR: 76,
                   _C_FIN: 84, _C_MYO: 120}
+#: columns not shown (user 2026-11-30: 種類 removed — 自動延長 / 中心点補正
+#: go by 状況 alone); the index is kept so the other columns stay put
+_HIDDEN_COLS = (_C_BR,)
 #: AutoTrace / FinTrace cell marks
 _MARK_YES, _MARK_NO = "◯", "×"
 #: ui_state key of the folded columns (v2: FinTrace inserted → indices moved)
@@ -696,6 +699,8 @@ class CoronaryTreeWindow(SnapDock):
         hdr.sectionResized.connect(self._on_name_col_resized)
         for c, w in _COL_DEFAULT_W.items():
             self._tree_w.setColumnWidth(c, w)
+        for c in _HIDDEN_COLS:
+            self._tree_w.setColumnHidden(c, True)
         self._col_w = dict(_COL_DEFAULT_W)       # width to restore on unfold
         self._col_delegate = _col_delegate_cls()(self._tree_w)
         self._col_delegate.on_commit = self._rename_commit
@@ -725,6 +730,12 @@ class CoronaryTreeWindow(SnapDock):
         self._tree_w.itemChanged.connect(self._on_item_changed)
         self._tree_w.itemSelectionChanged.connect(self._on_selection)
         self._tree_w.itemDoubleClicked.connect(self._on_item_double_clicked)
+        # a double-click on a vessel NAME → 編集 (user 2026-11-30), caught on
+        # the list itself: Qt's itemDoubleClicked is lost when the list is
+        # rebuilt between the two clicks (the first click's selection
+        # refreshes it); a double-click never folds / opens a row (only >)
+        self._tree_w.setExpandsOnDoubleClick(False)
+        self._tree_w.viewport().installEventFilter(self)
         split.addWidget(self._tree_w)
 
         # ---- Territory results (populated when a FullLv is loaded) ----
@@ -1581,6 +1592,8 @@ class CoronaryTreeWindow(SnapDock):
 
     def _set_col_folded(self, col: int, fold: bool, save: bool = True) -> None:
         """Fold column *col* to a narrow "×" (fold) or bring it back."""
+        if col in _HIDDEN_COLS:
+            return                               # not shown at all
         hdr = self._tree_w.header()
         hi = self._tree_w.headerItem()
         if fold:
@@ -1732,7 +1745,6 @@ class CoronaryTreeWindow(SnapDock):
         cols = [""] * _N_COLS
         cols[_C_NAME] = self._display_name(v)
         cols[_C_ROLE] = role_txt
-        cols[_C_BR] = self._kind_text(vid)
         cols[_C_FIN] = self._fin_text(v)
         cols[_C_MYO] = self._myo_text(vid)
         it = QTreeWidgetItem(cols)
@@ -1745,8 +1757,8 @@ class CoronaryTreeWindow(SnapDock):
         for c, on in ((_C_FIN, getattr(v, "fin_traced", False)),):
             it.setTextAlignment(c, int(Qt.AlignmentFlag.AlignCenter))
             it.setForeground(c, QColor("#1a7f37" if on else "#b00000"))
-        it.setToolTip(_C_FIN, t("状況：◯ = 完了、× = 未完了（自動延長・中心点補正の対象）。自動延長で他の線に届いた線は ◯ になります。ダブルクリックで ◯/× を切替。複数行は Shift/Ctrl で選んで右クリック"))
-        it.setToolTip(_C_BR, self._junction_text(vid))
+        it.setToolTip(_C_FIN, t("状況：◯ = 完了（自動延長・中心点補正をしない）、× = 未完了（自動延長・中心点補正をする）。◯ / × は手で切り替えます：ダブルクリック、複数行は Shift/Ctrl で選んで右クリック"))
+        it.setToolTip(_C_NAME, self._junction_text(vid))   # where it hangs
         it.setCheckState(_C_EXCL, Qt.CheckState.Checked
                          if getattr(v, "excluded", False)
                          else Qt.CheckState.Unchecked)
@@ -1939,6 +1951,27 @@ class CoronaryTreeWindow(SnapDock):
         self.vesselSelected.emit(self.selected_vid() or "")
         self._sync_fix_edit()                    # the selected row's CT
         self._refresh_bulk_btns()                # 一括AutoTrace counts the selection
+
+    def eventFilter(self, obj, ev):                    # noqa: N802
+        try:
+            from PyQt6.QtCore import QEvent, QTimer
+            if (ev.type() == QEvent.Type.MouseButtonDblClick
+                    and obj is self._tree_w.viewport()
+                    and ev.button() == Qt.MouseButton.LeftButton):
+                pos = ev.position().toPoint()
+                it = self._tree_w.itemAt(pos)
+                if (it is not None and self._tree_w.columnAt(pos.x())
+                        == _C_NAME and not it.isFirstColumnSpanned()):
+                    vid = it.data(0, _UID_ROLE)
+                    if vid and getattr(self, "_rename_item", None) is None:
+                        self._activate_item_ct(it)
+                        # after the event (a dialog / the edit may follow)
+                        QTimer.singleShot(
+                            0, lambda _v=vid: self.edit_row_ask(_v))
+                        return True              # handled: no Qt editor
+        except RuntimeError:
+            pass
+        return super().eventFilter(obj, ev)
 
     def _on_item_double_clicked(self, item, _col=0):
         """Double-click a vessel row → SELECT + highlight it on the image (rename is
@@ -3457,12 +3490,6 @@ class CoronaryTreeWindow(SnapDock):
         sel = self._selected_vids()
         if vid is not None and vid not in sel:
             sel = [vid]
-        # 種類 by hand (user 2026-11-30), on every chosen row — existing
-        # lines too (a side branch Auto-Track made came with 種類 blank)
-        a_kind_rng = menu.addAction(t("種類を範囲にする ({n}本)", n=len(sel)))
-        a_kind_ext = menu.addAction(t("種類を延長にする ({n}本)", n=len(sel)))
-        a_kind_rng.setEnabled(bool(sel))
-        a_kind_ext.setEnabled(bool(sel))
         a_fin_on = menu.addAction(t("状況を ◯ にする ({n}本)", n=len(sel)))
         a_fin_off = menu.addAction(t("状況を × にする ({n}本)", n=len(sel)))
         a_fin_on.setEnabled(bool(sel))
@@ -3483,8 +3510,8 @@ class CoronaryTreeWindow(SnapDock):
         if chosen is a_edit_end:
             self.edit_end()
             return
-        if chosen in (a_kind_rng, a_kind_ext):
-            self._set_kind(sel, "range" if chosen is a_kind_rng else "extend")
+        if False:                                # (種類 removed 2026-11-30)
+            pass
             return
         if chosen in (a_fin_on, a_fin_off):
             self._set_fin_traced(sel, chosen is a_fin_on)
@@ -4474,9 +4501,10 @@ class CoronaryTreeWindow(SnapDock):
         延長 and 状況 × — not extended yet, or stopped on its way (a line
         that reached another one is ◯). 範囲 lines are not extended
         (中心点補正 draws / corrects them). [("extend", vid)]."""
+        # (user 2026-11-30, later: 種類 removed) every line with 状況 × —
+        # ◯ lines are left alone; a line not drawn yet is drawn first
         return [("extend", vid) for vid, v in self._tree.vessels.items()
-                if getattr(v, "draw_mode", "") == "extend"
-                and not getattr(v, "fin_traced", False)]
+                if not getattr(v, "fin_traced", False) and v.n >= 1]
 
     def batch_jobs(self) -> list:
         """自動延長's lines in order (batch_plans). The older jobs — a
@@ -4952,11 +4980,9 @@ class CoronaryTreeWindow(SnapDock):
         them out answered 「ありません」 on a tree of such lines). Parents
         before their branches."""
         tree = self._tree
-        # 種類 範囲 / 延長 only (user 2026-11-30); a blank one is set by
-        # hand first (種類を範囲 / 延長にする)
+        # every line with 状況 × (user 2026-11-30, later: 種類 removed)
         vids = [vid for vid, v in tree.vessels.items()
-                if not v.fin_traced and v.n >= 2
-                and getattr(v, "draw_mode", "") in ("range", "extend")]
+                if not v.fin_traced and v.n >= 2]
         return sorted(vids, key=lambda x: len(tree.ancestors(x)))
 
     #: 中心点補正's live view: each point stays on screen this long (s)
