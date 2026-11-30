@@ -10278,6 +10278,48 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             if not miss else
             t("FullLV は準備できていません — 不足: {m}", m=" / ".join(miss)))
 
+    def _full_lv_bld_current(self, bld):
+        """The BldLv dict to bundle, brought up to date (user 2026-11-30): the
+        snapshot (Blood/Endo Exit) or the loaded BldLv is from BEFORE what was
+        changed in LVモード afterwards — the 壁厚 method (3D / 短軸) and the
+        shown overlays (血流 / Epi / Endo) / LVD — so a FullLv overwrite kept
+        the old state. Those are taken from the viewer now; the masks / valves
+        stay the snapshot's. A copy; None stays None."""
+        if not isinstance(bld, dict):
+            return bld
+        out = dict(bld)
+        # 壁厚: the heat map shown now (its field, packed) — none shown = none
+        tmode = getattr(self, "_lvv_thick_mode", None)
+        thit = ((getattr(self, "_lvv_thick_cache", {}) or {}).get(tmode)
+                if tmode else None)
+        if (tmode and thit is not None and thit.get("sub") is not None
+                and self._vol is not None):
+            import base64
+            import zlib
+            sub = np.ascontiguousarray(thit["sub"], np.float32)
+            out["thick"] = {
+                "mode": tmode,
+                "bbox": [int(x) for x in thit["bbox"]],
+                "shape": [int(s) for s in sub.shape],
+                "vol_shape": [int(s) for s in self._vol.shape],
+                "packed": base64.b64encode(
+                    zlib.compress(sub.tobytes(), 6)).decode("ascii"),
+                "stats": {k: float(v)
+                          for k, v in (thit.get("stats") or {}).items()},
+            }
+        else:
+            out.pop("thick", None)
+        out["view"] = {
+            "all_blood": bool(getattr(self, "_lvv_hl_on", False)),
+            "lv_blood": bool(getattr(self, "_lvv_mask_on", False)),
+            "epi_border": bool(getattr(self, "_lvv_epi_show", False)),
+            "endo_auto": bool(getattr(self, "_lvv_endo_show", False)),
+        }
+        if getattr(self, "_lvv_lvd_level", None) is not None:
+            out["lvd_level"] = float(self._lvv_lvd_level)
+            out["lvd_shown"] = bool(getattr(self, "_lvv_lvd_shown", False))
+        return out
+
     def _full_lv_bld_for_save(self):
         """The BldLv dict to bundle: the snapshot captured on Blood/Endo Exit,
         else a loaded BldLv. None if neither carries an Endo mask."""
@@ -10329,7 +10371,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         busy.show()
         QApplication.processEvents()
         try:
-            bld = self._full_lv_bld_for_save()
+            bld = self._full_lv_bld_current(
+                self._full_lv_bld_for_save())
             epi = self._full_lv_epi_dict()   # rebuilds region if the file lacks it
             full, err = (full_lv.build(epi, bld) if bld is not None
                          else (None, t("Blood/Endo build failed")))

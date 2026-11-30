@@ -2710,6 +2710,12 @@ class MainWindow(QMainWindow):
             if attempt < 15:                    # ~4.5 s to index the scanned folder
                 QTimer.singleShot(300, lambda: _poll_show(attempt + 1, on_fail))
                 return
+            # a folder scan still running (a big CT takes longer than 4.5 s):
+            # wait for it — asking now popped 「元の3DCTデータが見つかりません」
+            # although the CT came up a moment later (user 2026-11-30)
+            if getattr(self, "_scans", None) and attempt < 400:   # ≤ ~2 min
+                QTimer.singleShot(300, lambda: _poll_show(attempt + 1, on_fail))
+                return
             # Still not found. Do NOT broad-search (a huge parent scan was the
             # "元3DCT探し迷子"). Hand off to the user to LOCATE the folder.
             if on_fail is not None:
@@ -2724,6 +2730,12 @@ class MainWindow(QMainWindow):
             if getattr(self, "_coro_ct_prompting", False):
                 return
             if latch_key in located:
+                return
+            # the CT is there after all (indexed / on screen): no question
+            if series_uid and self._coronary_display_uid(series_uid):
+                located.discard(latch_key)
+                for ms in (0, 700, 1600):
+                    QTimer.singleShot(ms, self.coronary_overlay_refresh)
                 return
             self._coro_ct_prompting = True
             try:
