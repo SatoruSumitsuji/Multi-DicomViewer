@@ -93,6 +93,12 @@ TERRITORY_FILLS = [
 #: Coronary Tree tab buttons: LEFT-aligned text (Mac centred some of them, so a
 #: button squeezed in a narrow dock showed only the middle of its label).
 _BTN_CSS = "padding: 2px 6px; text-align: left;"
+#: 接続 / 保存 stand out with an outline (user 2026-11-30): 保存 in the
+#: app's Save colour (the CPR / LV Save buttons), 接続 in orange
+_SAVE_OUTLINE_CSS = ("QPushButton{border:2px solid #7b3fa0;border-radius:3px;"
+                     "padding:1px 6px;text-align:left;}")
+_CONNECT_OUTLINE_CSS = ("QPushButton{border:2px solid #e08a00;"
+                        "border-radius:3px;padding:1px 6px;text-align:left;}")
 #: Clinical display order for root trunks — LM first (not alphabetical).
 _ROOT_ORDER = {"LM": 0, "LAD": 1, "LCX": 2, "RCA": 3}
 #: Root role → territory label. LM now has its OWN label/colour (was 0 = the
@@ -543,7 +549,7 @@ class CoronaryTreeWindow(SnapDock):
         # 読込 / フォルダ更新 / 接続 (user 2026-11-19: 消去 → the list's
         # right-click 削除, which takes a Ctrl / Shift multi-selection;
         # ファイル名更新 / 一括AutoTrace / 取消 were not used).
-        _row(t("CPR："), [
+        cpr_btns = _row(t("CPR："), [
             (t("読込"), t("枝ごとの .cpr.json を複数選択で読込（未接続で追加）"),
              self._load_cpr, False),
             (t("フォルダ更新"),
@@ -555,6 +561,8 @@ class CoronaryTreeWindow(SnapDock):
             (t("接続"), t("読み込んだ枝を最近接端点で接続 (5mm以内)"),
              self._connect, False),
         ])
+        self._connect_btn = cpr_btns[2]
+        self._connect_btn.setStyleSheet(_CONNECT_OUTLINE_CSS)   # stands out
         self._rename_btn = self._bulk_auto_btn = self._bulk_undo_btn = None
         # FixName row: ONE FixName for the whole tree (e.g. @030) — the files
         # become <vessel name> + FixName on ファイル名更新.
@@ -595,6 +603,8 @@ class CoronaryTreeWindow(SnapDock):
              self._clear_all, False),
         ])
         self._overlay_btn = tree_btns[0]     # relabelled 表示/非表示
+        self._tree_save_btn = tree_btns[1]
+        self._tree_save_btn.setStyleSheet(_SAVE_OUTLINE_CSS)    # stands out
         # 「Territory VR」 row REMOVED (2026-11-16): the Territory review's right
         # pane is a VR by itself (Territoryモード), and the VR aid while building a
         # tree is the CPR 「Open VR」 — one VR button, no mix-up. _vr_shown stays

@@ -952,15 +952,10 @@ class CPRMixin:
             vid is not None and getattr(self, "_coro_resume_cb", None) is not None)
         edit_act = menu.addAction(t("編集 (Edit)"))
         edit_act.setEnabled(can_edit)
-        # 「ここで separate」: cut the registered line here into two lines.
-        sep_act = None
+        # (「ここで separate」 moved into 編集: 「ここでCPR線を分割する」 on
+        # the line being edited, user 2026-11-30)
         shell = (self._ct_mode_shell() if hasattr(self, "_ct_mode_shell")
                  else None)
-        if (vid is not None and shell is not None
-                and hasattr(shell, "coronary_split_vessel")):
-            sep_act = menu.addAction(t("ここで separate（2本に分ける）"))
-            sep_act.setEnabled(
-                vid != (getattr(self, "_coro_edit_vid", "") or ""))
         auto_act = None
         if (vid is not None and shell is not None
                 and hasattr(shell, "coronary_auto_extend")):
@@ -1007,9 +1002,6 @@ class CPRMixin:
             return
         if chosen is edit_act:
             self._cpr_tree_edit(which, sx, sy, mi, vid, gpos)
-            return
-        if sep_act is not None and chosen is sep_act:
-            self._coro_split_at(which, sx, sy, vid)
             return
         if auto_act is not None and chosen is auto_act:
             self._coro_auto_extend(vid)
@@ -4270,6 +4262,119 @@ class CPRMixin:
         else:
             menu.addAction(a)
         return a
+
+    # ---- 「ここでCPR線を分割する」 (user 2026-11-30): an EDIT function —
+    # right-click on the line being edited ▸ below 「複数点の削除」
+    def _cpr_split_add(self, menu, which, mi, after=None, vi=None):
+        """Put 「ここでCPR線を分割する」 right below *after* (「複数点の削
+        除」) on the line open for editing; *vi* = the right-clicked edit
+        point (the cut goes there), else the cut is at the click. Returns
+        the action or None."""
+        if not self._cpr_multi_del_ok(which, mi):
+            return None
+        shell = (self._ct_mode_shell() if hasattr(self, "_ct_mode_shell")
+                 else None)
+        if shell is None or not hasattr(shell, "coronary_split_vessel"):
+            return None
+        from PyQt6.QtGui import QAction
+        a = QAction(t("ここでCPR線を分割する"), menu)
+        a.setToolTip(t(
+            "編集中の CPR 線をここで2本に分けます（編集内容は先に保存されます）。"
+            "手前側が元の線のまま編集を続け、先の側は連番の新しい線になります"))
+        a.setData(-1 if vi is None else int(vi))
+        acts = menu.actions()
+        if after is not None and after in acts:
+            i = acts.index(after)
+            if i + 1 < len(acts):
+                menu.insertAction(acts[i + 1], a)
+            else:
+                menu.addAction(a)
+        else:
+            menu.addAction(a)
+        return a
+
+    def _cpr_split_point(self, which, mi, sx, sy, vi=None):
+        """The 3-D point to cut at: edit point *vi*, else the point of the
+        line nearest the click (screen px) — or None."""
+        m = self._measures[which][mi]
+        p3 = m.get("pts3d") or []
+        p2 = m.get("pts") or []
+        if len(p3) < 2 or len(p2) != len(p3):
+            return None
+        if vi is not None and 0 <= int(vi) < len(p3):
+            return np.asarray(p3[int(vi)], float)
+        best, bd = None, np.inf
+        S = [np.asarray(self._cpr_screen_xy(which, q), float) for q in p2]
+        c = np.array([float(sx), float(sy)])
+        for k in range(len(S) - 1):
+            a, b = S[k], S[k + 1]
+            ab = b - a
+            L = float(ab @ ab)
+            tt = 0.0 if L <= 0 else min(1.0, max(0.0, float((c - a) @ ab) / L))
+            d = float(np.linalg.norm(a + tt * ab - c))
+            if d < bd:
+                P0, P1 = np.asarray(p3[k], float), np.asarray(p3[k + 1], float)
+                best, bd = P0 + tt * (P1 - P0), d
+        return best
+
+    def _cpr_split_run(self, act, which, mi, sx, sy) -> bool:
+        vi = act.data() if act is not None else None
+        vi = None if vi is None or int(vi) < 0 else int(vi)
+        return self._cpr_split_here(which, mi, sx, sy, vi)
+
+    def _cpr_split_here(self, which, mi, sx, sy, vi=None) -> bool:
+        """「ここでCPR線を分割する」: the edits so far saved (as SaveNext:
+        its own file / registered when new), the line cut at the point into
+        two lines (CoronaryTreeWindow.split_vessel: the proximal part keeps
+        the line, the distal one is a new serial line), then the proximal
+        part opened for editing again (the edit goes on). False = nothing
+        cut (cancelled / at an end)."""
+        P = self._cpr_split_point(which, mi, sx, sy, vi)
+        shell = (self._ct_mode_shell() if hasattr(self, "_ct_mode_shell")
+                 else None)
+        if P is None or shell is None \
+                or not hasattr(shell, "coronary_split_vessel"):
+            return False
+        try:
+            st = self._cpr_state_dict()
+        except Exception:                                # noqa: BLE001
+            st = None
+        evid = getattr(self, "_coro_edit_vid", "") or ""
+        if not self._cpr_register_to_tree(rearm=False):
+            return False                         # not saved: nothing cut
+        w = getattr(shell, "_corotree_win", None)
+        vid = evid
+        if not vid and w is not None and hasattr(w, "vid_for_path"):
+            vid = w.vid_for_path(getattr(self, "_cpr_last_path", "") or "")
+        uid = (w._bundle_uid(vid) if (vid and w is not None
+                                      and hasattr(w, "_bundle_uid")) else None)
+        if uid is None:
+            return False
+        pts = np.asarray(w._by_uid[uid]["tree"].vessels[vid].points, float)
+        idx = int(np.argmin(np.linalg.norm(pts - P, axis=1)))
+        # leave the edit (the session copy is stale after the cut)
+        if self._cpr is not None:
+            self._exit_cpr(keep_view=True)
+        if hasattr(self, "_coro_edit_end"):
+            self._coro_edit_end()
+        self._cpr_parked = None
+        ok = bool(shell.coronary_split_vessel(self, vid, idx))
+        # the edit goes on: the proximal part (= the line) reopened, its
+        # short axis at the cut end when cut, else where it was
+        if isinstance(st, dict) and isinstance(st.get("state"), dict) and ok:
+            st = dict(st)
+            st["state"] = {k: v for k, v in st["state"].items()
+                           if k != "idx"}
+        if hasattr(shell, "coronary_resume_edit"):
+            shell.coronary_resume_edit(vid, state=st)
+        if ok and self._cpr is not None:
+            try:
+                self._cpr["idx"] = int(len(self._cpr["cl"].points) - 1)
+                self._cpr_sync_bar()
+                self._refresh()
+            except Exception:                            # noqa: BLE001
+                pass
+        return ok
 
     def _cpr_multi_del_start(self) -> None:
         """Arm the Polygon (lasso) for 「複数点の削除」: the points inside the

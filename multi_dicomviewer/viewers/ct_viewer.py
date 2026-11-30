@@ -16554,6 +16554,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             if len(m["pts"]) <= 2:                # never shrink below Line
                 del_pt.setEnabled(False)
         multi_del = self._cpr_multi_del_add(menu, which, mi)
+        split_act = self._cpr_split_add(menu, which, mi, after=multi_del,
+                                        vi=vi)
         # A CONFIRMED CPR centreline (tagged _cpr_src) → re-enter its short-axis
         # so the control points can be edited (Add / Delete / move). This is the
         # "編集 (Resume)" an unsaved CPR needs: it is not yet a tree vessel, so the
@@ -16603,6 +16605,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             return
         if multi_del is not None and chosen is multi_del:
             self._cpr_multi_del_start()          # Polygon → delete those points
+            return
+        if split_act is not None and chosen is split_act:
+            self._cpr_split_run(split_act, which, mi, sx, sy)   # cut here
             return
         if self._cpr_se_menu_run(chosen, se_acts, which, mi):
             return                               # redraws itself
@@ -16676,6 +16681,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             del_near = menu.addAction(t("Delete point"))
             del_near.setEnabled(len(m["pts"]) > 2)
         multi_del = self._cpr_multi_del_add(menu, which, mi)
+        split_act = self._cpr_split_add(menu, which, mi, after=multi_del)
         _tag = m.get("_lv")
         if (_tag is not None and _tag[1] == "epi" and self._lv is not None
                 and self._lv["model"].epi_sax_levels is not None):
@@ -16733,6 +16739,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             return
         if multi_del is not None and chosen is multi_del:
             self._cpr_multi_del_start()          # Polygon → delete those points
+            return
+        if split_act is not None and chosen is split_act:
+            self._cpr_split_run(split_act, which, mi, sx, sy)   # cut here
             return
         if chosen is copy_act:
             self._copy_measure(which, mi)        # stash for Ctrl+V paste

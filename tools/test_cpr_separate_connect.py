@@ -265,12 +265,16 @@ check("right-click ▸ connect → the shell joins the two lines",
       h.sh.calls[-1] == ("connect", "a", "last", "b", "first"), h.sh.calls)
 check("selection cleared after connect", not h._coro_end_sel_get())
 
-# separate from the tree-line menu
-QMenu.exec = pick("separate", "separar", "分离")
+# separate: no longer on the (not edited) tree-line menu — it is an edit
+# function now (「ここでCPR線を分割する」, test_cpr_split_in_edit)
+_n0 = len(h.sh.calls)
+QMenu.exec = pick("separate", "separar", "分离", "分割", "split", "dividir")
 h._cpr_tree_menu("B", 100, 100, None, "a")
 QMenu.exec = orig_exec
-check("tree line menu ▸ ここで separate → split at the clicked sample",
-      h.sh.calls[-1] == ("split", "a", 1), (h.sh.calls, seen[-1]))
+check("tree line menu: no separate / split item any more",
+      len(h.sh.calls) == _n0 and not any(
+          any(k in x.lower() for k in ("separate", "split", "分割", "dividir"))
+          for x in seen[-1]), (h.sh.calls[_n0:], seen[-1]))
 
 # Polygon lasso: Draw stops, the trace is kept, ends inside are selected
 h._coronary_mpr_pending = True
