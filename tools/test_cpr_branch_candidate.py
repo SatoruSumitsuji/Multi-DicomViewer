@@ -224,6 +224,16 @@ check("… a plain click (no drag) still sets a point on the new section",
 o2, u2, v2, n2 = (np.asarray(a, float) for a in v._cpr_frame())
 check("… ON that section",
       abs(float((v._cpr_branch["pts3d"][-1] - o2) @ n2)) < 1e-6)
+# the wheel pages the short axis too (user 2026-11-30): DOWN = forward
+d_w = v._cpr_disp(v._cpr["idx"])
+v._wheel("A", -120)                               # wheel down
+app.processEvents()
+d_dn = v._cpr_disp(v._cpr["idx"])
+v._wheel("A", 120)                                # wheel up
+app.processEvents()
+check("the wheel pages the short axis: down = forward, up = back",
+      d_dn == d_w + 1 and v._cpr_disp(v._cpr["idx"]) == d_w
+      and v._cpr_branch_on(), (d_w, d_dn, v._cpr_disp(v._cpr["idx"])))
 v._cpr_branch["pts3d"].clear()
 
 # ---- every other CPR line on the short axis (no second extraction) -----

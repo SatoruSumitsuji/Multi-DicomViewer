@@ -4435,9 +4435,11 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
     def _on_wheel(self, key, ev):
         # rendercanvas: wheel-up gives dy<0; page forward (+1) on wheel-up.
         step = 1 if ev["dy"] < 0 else -1
-        # Short-axis: the wheel scrolls the cross-section along the vessel.
+        # Short-axis: the wheel scrolls the cross-section along the vessel —
+        # wheel DOWN (dy > 0) = forward (user 2026-11-30, both viewers).
         if self._cpr is not None and key == "A":
-            self._cpr_set_index(self._cpr_disp(self._cpr["idx"]) + step)
+            self._cpr_set_index(self._cpr_disp(self._cpr["idx"])
+                                + (1 if ev["dy"] > 0 else -1))
             return
         self._wheel(key, step)
 

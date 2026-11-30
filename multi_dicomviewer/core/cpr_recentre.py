@@ -147,3 +147,59 @@ def recentre_line(vol, dims, ctrl, keep_start=False, ctrl_mm=3.0):
     if len(nc) < 2:
         return C.copy(), Pd, 0.0, 0.0
     return nc, out, mv, corr_mm
+
+
+def recentre_points(vol, dims, ctrl, keep_start=False):
+    """中心点補正 on a line still waiting for 側枝抽出 (user 2026-11-30): the
+    line is only the points the user clicked, so only THOSE are brought to
+    their lumen's centre - none added, none dropped (側枝抽出 traces
+    between them later). The same restraint as recentre_line: a point
+    where the lumen is not clearly seen (the same test along the line), a
+    much wider lumen, no lumen, or a move < MIN_MOVE_MM stays exactly;
+    *keep_start*: the first point stays (on its parent). Returns (new
+    points (N, 3), max move mm); max move 0 = nothing changed."""
+    from multi_dicomviewer.core.centerline import CenterLine
+    from multi_dicomviewer.core.cpr_autotrack import _smooth, _tangents
+    from multi_dicomviewer.core.cpr_between import unclear_stretches
+    from multi_dicomviewer.core.lumen_centre import centre_points
+    C = np.asarray(ctrl, float).reshape(-1, 3)
+    if len(C) < 2:
+        return C.copy(), 0.0
+    Pd = CenterLine.from_points(C, step_mm=STEP_MM).points
+    if len(Pd) < 3:
+        return C.copy(), 0.0
+    volf = vol if vol.dtype == np.float32 else vol.astype(np.float32)
+    Td = _tangents(_smooth(Pd, 2.0 / STEP_MM, keep_ends=False))
+    ki = np.array([int(np.argmin(np.linalg.norm(Pd - q, axis=1))) for q in C])
+    T = Td[ki]
+    k5 = max(1, int(round(5.0 / STEP_MM)))
+    rr = []
+    centre_points(volf, dims, Pd[::k5], Td[::k5], move_max=0.0, radii=rr)
+    rr = np.asarray(rr, float)
+    r_line = float(np.nanmedian(rr)) if np.isfinite(rr).any() else 1.5
+    moved = centre_points(volf, dims, C, T, move_max=MOVE_MAX_MM,
+                          radius_cap=True, climb=True,
+                          big_mm=min(3.0, 1.4 * r_line + 0.2))
+    # not clearly seen: tested along the line through the CENTRED points
+    try:
+        Pm = CenterLine.from_points(moved, step_mm=STEP_MM).points
+        sm = np.concatenate([[0.0], np.cumsum(np.linalg.norm(
+            np.diff(Pm, axis=0), axis=1))])
+        st = unclear_stretches(volf, dims, Pm)
+        km = np.array([int(np.argmin(np.linalg.norm(Pm - q, axis=1)))
+                       for q in moved])
+        unclear = np.array([any(a <= sm[k] <= b for a, b in st)
+                            for k in km], bool)
+    except Exception:                                    # noqa: BLE001
+        unclear = np.zeros(len(C), bool)
+    out = C.copy()
+    for i in range(len(C)):
+        if keep_start and i == 0:
+            continue
+        if unclear[i]:
+            continue
+        if float(np.linalg.norm(moved[i] - C[i])) < MIN_MOVE_MM:
+            continue
+        out[i] = moved[i]
+    mv = float(np.linalg.norm(out - C, axis=1).max())
+    return out, mv

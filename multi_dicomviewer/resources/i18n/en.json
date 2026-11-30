@@ -393,6 +393,7 @@
   "「{n}」 {c:.0f} mm を補正（最大 {mm:.1f} mm 移動）": "“{n}”: {c:.0f} mm corrected (moved up to {mm:.1f} mm)",
   "「{n}」 {mm:.0f} mm 延長 → 接続": "\"{n}\" extended {mm:.0f} mm → connected",
   "「{n}」 {mm:.0f} mm 延長（{s}）": "\"{n}\" extended {mm:.0f} mm ({s})",
+  "「{n}」 未描出：置いた点だけを中心へ（最大 {mm:.1f} mm 移動・点は増やさず未描出のまま）": "“{n}” not drawn yet: only its points moved to the centre (up to {mm:.1f} mm; no point added, still not drawn)",
   "「{n}」: 追跡できる内腔が見つかりませんでした（{s}）。": "\"{n}\": no lumen to track was found ({s}).",
   "「{n}」を {mm:.0f} mm 延長、分枝 {k} 本を追加しました（幹の停止: {s}）。": "Extended \"{n}\" by {mm:.0f} mm and added {k} branch line(s) (trunk stopped: {s}).",
   "「{n}」を上書き保存しました。": "Overwrote '{n}'.",

@@ -4652,12 +4652,13 @@ class CoronaryTreeWindow(SnapDock):
     def recentre_targets(self) -> list:
         """中心点補正's lines (user 2026-11-30): every line of the active CT
         with FinTrace × and ≥ 2 points — LM / LAD / LCX / RCA and the
-        branches; a Draw(範囲内) / (延長) line not drawn yet is left to
-        側枝抽出. Parents before their branches."""
+        branches, also a Draw(範囲内) / (延長) line not drawn yet (未描出:
+        only its clicked points are centred, see recentre_lines; leaving
+        them out answered 「ありません」 on a tree of such lines). Parents
+        before their branches."""
         tree = self._tree
         vids = [vid for vid, v in tree.vessels.items()
-                if not v.fin_traced and v.n >= 2
-                and not getattr(v, "batch_pending", False)]
+                if not v.fin_traced and v.n >= 2]
         return sorted(vids, key=lambda x: len(tree.ancestors(x)))
 
     def recentre_lines(self, vol, dims, cancel=None, progress=None) -> dict:
@@ -4668,7 +4669,8 @@ class CoronaryTreeWindow(SnapDock):
         kept as the hand points (手動の点に戻す) when there are none yet;
         the .cpr.json rewritten. {"done": [{vid, name, moved_mm}],
         "failed": [names], "cancelled", "changed": {vid: path}}."""
-        from multi_dicomviewer.core.cpr_recentre import recentre_line
+        from multi_dicomviewer.core.cpr_recentre import (recentre_line,
+                                                         recentre_points)
         out = {"done": [], "failed": [], "unchanged": [], "cancelled": False,
                "changed": {}}
         if vol is None or dims is None:
@@ -4695,8 +4697,14 @@ class CoronaryTreeWindow(SnapDock):
             ctrl = np.asarray(v.ctrl if v.ctrl is not None
                               and len(v.ctrl) >= 2 else v.points, float)
             keep = v.parent is not None
+            pend = bool(getattr(v, "batch_pending", False))
 
-            def job(_cc, _pp, _lg, _c=ctrl, _k=keep):
+            def job(_cc, _pp, _lg, _c=ctrl, _k=keep, _pend=pend):
+                if _pend:
+                    # 未描出 (側枝抽出 not run yet): only the clicked points
+                    # to their lumen centre — none added, still 未描出
+                    pp, mv_ = recentre_points(vol, dims, _c, keep_start=_k)
+                    return pp, None, mv_, 0.0
                 return recentre_line(vol, dims, _c, keep_start=_k,
                                      ctrl_mm=sp)
             r, _lg, how = self._run_line(job, cancel, None,
@@ -4726,9 +4734,21 @@ class CoronaryTreeWindow(SnapDock):
                                                float).round(4).tolist()
                 if not self._write_cpr(path, nd):
                     out["failed"].append(v.name + " (" + t("保存失敗") + ")")
+            if pend:
+                # 側枝抽出 later: trace between the centred points now, in
+                # the background (core.bg_precompute), so nobody waits then
+                try:
+                    from multi_dicomviewer.core.bg_precompute import (
+                        get_precompute)
+                    get_precompute().submit(
+                        vol, dims, np.asarray(v.ctrl, float).tolist())
+                except Exception:                        # noqa: BLE001
+                    pass
             out["done"].append({"vid": vid, "name": v.name,
                                 "moved_mm": float(mv),
-                                "corr_mm": float(corr_mm)})
+                                "corr_mm": float(corr_mm),
+                                "pending": pend,
+                                "n_pts": int(len(nc))})
         if out["done"]:
             self._last_batch = None
             self._populate()
@@ -4744,6 +4764,11 @@ class CoronaryTreeWindow(SnapDock):
         if out.get("cancelled"):
             L.append(t("（停止しました。残りの線は未処理です）"))
         for d in done:
+            if d.get("pending"):
+                L.append("- " + t("「{n}」 未描出：置いた点だけを中心へ（最大 "
+                                  "{mm:.1f} mm 移動・点は増やさず未描出のまま）",
+                                  n=d["name"], mm=d["moved_mm"]))
+                continue
             L.append("- " + t("「{n}」 {c:.0f} mm を補正（最大 {mm:.1f} mm 移動）",
                               n=d["name"], c=d.get("corr_mm", 0.0),
                               mm=d["moved_mm"]))

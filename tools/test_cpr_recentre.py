@@ -108,6 +108,22 @@ st = np.linalg.norm(np.diff(spf, axis=0), axis=1)
 check("… no step where the corrected part meets the kept part",
       float(st.max()) < 0.6, round(float(st.max()), 2))
 
+# ---- recentre_points (未描出 lines): only the given points move
+from multi_dicomviewer.core.cpr_recentre import recentre_points  # noqa: E402
+rp, rmv = recentre_points(vf, dims, ctrl)
+f_in = [i for i, q in enumerate(ctrl) if 17.0 < q[0] < 25.0]
+check("recentre_points: same number of points, clear ones centred",
+      len(rp) == len(ctrl) and all(
+          off_centre(rp[i:i + 1])[0] < 0.35 for i, q in enumerate(ctrl)
+          if q[0] < 13.0 or q[0] > 29.0), np.round(off_centre(rp), 2).tolist())
+check("… a point in the faint stretch stays exactly",
+      f_in and all(np.array_equal(rp[i], ctrl[i]) for i in f_in))
+rk, _m = recentre_points(vf, dims, ctrl, keep_start=True)
+check("… keep_start: the first stays", np.array_equal(rk[0], ctrl[0]))
+r0, m0 = recentre_points(v, dims, c0)
+check("… points on the centre already: unchanged (moved 0)",
+      m0 == 0.0 and np.array_equal(r0, c0))
+
 # ---- the tree window: 中心点補正 on every FinTrace × line -------------------
 import json  # noqa: E402
 import os  # noqa: E402
@@ -180,17 +196,44 @@ for vid, c, fin in (("lad", ctrl, False), ("ok", ctrl.copy(), True)):
     tw.paths[vid] = p
 pend = tr.add_root("pend", "PEND", "RCA", _line(ctrl))
 pend.ctrl = ctrl.copy()
+pend.draw_mode = "range"
 pend.batch_pending = True
-check("中心点補正 targets: the FinTrace × lines only (◯ and a Draw line "
-      "not drawn yet left out)", tw.recentre_targets() == ["lad"],
-      tw.recentre_targets())
+pp_ = os.path.join(fold, "pend.cpr.json")
+with open(pp_, "w", encoding="utf-8") as f:
+    json.dump({"format": "MDV-CPR", "ctrl": ctrl.tolist(),
+               "draw_mode": "range", "batch_pending": True}, f)
+tw.paths["pend"] = pp_
+# (user 2026-11-30: a tree of 未描出 lines answered 「ありません」) — a
+# Draw line waiting for 側枝抽出 is a target too
+check("中心点補正 targets: every FinTrace × line, 未描出 ones too (not ◯)",
+      tw.recentre_targets() == ["lad", "pend"], tw.recentre_targets())
+import multi_dicomviewer.core.bg_precompute as BG  # noqa: E402
+_jobs = []
+BG.get_precompute = lambda: type("PC", (), {
+    "submit": lambda self, vol, dims, pts: _jobs.append(pts)})()
 prog = []
 out = tw.recentre_lines(VOL, dims, progress=lambda *a: prog.append(a))
 lad = tr.vessels["lad"]
 dl = off_centre(lad.points[(lad.points[:, 0] > 5) & (lad.points[:, 0] < 42)])
 check("… the × line now on its lumen centre (tree line)",
-      float(dl.max()) < 0.35 and [d["vid"] for d in out["done"]] == ["lad"],
+      float(dl.max()) < 0.35
+      and [d["vid"] for d in out["done"]] == ["lad", "pend"],
       round(float(dl.max()), 2))
+dp = off_centre(pend.ctrl)
+check("未描出 line: ONLY its clicked points to the centre, none added",
+      len(pend.ctrl) == len(ctrl) and float(dp.max()) < 0.35
+      and np.allclose(pend.ctrl[:, 0], ctrl[:, 0], atol=0.6),
+      (len(pend.ctrl), round(float(dp.max()), 2)))
+fp = json.load(open(pp_, encoding="utf-8"))
+check("… still 未描出 (側枝抽出 pending, Draw mode kept) in tree + file",
+      pend.batch_pending and pend.draw_mode == "range"
+      and fp.get("batch_pending") and fp.get("draw_mode") == "range"
+      and np.allclose(fp["ctrl"], pend.ctrl, atol=1e-3))
+check("… its trace queued in the background with the centred points",
+      len(_jobs) == 1 and np.allclose(_jobs[0], pend.ctrl))
+check("… the result text says so",
+      "PEND" in CTW.recentre_text(out)
+      and any(d.get("pending") for d in out["done"]))
 check("… FinTrace stays ×; the points before kept for 手動の点に戻す",
       not lad.fin_traced and lad.ctrl_manual is not None
       and np.allclose(lad.ctrl_manual, ctrl))
@@ -199,13 +242,12 @@ check("… its .cpr.json rewritten (new ctrl + ctrl_manual)",
       np.allclose(fd["ctrl"], np.asarray(lad.ctrl).round(4), atol=1e-3)
       and np.allclose(fd["ctrl_manual"], ctrl, atol=1e-3)
       and not fd.get("fin_traced"))
-check("… the ◯ line and the pending line untouched",
+check("… the ◯ line untouched",
       np.allclose(tr.vessels["ok"].ctrl, ctrl)
-      and np.allclose(pend.ctrl, ctrl)
       and json.load(open(tw.paths["ok"], encoding="utf-8"))["ctrl"]
       == ctrl.tolist())
 check("… progress per line, the tree refreshed",
-      prog and prog[0][0] == "recentre" and prog[0][3:5] == (1, 1)
+      prog and prog[0][0] == "recentre" and prog[0][3:5] == (1, 2)
       and tw.pushed == 1 and tw.treeChanged.n == 1)
 txt = CTW.recentre_text(out)
 check("… the result text names the line", "LAD" in txt, txt)
@@ -221,7 +263,8 @@ tw.paths["cen"] = pc
 raw0 = open(pc, encoding="utf-8").read()
 out2 = tw.recentre_lines(VOL, dims)
 check("a × line with nothing clear to correct: 補正なし, line + file untouched",
-      "CEN" in out2["unchanged"] and np.array_equal(cen.ctrl, c0)
+      "CEN" in out2["unchanged"] and "PEND" in out2["unchanged"]
+      and np.array_equal(cen.ctrl, c0)
       and cen.ctrl_manual is None
       and open(pc, encoding="utf-8").read() == raw0
       and "cen" not in out2["changed"], out2["unchanged"])

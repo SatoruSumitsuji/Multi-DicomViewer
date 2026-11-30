@@ -23689,6 +23689,13 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
     def _wheel(self, which, delta):
         if self._image is None:
             return
+        # Short axis (user 2026-11-30): the wheel scrolls the cross-section
+        # along the vessel, one section per notch — wheel DOWN = forward
+        # (both viewers); also while 側枝候補 is on.
+        if self._cpr is not None and which == "A":
+            self._cpr_set_index(self._cpr_disp(self._cpr["idx"])
+                                + (1 if delta < 0 else -1))
+            return
         if self._lv_pick_locked():          # MV+Apex Auto: keep the same image
             return
         # LV short-axis: the wheel pages the cross-section LEVEL along the axis.
