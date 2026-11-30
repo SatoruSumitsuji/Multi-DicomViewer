@@ -181,6 +181,31 @@ check("Resume after Auto-Track: pane A's MPR is at the distal point too",
       and np.linalg.norm(v._center - v._pc["B"]) < 1e-6,
       (np.round(v._pc["A"], 1), np.round(v._pc["B"], 1)))
 
+# (user 2026-11-30) the tree's right-click ▸ 編集 (keep_view resume): pane
+# A had the whole-CT zoom left over → a tiny section. It is fitted to the
+# section (its shorter side full); pane B keeps the user's view.
+v._draft = None
+if v._cpr is not None:
+    v._exit_cpr(keep_view=True)
+app.processEvents()
+camA = v.pane["A"].ren.GetActiveCamera()
+camA.SetParallelScale(150.0)                     # the whole CT
+sb = state_b()
+ok = v.apply_cpr_data({"ctrl": [list(q) for q in cen[::25]]}, keep_view=True)
+app.processEvents()
+cw = v.pane["A"].canvas.width()
+chh = v.pane["A"].canvas.height()
+want = v._cpr["half"] * max(1.0, chh / max(1, cw))
+check("編集 resume: pane A fitted to the section (not the CT's zoom)",
+      ok and abs(camA.GetParallelScale() - want) < 1e-6,
+      (camA.GetParallelScale(), want))
+check("編集 resume: pane B keeps its view", state_b() == sb, (sb, state_b()))
+camA.SetParallelScale(want * 0.5)                # the user zooms in
+v._refresh(reset_cam=False)
+check("… then the user's zoom on pane A is kept",
+      abs(camA.GetParallelScale() - want * 0.5) < 1e-6
+      and "fit_a" not in v._cpr, camA.GetParallelScale())
+
 print("ALL PASS" if not fails else f"{len(fails)} FAIL: {fails}")
 sys.stdout.flush()
 os._exit(1 if fails else 0)

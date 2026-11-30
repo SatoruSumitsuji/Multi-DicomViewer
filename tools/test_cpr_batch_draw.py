@@ -206,24 +206,26 @@ from PyQt6.QtCore import QTimer  # noqa: E402
 
 from multi_dicomviewer.core import cpr_autoextend as _CAE  # noqa: E402
 
-_orig_tt = _CAE.trace_to_tree
+# (user 2026-11-30) 自動延長 = the Auto-Track itself (extend_vessel)
+_orig_tt = _CAE.extend_vessel
 stuck = {"n": 0}
 
 
-def _tt(vol_, dims_, seed_, tg_, **kw):
+def _tt(vol_, dims_, seed_, **kw):
     if np.linalg.norm(np.asarray(seed_)[-1] - E2) < 8.0 or             np.linalg.norm(np.asarray(seed_)[0] - E2) < 8.0:
         stuck["n"] += 1
         while True:                       # a hang that ignores the stop
             time.sleep(0.05)
-    return _orig_tt(vol_, dims_, seed_, tg_, **kw)
+    return _orig_tt(vol_, dims_, seed_, **kw)
 
 
-_CAE.trace_to_tree = _tt
+_CAE.extend_vessel = _tt
 tree.vessels["d2"].parent = None
 for vid in ("d1", "d2"):
     # both 自動延長's again (d1, connected at its start, goes on distally)
     tree.vessels[vid].fin_traced = False
 w.BATCH_LINE_TIMEOUT_S = 1.5
+w.BATCH_AT_TIMEOUT_S = 1.5
 ticks = []
 tm = QTimer()
 tm.timeout.connect(lambda: ticks.append(time.monotonic()))
@@ -231,7 +233,7 @@ tm.start(50)
 t0 = time.monotonic()
 out = w.batch_extend(vol, dims)
 tm.stop()
-_CAE.trace_to_tree = _orig_tt
+_CAE.extend_vessel = _orig_tt
 st = {d["name"]: d["stop"] for d in out["done"]}
 check("a hanging line is given up after the time limit (×, timeout)",
       stuck["n"] == 1 and st.get("D2") == "timeout"

@@ -203,3 +203,56 @@ def recentre_points(vol, dims, ctrl, keep_start=False):
         out[i] = moved[i]
     mv = float(np.linalg.norm(out - C, axis=1).max())
     return out, mv
+
+
+def split_points(ctrl, ctrl_mm=5.0):
+    """The edit points *ctrl* with new ones only where two neighbours are
+    *ctrl_mm* or more apart (user 2026-11-30): that gap is cut into the
+    number of equal pieces whose length is nearest to *ctrl_mm* (6 mm stays
+    one piece, 8 mm becomes two of 4 mm), the new points on the line as it
+    runs now (its smooth curve through the points). Every point given is
+    kept. Returns (points (M, 3), number added)."""
+    from multi_dicomviewer.core.centerline import CenterLine
+    P = np.asarray(ctrl, float).reshape(-1, 3)
+    if len(P) < 2 or ctrl_mm <= 0:
+        return P.copy(), 0
+    Pd = CenterLine.from_points(P, step_mm=STEP_MM).points
+    if len(Pd) < 2:
+        return P.copy(), 0
+    s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(Pd, axis=0),
+                                                        axis=1))])
+    ci = [int(np.argmin(np.linalg.norm(Pd - q, axis=1))) for q in P]
+    for k in range(1, len(ci)):                   # along the line, in order
+        ci[k] = max(ci[k], ci[k - 1])
+    out = [P[0].copy()]
+    added = 0
+    for k in range(len(P) - 1):
+        a, b = float(s[ci[k]]), float(s[ci[k + 1]])
+        gap = b - a
+        if gap >= ctrl_mm:
+            n = max(1, int(round(gap / ctrl_mm)))
+            for j in range(1, n):
+                t_ = a + gap * j / n
+                i = int(np.clip(np.searchsorted(s, t_), 0, len(s) - 1))
+                out.append(Pd[i].copy())
+                added += 1
+        out.append(P[k + 1].copy())
+    return np.asarray(out, float), added
+
+
+def recentre_split(vol, dims, ctrl, keep_start=False, ctrl_mm=5.0):
+    """中心点補正 (user 2026-11-30): within the line, no extension — two
+    neighbouring points *ctrl_mm* or more apart get new points between
+    them (split_points), then EVERY point is brought to its lumen's centre
+    with recentre_points' restraint (a point where the lumen is not clearly
+    seen, a much wider lumen or a tiny move stays). Returns (points, dense
+    path, max move mm, points added); nothing moved and none added = the
+    points given back as they were."""
+    from multi_dicomviewer.core.centerline import CenterLine
+    P = np.asarray(ctrl, float).reshape(-1, 3)
+    dense, added = split_points(P, ctrl_mm)
+    pts, mv = recentre_points(vol, dims, dense, keep_start=keep_start)
+    if mv <= 0.0 and not added:
+        return P.copy(), None, 0.0, 0
+    path = CenterLine.from_points(pts, step_mm=STEP_MM).points
+    return pts, path, float(mv), int(added)

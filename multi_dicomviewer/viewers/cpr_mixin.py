@@ -627,6 +627,8 @@ class CPRMixin:
         for kk in ("A", "B"):
             self._redraw_meas(kk)
         self._refresh(reset_cam=False)
+        if getattr(self, "_cpr", None) is not None:
+            self._cpr.pop("fit_a", None)         # pane A fitted (VTK); done
         return True
 
     # ---- VR表示 kept open: confirm / save without the short-axis -------------
@@ -3531,7 +3533,12 @@ class CPRMixin:
         except Exception:                                # noqa: BLE001
             traceback.print_exc()
             live = False
-        before = self._meas_pane_snap(which)
+        # the automatic retry from the stop section (see below): its one undo
+        # step starts from BEFORE the stop-section point was added
+        prev = (getattr(self, "_cpr_at_prev", None)
+                if getattr(self, "_cpr_at_retrying", False) else None)
+        before = (prev["before"] if prev and prev.get("before") is not None
+                  else self._meas_pane_snap(which))
         base = [list(map(float, q)) for q in p3]
         # existing CPR lines of this CT's tree (hidden ones too): the trace
         # stops when the lumen centre 3 mm ahead comes within 3 mm of one
@@ -3635,6 +3642,12 @@ class CPRMixin:
                 _apply([])
             if met.get("Q") is not None:
                 res.stop = "existing"          # reached an existing line
+            if prev is not None and trunk_mm <= 0.0 and met.get("Q") is None \
+                    and not res.branches \
+                    and not list(getattr(res, "fork", []) or []):
+                # the retry got no further either: no undo step, the caller
+                # takes the stop-section point back and asks the user
+                return {"retry_nothing": True}
             self._meas_record(which, before)
             if self._cpr_is_src(which, mi):
                 self._cpr_rebuild()
@@ -3669,6 +3682,39 @@ class CPRMixin:
                "found": len(res.branches), "lost": lost,
                "log_path": save_log(res.log),
                "detail": stop_detail(res.log)}
+        if prev is not None:                     # the retry: report the total
+            out["trunk_mm"] = float(prev.get("mm", 0.0)) + trunk_mm
+            out["branches"] = list(prev.get("branches") or []) + made
+            out["lost"] = int(prev.get("lost", 0)) + lost
+            out["retried"] = True
+        # 「中心点を再設定」 only when going on from the stop section ONCE
+        # also gets nowhere (user 2026-11-30): going on unchanged
+        # (中心を指定して続ける → Auto-Track 開始 with nothing moved) often
+        # went on — so that is tried once by itself first
+        if (prev is None and not list(getattr(res, "fork", []) or [])
+                and res.stop not in ("cancel", "existing", "reached",
+                                     "length")
+                and self._cpr_probe_ok(which, mi, m, out, res.stop)):
+            before_retry = self._meas_pane_snap(which)
+            keep0 = self._cpr_autotrack_probe(which, mi, m,
+                                              {"detail": out["detail"]},
+                                              res.stop)
+            if keep0 is not None:
+                self._cpr_search_ring = None
+                self._cpr_at_retrying = True
+                self._cpr_at_prev = {"before": before_retry, "mm": trunk_mm,
+                                     "branches": made, "lost": lost}
+                try:
+                    out2 = self._cpr_autotrack(which, mi, guided=True)
+                finally:
+                    self._cpr_at_retrying = False
+                    self._cpr_at_prev = None
+                if out2 is not None and not out2.get("retry_nothing"):
+                    return out2                  # it went on (its own report)
+                # no further: the stop-section point taken back, then asked
+                self._cpr_autotrack_probe_end(which, mi, m, keep0)
+                if out2 is None:
+                    return None                  # (an error was shown)
         # while the result is read: the LEFT pane shows the section where it
         # stopped (3 mm beyond the last point) — a temporary end point, not
         # saved / not in undo, removed when the dialog is closed

@@ -191,6 +191,7 @@ for vid, c, fin in (("lad", ctrl, False), ("ok", ctrl.copy(), True)):
     ves = tr.add_root(vid, vid.upper(), "LAD", _line(c))
     ves.ctrl = np.asarray(c, float)
     ves.fin_traced = fin
+    ves.draw_mode = "range"                 # 種類 範囲 (drawn)
     p = os.path.join(fold, vid + ".cpr.json")
     d0 = {"format": "MDV-CPR", "ctrl": np.asarray(c).tolist()}
     if fin:
@@ -207,9 +208,13 @@ with open(pp_, "w", encoding="utf-8") as f:
     json.dump({"format": "MDV-CPR", "ctrl": ctrl.tolist(),
                "draw_mode": "extend", "batch_pending": True}, f)
 tw.paths["pend"] = pp_
+# (user 2026-11-30) 種類 blank: not a target (set 範囲 / 延長 by hand first)
+blk = tr.add_root("blk", "BLK", "LCX", _line(ctrl))
+blk.ctrl = ctrl.copy()
 # (user 2026-11-30: a tree of 未描出 lines answered 「ありません」) — a
 # Draw line waiting for 側枝抽出 is a target too
-check("中心点補正 targets: every FinTrace × line, 未描出 ones too (not ◯)",
+check("中心点補正 targets: 種類 範囲 / 延長 with 状況 ×, 未描出 ones too "
+      "(not ◯, not 種類 blank)",
       tw.recentre_targets() == ["lad", "pend"], tw.recentre_targets())
 import multi_dicomviewer.core.bg_precompute as BG  # noqa: E402
 _jobs = []
@@ -299,6 +304,7 @@ rng.fin_traced = True
 
 cen = tr.add_root("cen", "CEN", "RCA", _line(c0))
 cen.ctrl = c0.copy()
+cen.draw_mode = "range"
 pc = os.path.join(fold, "cen.cpr.json")
 with open(pc, "w", encoding="utf-8") as f:
     json.dump({"format": "MDV-CPR", "ctrl": c0.tolist()}, f)
@@ -312,6 +318,29 @@ check("a × line with nothing clear to correct: 補正なし, line + file untouc
       and open(pc, encoding="utf-8").read() == raw0
       and "cen" not in out2["changed"], out2["unchanged"])
 check("… named in the result text", "CEN" in CTW.recentre_text(out2))
+
+# ---- (user 2026-11-30) the points kept; new ones only between two ≥ 5 mm
+# apart, cut into pieces nearest 5 mm; every point to its centre ---------
+from multi_dicomviewer.core.cpr_recentre import (recentre_split,  # noqa: E402
+                                                 split_points)
+sq = np.array([[0, 0, 0], [2, 0, 0], [4, 0, 0], [10, 0, 0], [18, 0, 0],
+               [33, 0, 0]], float)
+dn, na = split_points(sq, 5.0)
+xs = np.round(dn[:, 0], 1).tolist()
+check("split: 2 / 2 mm kept, 6 mm one piece, 8 mm two of 4, 15 mm three of 5",
+      na == 3 and all(any(abs(x - q) < 0.3 for x in xs)
+                      for q in (0, 2, 4, 10, 14, 18, 23, 28, 33))
+      and len(xs) == 9, xs)
+xr2 = np.array([4.0, 6.0, 20.0, 38.0])
+c2 = np.column_stack([xr2, yc(xr2) + 0.9, np.full_like(xr2, CZ + 0.5)])
+p2, path2, mv2, add2 = recentre_split(VOL, dims, c2, ctrl_mm=5.0)
+check("recentre_split: every point given kept (none dropped), new ones "
+      "only in the ≥ 5 mm gaps",
+      len(p2) == len(c2) + add2 and add2 >= 4
+      and all(np.min(np.linalg.norm(p2 - q, axis=1)) < 1.6 for q in c2),
+      (len(p2), add2))
+check("… all of them on the lumen centre", float(off_centre(p2).max()) < 0.35
+      and mv2 > 0.3, round(float(off_centre(p2).max()), 2))
 
 # ---- the CPR row: the buttons in the order the user asked -----------------
 ROOT = Path(__file__).resolve().parents[1]

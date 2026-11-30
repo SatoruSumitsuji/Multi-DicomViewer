@@ -577,6 +577,18 @@ res2 = extend_vessel(VY, D3, ctrl)
 made2 = w.add_auto_branches("lad", res2.branches)
 check("CT without a UID: branches still registered (was the silent drop)",
       len(made2) == 1 and len(w._bundle()["tree"].vessels) == n0 + 1)
+# (user 2026-11-30) an auto side branch is 種類 延長 / 状況 × — 自動延長
+# takes it (it came with 種類 blank and was never extended)
+_nb = w._bundle()["tree"].vessels[made2[0]]
+check("auto branch: 種類 延長, 状況 ×",
+      _nb.draw_mode == "extend" and not _nb.fin_traced
+      and w._kind_text(made2[0]) == t("延長"))
+check("auto branch: in 自動延長's lines",
+      ("extend", made2[0]) in w.batch_plans())
+_rec = w._read_cpr(w._bundle()["paths"][made2[0]])
+check("auto branch: its .cpr.json keeps 種類 延長",
+      _rec and _rec.get("draw_mode") == "extend"
+      and not _rec.get("fin_traced"))
 # no shell: the result still shows in a dialog; an error shows too
 h2 = Host()
 h2._ct_mode_shell = lambda: None

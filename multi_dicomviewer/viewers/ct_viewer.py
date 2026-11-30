@@ -3997,14 +3997,16 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # its handler and the algorithm are kept - show it again here.
         self._cpr_autotree_btn.setVisible(False)
         # 自動延長 (user 2026-11-30; was 側枝抽出): every 種類 延長 line with
-        # 状況 × extended from its end by the Auto-Track (restrained).
+        # 状況 × = the image's Auto-Track from its end (side branches too).
         self._cpr_batch_btn = FitButton(t("自動延長"))
         self._cpr_batch_btn.setHelpToolTip(t(
-            "自動延長：種類が「延長」で状況が × の CPR 線すべてを、終点から"
-            "Auto-Track（はっきり追える所だけの控えめな設定）で延長します。"
-            "まだ描いていない線は先に点と点の間を描きます。他の線に届けば"
-            "接続して状況 ◯、途中で止まった線は × のまま（次の自動延長で"
-            "再挑戦）。「範囲」の線は対象外です（中心点補正で描画・補正）"))
+            "自動延長：種類が「延長」で状況が × の CPR 線すべてに、画像の"
+            " Auto-Track と同じ処理を行います（終点から延長・途中の側"
+            "枝も抽出し、新しい「延長」の線として登録）。まだ描いていない線は先に"
+            "点と点の間を描きます。他の線に届くか末端まで追跡できた線は状況 ◯（"
+            "末端まで追跡できた側枝も ◯）、途中で止まった線は × のまま（次の"
+            "自動延長で再挑戦）。「範囲」の線は対象外です（中心点補正で描画・補正"
+            "）"))
         self._cpr_batch_btn.setStyleSheet(self._BTN_DIS)   # grey when off
         self._cpr_batch_btn.clicked.connect(self._coro_batch_extend)
         row.addWidget(self._cpr_batch_btn)
@@ -4012,13 +4014,13 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # (LM / LAD / LCX / RCA and the branches) moved onto its lumen centre
         self._cpr_recentre_btn = FitButton(t("中心点補正"))
         self._cpr_recentre_btn.setHelpToolTip(t(
-            "中心点補正：状況が × の CPR 線すべて（LM / LAD / LCX / RCA "
-            "と枝）を、はっきり追える所だけ内腔の中心へ自動で寄せます（最大 "
-            "1.5 mm・隣の血管や太い内腔へは移りません）。まだ描いていない"
-            "「範囲」の線は先に点と点の間を描きます。はっきり追えない所"
-            "とずれがごく小さい所は線も編集点もそのまま残し、点は増やしません。"
-            "補正した区間だけ編集点を置き直し、元の点は「手動の点に戻す」で"
-            "戻せます"))
+            "中心点補正：種類が「範囲」か「延長」で状況が × の CPR 線すべ"
+            "ての編集点を、内腔の中心へ寄せます（最大 1.5 mm・隣の血管や太"
+            "い内腔へは移りません）。元の点はすべて残し、間が 5 mm（自動CP"
+            "R編集点距離）以上の2点の間にだけ、5 mm に最も近い間隔で点を足"
+            "します。延長はしません。まだ描いていない「範囲」の線は先に点と点の間"
+            "を描きます。はっきり追えない点・ずれがごく小さい点はそのまま。元の点"
+            "は「手動の点に戻す」で戻せます"))
         self._cpr_recentre_btn.setStyleSheet(self._BTN_DIS)   # grey when off
         self._cpr_recentre_btn.clicked.connect(
             lambda _c=False: self._coro_recentre())
@@ -21385,6 +21387,10 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             "rot": 0.0,                           # continuous in-plane rotation°
             "reversed": False,                    # scroll distal→proximal (IVUS)
             "half": 25.0,                         # ±25 mm cross-section FOV
+            # pane A is fitted to the section until the opening flow is done —
+            # keep_view (編集 resume) keeps the MAP camera, but pane A had the
+            # whole-CT zoom left over → a tiny section (user 2026-11-30)
+            "fit_a": True,
             "src": which,                         # pane the trace lives on
             "src_mi": mi,                         # index of the trace measure
             "ref_up": np.asarray(nrm, float),     # RMF seed (kept for rebuilds)
@@ -21416,6 +21422,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         if cam_b is not None and not keep_view:
             self._cam_set("B", cam_b)                # B as it was; A fitted
             self._refresh(reset_cam=False)
+        if not keep_view and self._cpr is not None:
+            self._cpr.pop("fit_a", None)             # fitted; the user zooms
 
     def _cam_of(self, k) -> dict:
         c = self.pane[k].ren.GetActiveCamera()
@@ -21639,6 +21647,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         if ok:
             self._cpr_adopt_file_meta(data)      # AutoTrace / names kept on re-save
             self._refresh(reset_cam=not keep_view)
+            if self._cpr is not None:            # pane A fitted to the saved
+                self._cpr.pop("fit_a", None)     # FOV; from now the user zooms
             self._view_initial = False           # lock the view (no resize refit)
         return bool(ok)
 
@@ -21855,7 +21865,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 p.colors.SetLookupTable(self._lut("A"))
                 p.colors.Modified()
                 self._wire_color_smoothing(p, step)
-                if reset_cam:
+                if reset_cam or self._cpr.get("fit_a"):
                     self._fit_cpr_pane()
                 # No crosshair / C-arm angle on a cross-section; label the
                 # pane and its arc-length position instead.
@@ -22351,7 +22361,16 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         pz = cam.GetPosition()[2]
         cam.SetFocalPoint(0.0, 0.0, fz)
         cam.SetPosition(0.0, 0.0, pz)
-        cam.SetParallelScale(max(1e-3, self._cpr["half"]))
+        # the ±half section fills the pane's SHORTER side: its height, or its
+        # width when the pane is taller than wide (user 2026-11-30)
+        asp = 1.0
+        try:
+            cw, ch = p.canvas.width(), p.canvas.height()
+            if cw > 1 and ch > 1:
+                asp = max(1.0, float(ch) / float(cw))
+        except Exception:                                # noqa: BLE001
+            asp = 1.0
+        cam.SetParallelScale(max(1e-3, self._cpr["half"] * asp))
         cam.ParallelProjectionOn()               # 2-D section (VR may have left
         p.ren.ResetCameraClippingRange()         # perspective + its clipping)
         p.render()
