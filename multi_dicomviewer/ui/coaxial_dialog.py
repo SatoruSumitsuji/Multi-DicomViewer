@@ -572,8 +572,12 @@ class CoaxialResultDialog(QDialog):
 
     def _on_export(self) -> None:
         """Save the full report (Detail included) to a text file."""
+        import os
+        from multi_dicomviewer.core.image_export import default_export_dir
         path, _ = QFileDialog.getSaveFileName(
-            self, t("Export Coaxial Evaluation"), "coaxial_evaluation.txt",
+            self, t("Export Coaxial Evaluation"),
+            os.path.join(default_export_dir(self.parentWidget()),
+                         "coaxial_evaluation.txt"),
             t("Text file (*.txt)"))
         if not path:
             return

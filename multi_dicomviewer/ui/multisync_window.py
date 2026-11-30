@@ -1202,6 +1202,20 @@ class MultiSyncWindow(QMainWindow):
             self._set_global_value(fm)
 
     # ============================================== sync file I/O
+    def _export_start_dir(self) -> str:
+        """The composite MP4's initial folder: the parent of the first slot
+        series' source folder (user 2026-11-30)."""
+        import os
+        from multi_dicomviewer.core.image_export import (
+            default_export_dir, parent_of_source)
+        for s in self.slots:
+            files = getattr(s.series, "files", None) or []
+            if files:
+                d = parent_of_source(os.path.dirname(os.path.abspath(files[0])))
+                if d:
+                    return d
+        return default_export_dir(self.parentWidget())
+
     def _save_sync(self) -> None:
         path, _ = QFileDialog.getSaveFileName(
             self, "Save Sync settings", "", "Sync settings (*.txt)"
@@ -1370,7 +1384,8 @@ class MultiSyncWindow(QMainWindow):
         cfg = dlg_cfg.result_settings()
 
         path, _ = QFileDialog.getSaveFileName(
-            self, "Export composite MP4", "", "MP4 video (*.mp4)"
+            self, "Export composite MP4", self._export_start_dir(),
+            "MP4 video (*.mp4)"
         )
         if not path:
             return

@@ -1221,6 +1221,10 @@ class MainWindow(QMainWindow):
         # spread_roots)) so the scan runs off the GUI thread and its threads
         # aren't GC'd mid-run.
         self._scans: dict[object, tuple] = {}
+        # every export dialog starts at the parent of the shown image's source
+        # folder (user 2026-11-30) — image_export asks us which folder that is
+        from multi_dicomviewer.core import image_export as _ie
+        _ie.set_source_dir_resolver(self._export_source_dir)
         # Per-series MP4 export range [start, end] (0-based frame indices),
         # reported by a cine viewer's Play-range markers. A series only
         # appears here while its range is narrower than the full clip; a
@@ -6217,6 +6221,39 @@ class MainWindow(QMainWindow):
             pass
         return moved
 
+    def _export_source_dir(self, widget=None) -> str:
+        """The folder the source files of the image *widget* shows live in:
+        the pane holding *widget* (its shown series' first file / its viewer's
+        data folder), else the active pane's (case_image_dir). "" unknown."""
+        pane = None
+        w = widget
+        try:
+            while w is not None:
+                if isinstance(w, ViewerPane):
+                    pane = w
+                    break
+                w = w.parentWidget()
+        except Exception:                                # noqa: BLE001
+            pane = None
+        if pane is not None:
+            uid = pane.shown_series_uid() or ""
+            se = self._series_by_uid.get(uid) if uid else None
+            if se is None and uid:
+                base = uid.split("#", 1)[0]
+                se = next((s for k, s in self._series_by_uid.items()
+                           if k.split("#", 1)[0] == base), None)
+            f0 = (se.files[0] if se is not None and se.files else "")
+            if f0:
+                return os.path.dirname(os.path.abspath(f0))
+            v = pane.current_viewer()
+            d = getattr(v, "_src_dir", "") if v is not None else ""
+            if d and os.path.isdir(d):
+                return d
+        try:
+            return self.case_image_dir() or ""
+        except Exception:                                # noqa: BLE001
+            return ""
+
     def case_image_dir(self) -> str:
         """The folder the currently active/shown pane's image data lives in, or ""
         if nothing is displayed. Case Presentation's file dialogs open ITS PARENT.
@@ -9015,8 +9052,13 @@ class MainWindow(QMainWindow):
             base = exporter.build_filename(cfg.fields, series, ds) or base
         except Exception:
             pass
+        from multi_dicomviewer.core.image_export import parent_of_source
+        adir = parent_of_source(os.path.dirname(os.path.abspath(
+            series.files[0]))) if series.files else ""
         path, _ = QFileDialog.getSaveFileName(
-            self, t("Export Angle Set"), f"{base}.ivangle.json",
+            self, t("Export Angle Set"),
+            os.path.join(adir, f"{base}.ivangle.json") if adir
+            else f"{base}.ivangle.json",
             t("IVUS Angle Set (*.ivangle.json)"))
         if not path:
             return
@@ -9112,13 +9154,13 @@ class MainWindow(QMainWindow):
 
         # Default the picker to the PARENT of the folder the source file(s) live
         # in (one level ABOVE the data folder), per user preference.
+        from multi_dicomviewer.core.image_export import parent_of_source
         start_dir = ""
         try:
             f0 = series_list[0].files[0] if series_list[0].files else ""
             if f0:
-                src = os.path.dirname(os.path.abspath(f0))
-                parent = os.path.dirname(src.rstrip("\\/"))
-                start_dir = parent if parent and os.path.isdir(parent) else src
+                start_dir = parent_of_source(
+                    os.path.dirname(os.path.abspath(f0)))
         except Exception:                                 # noqa: BLE001
             start_dir = ""
         out_dir = QFileDialog.getExistingDirectory(

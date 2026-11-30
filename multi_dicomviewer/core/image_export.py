@@ -24,9 +24,45 @@ from PyQt6.QtCore import QPoint
 from PyQt6.QtGui import QImage, QPixmap
 from PyQt6.QtWidgets import QFileDialog, QMenu, QWidget
 
-#: Remembered between calls so consecutive exports default to the last
-#: folder the user chose (process-lifetime only).
+#: The last folder the user chose — only used when the source data's folder
+#: is unknown (process-lifetime only).
 _last_dir: str = ""
+
+#: widget -> the folder the shown image's SOURCE files live in ("" unknown).
+#: Registered by the main window (it knows which series each pane shows).
+_source_dir_resolver = None
+
+
+def set_source_dir_resolver(fn) -> None:
+    """Register ``fn(widget) -> str``: the source data folder of the image
+    *widget* shows (or the active pane's when *widget* is outside a pane)."""
+    global _source_dir_resolver
+    _source_dir_resolver = fn
+
+
+def parent_of_source(folder: str) -> str:
+    """The PARENT of the folder the source files live in — every export's
+    initial folder (user 2026-11-30); the folder itself when it has no
+    parent on disk, "" when unknown."""
+    if not folder:
+        return ""
+    src = os.path.normpath(os.path.abspath(folder))
+    parent = os.path.dirname(src.rstrip("\\/"))
+    if parent and parent != src and os.path.isdir(parent):
+        return parent
+    return src if os.path.isdir(src) else ""
+
+
+def default_export_dir(widget=None) -> str:
+    """Initial folder of an export dialog: the parent of the shown image's
+    source folder, else the last folder chosen, else home."""
+    src = ""
+    if _source_dir_resolver is not None:
+        try:
+            src = _source_dir_resolver(widget) or ""
+        except Exception:                                # noqa: BLE001
+            src = ""
+    return parent_of_source(src) or _last_dir or os.path.expanduser("~")
 
 #: JPEG quality on Qt's 0-100 scale. 95 = near-lossless; keeps thin lines
 #: and small text clean while staying far smaller than PNG/TIFF.
@@ -135,7 +171,9 @@ def export_image_as(
         return None
     fmt, ext, quality, accepted, filt = _FORMATS[fmt_key]
 
-    start_dir = _last_dir or os.path.expanduser("~")
+    # the parent of the source data's folder — not whatever was used last
+    # (a CT study's chest X-ray offered an unrelated folder, user 2026-11-30)
+    start_dir = default_export_dir(parent)
     start = os.path.join(start_dir, f"{safe_basename(default_basename)}{ext}")
 
     path, _ = QFileDialog.getSaveFileName(
