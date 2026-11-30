@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """Draw(範囲内) / Draw(延長) (user 2026-11-29):
-- two exclusive Draw buttons on the Coronary row (both viewers); the armed
-  one is red; the other switches the mode and Draw stays armed;
+- ONE Draw button on the Coronary row (both viewers; user 2026-11-30:
+  種類 removed, the two buttons made one) — red while armed; every new
+  line is 延長;
 - each NEW line keeps the mode it was drawn in and waits for 側枝抽出
   (pending) — saved in its .cpr.json, back on load, and in the Coronary
   Tree (Vessel + .corotree.json, 種類 「範囲 / 延長」);
@@ -46,9 +47,10 @@ def check(name, ok, info=""):
 
 
 v = CTViewer()
-check("two Draw buttons: Draw(範囲内) / Draw(延長), checkable",
-      v._cpr_draw_btn is not None and v._cpr_draw_ext_btn is not None
-      and v._cpr_draw_btn.isCheckable() and v._cpr_draw_ext_btn.isCheckable())
+check("one Draw button, checkable; no Draw(延長) button",
+      v._cpr_draw_btn is not None and v._cpr_draw_btn.isCheckable()
+      and v._cpr_draw_btn.text() == "Draw"
+      and getattr(v, "_cpr_draw_ext_btn", None) is None)
 
 # user 2026-11-30: 全自動抽出 / RCA想定空間 / LCA想定空間 hidden (the
 # buttons, their handlers and the algorithm kept)
@@ -84,20 +86,14 @@ v._coronary_draw = fake_draw
 v._coronary_mode = True
 v._coronary_mpr_pending = False
 v._cpr_draw_btn.click()
-check("Draw(範囲内) click: armed in range mode, only it checked + red",
-      v._coronary_mpr_pending and v._cpr_draw_mode_get() == "range"
-      and v._cpr_draw_btn.isChecked() and not v._cpr_draw_ext_btn.isChecked()
-      and v._cpr_draw_btn.styleSheet() == v._LV_STY["trace"])
-v._cpr_draw_ext_btn.click()
-check("Draw(延長) while armed: switches the mode, stays armed (exclusive)",
+check("Draw click: armed (延長), checked + red",
       v._coronary_mpr_pending and v._cpr_draw_mode_get() == "extend"
-      and v._cpr_draw_ext_btn.isChecked() and not v._cpr_draw_btn.isChecked()
-      and len(calls) == 1)
-v._cpr_draw_ext_btn.click()
-check("the armed button again: disarms, neither checked",
+      and v._cpr_draw_btn.isChecked()
+      and v._cpr_draw_btn.styleSheet() == v._LV_STY["trace"])
+v._cpr_draw_btn.click()
+check("Draw again: disarms, not checked",
       not v._coronary_mpr_pending and not v._cpr_draw_btn.isChecked()
-      and not v._cpr_draw_ext_btn.isChecked()
-      and v._cpr_draw_mode_get() == "extend")
+      and len(calls) == 2 and v._cpr_draw_mode_get() == "extend")
 
 # a new line keeps its mode; a resumed / saved one is left alone
 m = {"type": "polyline", "pts": [(0, 0), (1, 1), (2, 2)],
@@ -217,10 +213,10 @@ check("the confirm does no lumen work (no trace / snap / short-axis)",
 # both viewers: wired in the handle menu, the two buttons on the row
 for f in ("ct_viewer.py", "ct_viewer_pygfx.py"):
     s = (ROOT / "multi_dicomviewer" / "viewers" / f).read_text(encoding="utf-8")
-    check(f"{f}: Draw(範囲内) / Draw(延長) on the row, menu wired",
-          'FitButton(t("Draw(範囲内)"))' in s and 'FitButton(t("Draw(延長)"))' in s
-          and s.find("row.addWidget(self._cpr_draw_btn)")
-          < s.find("row.addWidget(self._cpr_draw_ext_btn)")
+    check(f"{f}: one Draw on the row, menu wired",
+          'FitButton(t("Draw"))' in s and "_cpr_draw_ext_btn" not in s
+          and 'FitButton(t("Draw(' not in s
+          and 0 < s.find("row.addWidget(self._cpr_draw_btn)")
           < s.find("row.addWidget(self._cpr_batch_btn)")
           and "self._cpr_se_menu_add(menu, which, mi, vi)" in s
           and "self._cpr_se_menu_run(chosen, se_acts, which, mi)" in s

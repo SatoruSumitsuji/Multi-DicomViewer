@@ -359,10 +359,10 @@ for f in ("ct_viewer.py", "ct_viewer_pygfx.py"):
     src = (ROOT / "multi_dicomviewer" / "viewers" / f).read_text(
         encoding="utf-8")
     order = [src.find(f"row.addWidget(self.{b})") for b in (
-        "_cpr_draw_btn", "_cpr_draw_ext_btn", "_cpr_autotree_btn",
+        "_cpr_draw_btn", "_cpr_autotree_btn",
         "_cpr_batch_btn", "_cpr_recentre_btn", "_cpr_auto_btn",
         "_cpr_epi_show_btn", "_rca_space_btn")]
-    check(f"{f}: Draw(範囲内) Draw(延長) 全自動抽出 側枝抽出 中心点補正 "
+    check(f"{f}: Draw 全自動抽出 自動延長 中心点補正 "
           "Auto Epi RCA想定空間", all(o > 0 for o in order)
           and order == sorted(order), order)
     check(f"{f}: the labels 全自動抽出 / 側枝抽出 / 中心点補正",

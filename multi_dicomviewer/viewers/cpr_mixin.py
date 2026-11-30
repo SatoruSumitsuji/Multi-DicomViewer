@@ -1182,16 +1182,18 @@ class CPRMixin:
     _CPR_DRAW_MODES = ("range", "extend")
 
     def _cpr_draw_mode_get(self) -> str:
-        md = getattr(self, "_cpr_draw_mode", "range")
-        return md if md in self._CPR_DRAW_MODES else "range"
+        # one Draw since user 2026-11-30: every new line is 延長 (自動延長
+        # draws it between its points, then on from its end)
+        md = getattr(self, "_cpr_draw_mode", "extend")
+        return md if md in self._CPR_DRAW_MODES else "extend"
 
     def _coronary_draw_mode(self, mode) -> None:
         """Draw(範囲内) / Draw(延長) clicked: arm Draw in that mode; the same
         button again disarms; the other one switches the mode (Draw stays
         armed). Each finished line keeps the mode it was drawn in."""
-        mode = mode if mode in self._CPR_DRAW_MODES else "range"
+        mode = mode if mode in self._CPR_DRAW_MODES else "extend"
         armed = bool(getattr(self, "_coronary_mpr_pending", False))
-        # 側枝候補 (user 2026-11-30): Draw(延長) while a short-axis is open
+        # 側枝候補 (user 2026-11-30): Draw while a short-axis is open
         # does not leave it — side-branch candidates are clicked ON the
         # short axis (the same button again ends it)
         if mode == "extend" and self._cpr is not None and not armed:
@@ -1304,8 +1306,8 @@ class CPRMixin:
         self._cpr_branch = {"cpr": self._cpr, "pts3d": []}
         self._cpr_autotrack_hint(t(
             "側枝候補：短軸で側枝の起始部をクリックし、短軸を送って側枝の断面を"
-            "クリック（2点以上）→ 右クリックで確定・保存。もう一度 Draw(延長) "
-            "で終了"))
+            "クリック（2点以上）→ 右クリックで確定・保存。もう一度 Draw で"
+            "終了"))
 
     def _cpr_branch_cancel(self) -> None:
         """側枝候補 off; the points not confirmed are dropped."""
@@ -1501,17 +1503,14 @@ class CPRMixin:
         return path
 
     def _cpr_draw_btns_sync(self, pend, off_sty) -> None:
-        """Draw(範囲内) / Draw(延長): the armed mode's button checked + red."""
+        """The one Draw button (user 2026-11-30): checked + red while Draw
+        is armed or 側枝候補 is on."""
         self._cpr_branch_tidy()                  # its short-axis was left
         sty = getattr(self, "_LV_STY", None) or {}
-        md = self._cpr_draw_mode_get()
-        for b, mode in ((getattr(self, "_cpr_draw_btn", None), "range"),
-                        (getattr(self, "_cpr_draw_ext_btn", None), "extend")):
+        for b in (getattr(self, "_cpr_draw_btn", None),):
             if b is None:
                 continue
-            on = bool(pend) and md == mode
-            if mode == "extend" and self._cpr_branch_on():
-                on = True                        # 側枝候補 on the short axis
+            on = bool(pend) or self._cpr_branch_on()
             b.blockSignals(True)
             b.setChecked(on)
             b.blockSignals(False)

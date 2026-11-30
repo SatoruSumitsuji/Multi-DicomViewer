@@ -3959,27 +3959,19 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         row.setContentsMargins(8, 2, 8, 2)
         # Draw: begin tracing (arm Measure + Polyline) — matches other modes'
         # Draw button. The finished polyline auto-builds the short-axis.
-        self._cpr_draw_btn = FitButton(t("Draw(範囲内)"))
+        # ONE Draw (user 2026-11-30: 種類 範囲内 / 延長 removed, the two
+        # Draw buttons made one); with a short axis open it is 側枝候補
+        self._cpr_draw_btn = FitButton(t("Draw"))
         self._cpr_draw_btn.setCheckable(True)
         self._cpr_draw_btn.setHelpToolTip(t(
-            "Draw(範囲内)：始点・（任意の中点）・終点をクリックして右クリックで確定。"
+            "Draw：始点・（任意の中点）・終点をクリックして右クリックで確定。"
             "最初の点が始点、最後の点が終点（点の右クリックで変更可）。SaveNext で"
-            "保存しておき、側枝抽出で点と点の間だけを描きます（終点から先へは延長し"
-            "ません）。Alt/Option を押しながらドラッグで選択中の表示ツールを使えます"))
+            "保存し、自動延長で点と点の間を描いて終点から延長します。短軸を開いて"
+            "いるときは側枝候補（短軸で側枝の点をクリック）になります。Alt/Option "
+            "を押しながらドラッグで選択中の表示ツールを使えます"))
         self._cpr_draw_btn.clicked.connect(
-            lambda: self._coronary_draw_mode("range"))
-        row.addWidget(self._cpr_draw_btn)
-        # Draw(延長) (user 2026-11-29): the same, then 側枝抽出 traces it on
-        # from the END in the drawn direction until it meets another line.
-        self._cpr_draw_ext_btn = FitButton(t("Draw(延長)"))
-        self._cpr_draw_ext_btn.setCheckable(True)
-        self._cpr_draw_ext_btn.setHelpToolTip(t(
-            "Draw(延長)：Draw(範囲内) と同じく点を置いて保存し、側枝抽出で点と点の"
-            "間を描いたあと、終点から描いた向き（近位→遠位でも遠位→近位でも）に"
-            "Auto-Track で延長します。既存の CPR 線に出会えばそこで接続して止まります"))
-        self._cpr_draw_ext_btn.clicked.connect(
             lambda: self._coronary_draw_mode("extend"))
-        row.addWidget(self._cpr_draw_ext_btn)
+        row.addWidget(self._cpr_draw_btn)
         # 全自動抽出 (user 2026-11-28): the ostia by hand, then every
         # coronary line at once (inside the LV Epi shell + the RCA corridor)
         self._cpr_autotree_btn = FitButton(t("全自動抽出"))
@@ -4261,7 +4253,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             self._cpr_snap_btn.setChecked(self._snap_lumen)
             self._cpr_snap_btn.blockSignals(False)
         if getattr(self, "_cpr_draw_btn", None) is not None:
-            # Red "armed" background on the armed Draw(範囲内) / Draw(延長)
+            # Red "armed" background on the armed Draw
             # (matches the LV trace buttons) while a CPR line is being drawn.
             self._cpr_draw_btns_sync(pend, self._LV_STY["off"])
         if getattr(self, "_cpr_batch_btn", None) is not None:

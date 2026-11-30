@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """側枝候補 on the short axis (user 2026-11-30): while a CPR line's short
-axis is observed, Draw(延長) does NOT leave it — the side branch's origin
+axis is observed, Draw (user 2026-11-30: one Draw) does NOT leave it — the side branch's origin
 and its section a little further on are clicked ON the short axis, a
 right-click confirms: the candidate is saved at once as a Draw(延長) line
 (serial file, 側枝抽出 pending) and registered, the short axis (and the
@@ -104,14 +104,13 @@ reg = []
 v.coronary_register_cpr = lambda data, name, path: reg.append(
     (data, name, path)) or True
 
-# ---- Draw(延長) on the open short axis → 側枝候補, the short axis stays --
-v._cpr_draw_ext_btn.click()
+# ---- Draw on the open short axis → 側枝候補, the short axis stays --
+v._cpr_draw_btn.click()
 app.processEvents()
-check("Draw(延長) with a short axis open: 側枝候補 on, the short axis kept",
+check("Draw with a short axis open: 側枝候補 on, the short axis kept",
       v._cpr_branch_on() and v._cpr is cpr0
       and not v._coronary_mpr_pending)
-check("… Draw(延長) shown armed (checked)", v._cpr_draw_ext_btn.isChecked()
-      and not v._cpr_draw_btn.isChecked())
+check("… Draw shown armed (checked)", v._cpr_draw_btn.isChecked())
 
 cv = v.pane["A"].canvas
 c1 = QPoint(int(cv.width() * 0.5) + 30, int(cv.height() * 0.5) - 20)
@@ -337,13 +336,13 @@ v.set_coronary_overlay(None)
 
 # ---- the same button again ends it; leaving the short axis drops it ----
 v._cpr_branch_press(True, False, 1.0, 1.0)
-v._cpr_draw_ext_btn.click()
+v._cpr_draw_btn.click()
 app.processEvents()
-check("Draw(延長) again: 側枝候補 off, the unconfirmed point dropped",
+check("Draw again: 側枝候補 off, the unconfirmed point dropped",
       not v._cpr_branch_on() and v._cpr is cpr0
-      and not v._cpr_draw_ext_btn.isChecked()
+      and not v._cpr_draw_btn.isChecked()
       and len(os.listdir(ndir)) == 2)
-v._cpr_draw_ext_btn.click()
+v._cpr_draw_btn.click()
 v._cpr_branch_press(True, False, 1.0, 1.0)
 v._cpr_set_index(v._cpr_disp(v._cpr["idx"]) + 8)
 v._cpr_branch_press(True, False, 2.0, 2.0)
