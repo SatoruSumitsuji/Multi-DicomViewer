@@ -3955,8 +3955,18 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         Hidden unless in coronary MPR mode. Survives 'Max Image'."""
         self._cpr_wrap = QWidget()
         self._cpr_wrap._mdv_keep_on_max = True
-        row = QHBoxLayout(self._cpr_wrap)
-        row.setContentsMargins(8, 2, 8, 2)
+        # Two rows (user 2026-11-30): the buttons, then the short-axis
+        # slider ALONE on its own row, as long as the pane — paging by the
+        # slider is the main way to move the short axis.
+        _cpr_col = QVBoxLayout(self._cpr_wrap)
+        _cpr_col.setContentsMargins(8, 2, 8, 2)
+        _cpr_col.setSpacing(2)
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        _cpr_col.addLayout(row)
+        self._cpr_slide_row = QHBoxLayout()
+        self._cpr_slide_row.setContentsMargins(0, 0, 0, 0)
+        _cpr_col.addLayout(self._cpr_slide_row)
         # Draw: begin tracing (arm Measure + Polyline) — matches other modes'
         # Draw button. The finished polyline auto-builds the short-axis.
         # ONE Draw (user 2026-11-30: 種類 範囲内 / 延長 removed, the two
@@ -4200,17 +4210,21 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._cpr_last_ctrl_btn.clicked.connect(
             lambda: self._cpr_bar_ctrl_end(True))
         srow.addWidget(self._cpr_last_ctrl_btn)
+        srow.addStretch(1)   # the buttons keep their own width
         self._cpr_slider = QSlider(Qt.Orientation.Horizontal)
         self._cpr_slider.setMinimum(0)
         self._cpr_slider.setMaximum(0)
         self._cpr_slider.setMinimumHeight(26)
         self._cpr_slider.setStyleSheet(_SEEK_SLIDER_QSS)
         self._cpr_slider.valueChanged.connect(self._cpr_set_index)
-        srow.addWidget(self._cpr_slider, 1)
+        # dragging the slider: coalesced + coarse, full quality on release
+        self._cpr_slider.sliderPressed.connect(self._cpr_slide_press)
+        self._cpr_slider.sliderReleased.connect(self._cpr_slide_release)
+        self._cpr_slide_row.addWidget(self._cpr_slider, 1)
         self._cpr_lbl = QLabel("")
         self._cpr_lbl.setMinimumWidth(170)
         fl = self._cpr_lbl.font(); fl.setBold(True); self._cpr_lbl.setFont(fl)
-        srow.addWidget(self._cpr_lbl)
+        self._cpr_slide_row.addWidget(self._cpr_lbl)
         row.addWidget(self._cpr_scrub, 1)
         self._cpr_scrub_widgets = (self._cpr_cap, self._cpr_rev_btn,
                                    self._cpr_first_ctrl_btn,
@@ -4233,6 +4247,12 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         on = mode or cpr
         if getattr(self, "_cpr_wrap", None) is not None:
             self._cpr_wrap.setVisible(on)
+        if bool(on) != getattr(self, "_cpr_edit_bar_was", False):
+            self._cpr_edit_bar_was = bool(on)    # row 2 hidden / shown again
+            try:
+                self._apply_file_context()
+            except Exception:                    # noqa: BLE001
+                pass
         for w in getattr(self, "_cpr_scrub_widgets", ()):   # scrub only when built
             w.setVisible(cpr)
         # While Draw is armed (tracing), grey out Load / Save so the trace can't be
@@ -5207,15 +5227,19 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         ctx = self._ct_bar_ctx()
         simple = self._ct_current_mode() == "standard"
         self.refresh_ct_mode_bar()
+        cpr_edit = bool(getattr(self, "_coronary_mode", False)
+                        or getattr(self, "_cpr", None) is not None)
         sig = (ctx, simple, getattr(self, "_coro_file_name", ""),
-               getattr(self, "_lv_file_name", ""))
+               getattr(self, "_lv_file_name", ""), cpr_edit)
         changed = sig != getattr(self, "_file_ctx_sig", None)
         self._file_ctx_sig = sig
         show_coro = ctx in ("both", "coronary")
         show_lv = ctx in ("both", "lv")
         for w in self._coro_group_widgets:
             if w is not None:
-                w.setVisible(show_coro)
+                # (user 2026-11-30) the CPR detail row open: this row's
+                # CoronaryTree: Load / CPR (+ Open VR / 回転連動 below) hidden
+                w.setVisible(show_coro and not cpr_edit)
         for w in self._lv_selectors:
             if w is not None:
                 w.setVisible(show_lv)
@@ -5228,8 +5252,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # Filename labels (only when their half shows AND a name is linked).
         cname = getattr(self, "_coro_file_name", "") or ""
         self._coro_file_label.setText(cname)
-        self._coro_file_label.setVisible(show_coro and not simple
-                                         and bool(cname))
+        # never shown (user 2026-11-30): the 読込ファイル row names it
+        self._coro_file_label.setVisible(False)
         lname = getattr(self, "_lv_file_name", "") or ""
         self._lv_file_label.setText(lname)
         self._lv_file_label.setVisible(show_lv and not simple
@@ -22009,7 +22033,13 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             self._wire_color_smoothing(p, spacing)
             self._update_cross(key)
             self._update_info(key, title_only=False)
-            p.render()
+            # CPR map pane with its line: _redraw_geom just below re-projects
+            # the line and paints this pane — painting it here too drew every
+            # short-axis step twice (user 2026-11-30: paging 重い)
+            if not (self._mode == "3D" and self._cpr is not None
+                    and key != "A"
+                    and any(m.get("pts3d") for m in self._measures[key])):
+                p.render()
         # Anatomy-anchored traces (pts3d) re-project on ANY view change —
         # rotate / spin / page / move / recentre — not only on measure edits,
         # so the pseudo-centre points AND their lines follow the image even

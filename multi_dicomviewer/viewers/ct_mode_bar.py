@@ -228,6 +228,21 @@ class CTModeBarMixin:
             if style is not None and m in modes:
                 style(btn, modes[m][1], "black")
 
+    def _terr_spin_left(self) -> None:
+        """Territoryモード only (user 2026-11-30: easier to read): the left
+        pane — the LV short axis — gets Spin= (head up / feet down), on
+        every entry and every click of the Territoryモード button. Never in
+        the other modes; not on a VR left pane."""
+        if not getattr(self, "_territory_display", False):
+            return
+        try:
+            vr_on = getattr(self, "_vr_on", {}) or {}
+            if (hasattr(self, "_spin_eq_snap_pane") and not vr_on.get("A")
+                    and self._spin_eq_snap_pane("A")):
+                self._spin_eq_refresh(("A",))
+        except Exception:                        # noqa: BLE001
+            pass
+
     def _terr_vr_rotate(self, tries: int = 0) -> None:
         """Territory review start: VR on the right pane, then make it the
         active pane with the ROTATE tool — the first thing done there is
@@ -244,6 +259,7 @@ class CTModeBarMixin:
             if tries < 30:
                 QTimer.singleShot(100, lambda: self._terr_vr_rotate(tries + 1))
             return
+        self._terr_spin_left()                   # Spin= on the short axis
         try:
             self._set_active("B")
             self._set_tool("ROTATE")
@@ -878,15 +894,26 @@ class CTModeBarMixin:
                 return s_ if len(s_) <= n else (s_[:n // 2 - 1] + "…"
                                                 + s_[-(n - n // 2):])
 
+            def head(name, shown):
+                # 「FullLv: 」/「corotree: 」 left out when the file name ends
+                # in that very extension (user 2026-11-30: the same thing
+                # twice); kept for なし / 計算済み（未保存） / territory
+                ext = {"FullLv": ".fulllv.json",
+                       "corotree": ".corotree.json",
+                       "territory": ".territory.json"}.get(name)
+                if ext and str(shown or "").lower().endswith(ext):
+                    return ""
+                return html.escape(name) + ": "
+
             def part(name, text, modified, grey=None):
                 if grey:
-                    return ("<span style='color:#a0a0a0;'>" + html.escape(name)
-                            + ": " + html.escape(short(grey)) + "</span>")
+                    return ("<span style='color:#a0a0a0;'>" + head(name, grey)
+                            + html.escape(short(grey)) + "</span>")
                 s_ = html.escape(short(text or none))
                 if modified:
                     s_ += ("<span style='color:#d2691e;'>（" + mod
                            + "）</span>")
-                return html.escape(name) + ": " + s_
+                return head(name, text) + s_
             lbl.setTextFormat(Qt.TextFormat.RichText)
             lbl.setText(html.escape(t("読込ファイル")) + ":&nbsp; ")
             lbls = getattr(self, "_ct_file_lbls", None) or {}
@@ -930,6 +957,8 @@ class CTModeBarMixin:
     def _ct_mode_clicked(self, key: str) -> None:
         cur = self._ct_current_mode()
         if key == cur:                         # already there — keep it checked
+            if key == "territory":
+                self._terr_spin_left()         # every click: Spin= again
             self.refresh_ct_mode_bar()
             return
         # Every switch is IN PLACE (the CT is never re-opened).

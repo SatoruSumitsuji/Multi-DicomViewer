@@ -70,8 +70,12 @@ def line(state):
 txt = line({"full": "a.FullLv.json", "tree": "a.corotree.json", "terr": True,
             "terr_file": "a.territory.json"})
 check("loaded territory file named on the line",
-      "territory: a.territory.json" in txt and "FullLv: a.FullLv.json" in txt
-      and "corotree: a.corotree.json" in txt, txt)
+      "a.territory.json" in txt and "a.FullLv.json" in txt
+      and "a.corotree.json" in txt
+      # user 2026-11-30: no 「FullLv: 」/「corotree: 」/「territory: 」
+      # before their files
+      and "FullLv: " not in txt and "corotree: " not in txt
+      and "territory: " not in txt, txt)
 txt = line({"full": "a.FullLv.json", "tree": "a.corotree.json", "terr": True,
             "terr_file": ""})
 check("fresh Calc (unsaved) → 計算済み（未保存）",

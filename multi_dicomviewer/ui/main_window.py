@@ -3715,7 +3715,13 @@ class MainWindow(QMainWindow):
         except Exception:                                # noqa: BLE001
             pass
         try:
-            if not w.load_full_lv(full, src_path=src):
+            # the Targets stay (user 2026-11-30: Calc after a .territory.json
+            # load dropped them — the saved Targets were lost)
+            try:
+                ok_l = w.load_full_lv(full, src_path=src, keep_targets=True)
+            except TypeError:                            # an older dock
+                ok_l = w.load_full_lv(full, src_path=src)
+            if not ok_l:
                 return False
         except Exception:                                # noqa: BLE001
             import traceback
@@ -5135,7 +5141,8 @@ class MainWindow(QMainWindow):
                 pass
 
     def _open_coronary_tree_file(self, path: str,
-                                 to_territory: bool = True) -> None:
+                                 to_territory: bool = True,
+                                 drop: bool = False) -> None:
         """Drop a .corotree.json onto the shell → open the Coronary Tree panel,
         load the tree, and reproduce it: the source 3-D CT is re-opened (by UID /
         saved folder / prompt) and the vessel overlay is drawn on it.
@@ -5143,7 +5150,11 @@ class MainWindow(QMainWindow):
         When this CT ALSO has a FullLv docked (the user dropped the corotree onto a
         pane already showing a FullLv, or both together) → advance to the Territory
         (VR) review. Otherwise it is a plain coronary-tree display: drive the bottom
-        bar into Coronary mode (hide the LV row, colour CPR + show the filename)."""
+        bar into Coronary mode (hide the LV row, colour CPR + show the filename).
+
+        *drop* (a .corotree.json drag & drop, user 2026-11-30): ONLY the tree
+        and its CT — the CT's FullLv is not brought back and the Territory is
+        not entered (a .territory.json drop loads them all)."""
         import os
         w = self._open_coronary_tree()
         if w is None or not hasattr(w, "load_file"):
@@ -5180,7 +5191,7 @@ class MainWindow(QMainWindow):
             w._set_overlay(True)         # overlay ON + open the source CT
         full = w.full_lv_for_series(uid) if (
             uid and hasattr(w, "full_lv_for_series")) else None
-        if full is None and uid and hasattr(w, "load_full_lv"):
+        if full is None and uid and hasattr(w, "load_full_lv") and not drop:
             recovered = pre_full.get(uid.split("#", 1)[0])
             if recovered is not None:
                 try:
@@ -5193,13 +5204,13 @@ class MainWindow(QMainWindow):
         # A real drop of the corotree onto a CT that ALSO has a FullLv → advance to
         # the Territory (VR) review. A MODE SWITCH (to_territory=False) keeps the
         # FullLv on the bundle but stays on the plain coronary screen.
-        if full and to_territory:
+        if full and to_territory and not drop:
             self._poll_full_lv_apply(uid, full, 0)       # BOTH present → Territory
             return
         # CoronaryTreeモード (and a plain corotree display): start with the 領域色
         # (perfusion tint) OFF — this is the coronary-only screen (user: it was
         # coming up with the territory colour still shown).
-        if not to_territory and hasattr(w, "set_territory_color"):
+        if (not to_territory or drop) and hasattr(w, "set_territory_color"):
             try:
                 w.set_territory_color(False)
             except Exception:                            # noqa: BLE001
@@ -5541,14 +5552,20 @@ class MainWindow(QMainWindow):
                 lambda: self._poll_set_bottom_ctx(uid, ctx, name, attempt + 1))
 
     # ------------------------------------------------- FullLv (.FullLv.json) drop
-    def _open_full_lv_files(self, paths: list) -> None:
+    def _open_full_lv_files(self, paths: list, drop: bool = False,
+                            tree_dropped: bool = False) -> None:
         """Drop a .FullLv.json → open the source CT and restore its LV analysis as
         an EDITABLE LV state (MV / AoV / Apex / Epi / Blood-Endo) — stopping at the
         finished LV screen, NOT advancing to the VR / perfusion-territory review.
         The bundle already holds the five LV results, so it reloads them directly
         (no need to re-create them); territory is reached only on an explicit
         compute. The coronary overlay still draws when a tree is docked for this CT
-        (the LV and coronary sides are decoupled)."""
+        (the LV and coronary sides are decoupled).
+
+        *drop* without *tree_dropped* (a .FullLv.json dragged & dropped alone,
+        user 2026-11-30): ONLY the FullLv and its CT — a corotree already
+        loaded for this CT is Unloaded (kept: ↻ shows it again), no Territory.
+        Dropped together with its corotree: both → Territory as before."""
         import json
         import os
         w = self._open_coronary_tree()
@@ -5594,6 +5611,16 @@ class MainWindow(QMainWindow):
         # that CT's tree. BOTH present (tree with vessels + this FullLv) → Territory.
         tree = getattr(w, "_tree", None)
         has_tree = bool(tree is not None and getattr(tree, "vessels", None))
+        if drop and not tree_dropped:
+            # (load_full_lv made this FullLv's CT the active bundle)
+            _u = uid or (w.active_uid() if hasattr(w, "active_uid") else "")
+            if has_tree and _u and hasattr(w, "unload_for_series"):
+                try:
+                    w.unload_for_series(_u, "tree")    # kept, not shown
+                except Exception:                        # noqa: BLE001
+                    pass
+                self.refresh_ct_mode_bars()
+            has_tree = False                     # the FullLv alone
         if has_tree and hasattr(w, "_set_overlay"):
             w._set_overlay(True)
         # TERRITORY when this CT has BOTH a corotree AND a FullLv (the user dropped
@@ -8579,7 +8606,9 @@ class MainWindow(QMainWindow):
         ct_files = [p for p in paths
                     if os.path.isfile(p) and self._is_coronary_tree_json(p)]
         for p in ct_files:
-            self._open_coronary_tree_file(p)
+            # (user 2026-11-30) a dropped corotree shows itself + its CT only:
+            # no FullLv brought back, no Territory (a .territory.json does)
+            self._open_coronary_tree_file(p, drop=True)
         paths = [p for p in paths if p not in ct_files]
         # Peel off .FullLv.json drops → the CT Territory analysis is integrated in
         # the Coronary Tree panel now: open it, feed the FullLv (LV masks) so the
@@ -8588,7 +8617,10 @@ class MainWindow(QMainWindow):
         full_files = [p for p in paths
                       if os.path.isfile(p) and self._is_full_lv_json(p)]
         if full_files:
-            self._open_full_lv_files(full_files)
+            # a FullLv dropped alone: itself + its CT only; dropped TOGETHER
+            # with its corotree: both → Territory as before
+            self._open_full_lv_files(full_files, drop=True,
+                                     tree_dropped=bool(ct_files))
         paths = [p for p in paths if p not in full_files]
         # Peel off LV-analysis JSON drops (MV / AoV / Apex / Epi / Bld) → open the
         # source CT and overlay all analysis results. Handle them together so a

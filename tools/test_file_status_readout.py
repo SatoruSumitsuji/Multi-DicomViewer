@@ -135,7 +135,7 @@ check("nothing changed → bare names, no mark", mark not in txt, txt)
 txt = line(dict(base, tree_dirty=True))
 check("corotree edited → corotree + territory marked, FullLv not",
       txt.count(mark) == 2 and txt.index("corotree") < txt.index(mark)
-      and txt.index("FullLv: a.FullLv.json") < txt.index("corotree"), txt)
+      and txt.index("a.FullLv.json") < txt.index("corotree"), txt)
 v._lv_apex = np.array([1.0, 2.0, 3.0])
 txt = line(base)
 check("FullLv changed → FullLv + territory marked",

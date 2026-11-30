@@ -498,5 +498,23 @@ check("row 3: a long name is shortened, the whole name in the tooltip",
       "…" in lb_full.text() and long_nm not in lb_full.text()
       and lb_full.toolTip() == long_nm, (lb_full.text(), lb_full.toolTip()))
 
+# row 3 (user 2026-11-30): 「FullLv: 」/「corotree: 」 left out before a
+# name ending in that extension (the same thing twice); kept otherwise
+sh.state["full"] = "case.FullLv.json"
+sh.state["tree"] = "case.corotree.json"
+v.refresh_ct_mode_bar()
+_tf, _tt = (v._ct_file_lbls[k].text() for k in ("full", "tree"))
+check("row 3: no 「FullLv: 」/「corotree: 」 before their file names",
+      "FullLv:" not in _tf and "case.FullLv.json" in _tf
+      and "corotree:" not in _tt and "case.corotree.json" in _tt,
+      (_tf, _tt))
+sh.state["full"] = ""
+sh.state["tree"] = ""
+v.refresh_ct_mode_bar()
+_tf, _tt = (v._ct_file_lbls[k].text() for k in ("full", "tree"))
+check("… kept when there is no file (なし): FullLv: / corotree:",
+      _tf.startswith("FullLv: ") and _tt.startswith("corotree: "),
+      (_tf, _tt))
+
 print("ALL PASS" if not fails else f"FAILED: {fails}")
 sys.exit(1 if fails else 0)

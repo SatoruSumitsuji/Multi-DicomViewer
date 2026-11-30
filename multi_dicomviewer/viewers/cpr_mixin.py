@@ -5461,6 +5461,19 @@ class CPRMixin:
         changed = (idx != c["idx"])
         c["idx"] = idx
         self._cpr_sync_bar()
+        sl = getattr(self, "_cpr_slider", None)
+        if sl is not None and sl.isSliderDown():
+            # Dragging the slider (user 2026-11-30: 重い・遅い): every pixel
+            # moved used to redraw both panes in turn, so the drag lagged
+            # behind. Now only the LATEST position is drawn (coalesced on
+            # the event loop) — see _cpr_slide_flush.
+            self._cpr_slide_dirty = (getattr(self, "_cpr_slide_dirty", False)
+                                     or changed)
+            if not getattr(self, "_cpr_slide_pending", False):
+                from PyQt6.QtCore import QTimer
+                self._cpr_slide_pending = True
+                QTimer.singleShot(0, self._cpr_slide_flush)
+            return
         if changed:
             # the section paged to (Paging drag / wheel / seek bar) is the
             # centre of the right (long-axis) pane too — as the edit-point
@@ -5469,6 +5482,44 @@ class CPRMixin:
         self._refresh()
         if changed:
             self.cpr_index_changed.emit(d)        # CoSync: broadcast display pos
+
+    def _cpr_slide_flush(self) -> None:
+        """Draw the slider's latest position once (the coalesced part of
+        _cpr_set_index): the right pane recentred, both panes redrawn, the
+        CoSync position sent."""
+        self._cpr_slide_pending = False
+        changed = getattr(self, "_cpr_slide_dirty", False)
+        self._cpr_slide_dirty = False
+        c = self._cpr
+        if c is None:
+            return
+        if changed:
+            self._cpr_center_map_on_current()
+        self._refresh()
+        if changed:
+            self.cpr_index_changed.emit(self._cpr_disp(c["idx"]))
+
+    def _cpr_slide_press(self) -> None:
+        """Slider grabbed: the right (map) pane is resliced coarse while it is
+        dragged (the interactive LOD the view drags use), sharp on release."""
+        if self._cpr is not None and hasattr(self, "_lod_drag"):
+            self._lod_drag = True
+            self._cpr_slide_lod = True
+
+    def _cpr_slide_release(self) -> None:
+        """Slider let go: draw any pending position, then once at full
+        quality."""
+        lod = getattr(self, "_cpr_slide_lod", False)
+        self._cpr_slide_lod = False
+        if lod:
+            self._lod_drag = False
+        pend = getattr(self, "_cpr_slide_pending", False)
+        if self._cpr is None:
+            return
+        if getattr(self, "_cpr_slide_dirty", False):
+            self._cpr_slide_flush()          # (its own refresh is full now)
+        elif lod or pend:
+            self._refresh()
 
     def set_cpr_index(self, d: int, *, silent: bool = False) -> None:
         """CoSync driver: move to DISPLAY position *d* (mapped via the reverse

@@ -2555,7 +2555,8 @@ class CoronaryTreeWindow(SnapDock):
                 pass
 
     # -------------------------------------------------------- territory
-    def load_full_lv(self, data_or_path, src_path: str = "") -> bool:
+    def load_full_lv(self, data_or_path, src_path: str = "",
+                     keep_targets: bool = False) -> bool:
         """Load a FullLv (parsed dict OR a .FullLv.json path) as the LV side of
         the territory analysis, then compute + show the report. Public — the
         shell calls it on a .FullLv.json drop. *src_path* lets the caller record
@@ -2606,7 +2607,11 @@ class CoronaryTreeWindow(SnapDock):
             self._full_lv_path = src_path            # for the linked-file readout
         if not self._ct_dir:
             self._ct_dir = ((data.get("src") or {}).get("src_dir")) or ""
-        self._targets = []
+        if not keep_targets:
+            self._targets = []
+        # (keep_targets: Territory Calc — the Targets set / loaded from a
+        # .territory.json stay, user 2026-11-30; _recompute_targets drops
+        # any whose line is gone)
         self._compute_territory()
         return True
 
