@@ -3311,10 +3311,12 @@ class MainWindow(QMainWindow):
                     return None
         return None
 
-    def coronary_resume_edit(self, vid: str) -> None:
+    def coronary_resume_edit(self, vid: str, state=None) -> None:
         """Right-click a saved CPR overlay line ▸ 編集(Resume): rebuild that vessel's
         short-axis from its control points on the CT it belongs to, so the user can
-        Add / Delete / adjust points, then 上書き保存. Remembers the vid being edited."""
+        Add / Delete / adjust points, then 上書き保存. Remembers the vid being edited.
+        *state* = a short axis' _cpr_state_dict (SaveEdit: reopened where it
+        was — rotation / position / FOV)."""
         w = getattr(self, "_corotree_win", None)
         if w is None or not hasattr(w, "cpr_resume_data"):
             return
@@ -3327,8 +3329,12 @@ class MainWindow(QMainWindow):
         try:
             # keep_view: don't re-fit the cameras — the user adjusted the image to
             # pick this CPR and the angle must not jump/revert on 編集.
-            if v.apply_cpr_data({"ctrl": data["ctrl"], **(data.get("meta") or {})},
-                                keep_view=True):
+            _ad = {"ctrl": data["ctrl"], **(data.get("meta") or {})}
+            if isinstance(state, dict) and state.get("state"):
+                _ad["state"] = state["state"]
+                if state.get("ref_up") is not None:
+                    _ad["ref_up"] = state["ref_up"]
+            if v.apply_cpr_data(_ad, keep_view=True):
                 self._coro_editing_vid = vid
                 # the line edited is the one selected in the list (user
                 # 2026-11-30: a line picked on the image shows there)

@@ -1040,6 +1040,7 @@
   "Save without volume": "Volなし",
   "Save without volume data?": "Volデータなしで保存しますか？",
   "Save&Exit": "Save&Exit",
+  "SaveEdit": "SaveEdit",
   "SaveNext": "SaveNext",
   "Saved screen DICOM: {p}": "画面DICOMを保存しました: {p}",
   "Saved {n} CoReg point(s).": "{n}個のCoReg点を保存しました。",

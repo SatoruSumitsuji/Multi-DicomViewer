@@ -336,35 +336,18 @@ check("… 編集終了 → saved to its file and closed (Save&Exit)",
       tw2.calls)
 FakeMenu.pick = None
 
-# ---- (user 2026-11-30) the vessel NAME double-clicked → 編集 ---------------
+# ---- (user 2026-11-30) the vessel NAME double-clicked → exactly the
+# right-click ▸ 編集 (no question asked) -------------------------------------
 TW2._on_item_double_clicked = ctw.CoronaryTreeWindow._on_item_double_clicked
-TW2.edit_row_ask = ctw.CoronaryTreeWindow.edit_row_ask
+TW2.edit_row_dbl = ctw.CoronaryTreeWindow.edit_row_dbl
 V = type(tw2.viewer)
 V._cpr = None
-V.saved_ok = True
-
-
-def _reg(self, save_as=False, rearm=True):
-    tw2.calls.append(("savenext", self._coro_edit_vid, rearm))
-    return self.saved_ok
-
-
-def _exit(self):
-    tw2.calls.append(("exit",))
-    self._coro_edit_vid = ""
-    self._cpr = None
-
-
-V._cpr_register_to_tree = _reg
-V._cpr_resume_auto_restore = lambda self: None
-V._coronary_exit = _exit
 asked = []
-ANS = {"v": ctw.QMessageBox.StandardButton.No}
 
 
 def _q(*a, **k):
     asked.append(a[2] if len(a) > 2 else "")
-    return ANS["v"]
+    return ctw.QMessageBox.StandardButton.No
 
 
 ctw.QMessageBox.question = staticmethod(_q)
@@ -376,36 +359,25 @@ check("name double-click, nothing being edited: 編集 at once (no question)",
       and tw2.selected_vid() == "a1", (tw2.calls, asked))
 tw2.calls.clear()
 tw2._on_item_double_clicked(tw2.items["a1"], ctw._C_NAME)
-check("… on the line already being edited: nothing asked, nothing redone",
+check("… on the line already being edited: nothing redone (編集 greyed)",
       tw2.calls == [] and not asked, tw2.calls)
-tw2._on_item_double_clicked(tw2.items["a2"], ctw._C_NAME)
-check("… another line being edited: 「編集中のCPR線があります…」 asked",
-      asked == [t("編集中のCPR線があります。保存して編集対象を変更しますか？")],
-      asked)
-check("… No: nothing saved, the edit stays on the first line",
-      tw2.calls == [] and tw2.editing_vid() == "a1", tw2.calls)
-ANS["v"] = ctw.QMessageBox.StandardButton.Yes
-tw2._on_item_double_clicked(tw2.items["a2"], ctw._C_NAME)
-check("… Yes: the first saved (SaveNext), closed, then the new one opened",
-      tw2.calls == [("savenext", "a1", False), ("exit",),
-                    ("mode", "coronary"), ("resume", "a2")]
-      and tw2.editing_vid() == "a2", tw2.calls)
+menu_calls = []
 tw2.calls.clear()
-V.saved_ok = False
-tw2._on_item_double_clicked(tw2.items["a1"], ctw._C_NAME)
-check("… Yes but the save did not go through: nothing changes",
-      tw2.calls == [("savenext", "a2", False)]
-      and tw2.editing_vid() == "a2", tw2.calls)
-V.saved_ok = True
+tw2.edit_row("a2")                            # the right-click ▸ 編集
+menu_calls = list(tw2.calls)
+tw2.viewer._coro_edit_vid = "a1"
+tw2.calls.clear()
+tw2._on_item_double_clicked(tw2.items["a2"], ctw._C_NAME)
+check("… another line being edited: the same as right-click ▸ 編集, "
+      "no question", tw2.calls == menu_calls and not asked
+      and tw2.editing_vid() == "a2", (tw2.calls, menu_calls, asked))
 tw2.calls.clear()
 tw2.viewer._coro_edit_vid = ""
 tw2.viewer._cpr = {"src": "B"}               # a new line open, not saved
-asked.clear()
 tw2._on_item_double_clicked(tw2.items["a1"], ctw._C_NAME)
-check("… a short-axis open on an unsaved line counts as being edited too",
-      len(asked) == 1 and tw2.calls[:2] == [("savenext", "", False),
-                                            ("exit",)]
-      and tw2.calls[-1] == ("resume", "a1"), tw2.calls)
+check("… a short-axis open: the same as right-click ▸ 編集, no question",
+      tw2.calls == [("mode", "coronary"), ("resume", "a1")] and not asked,
+      (tw2.calls, asked))
 tw2.calls.clear()
 tw2.viewer._coro_edit_vid = ""
 tw2.vesselSelected = type("S", (), {"emit": lambda self, x: None})()

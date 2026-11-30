@@ -52,7 +52,7 @@ tree.add_branch("d1", "D1", CenterLine.from_points(
 w._populate()
 app.processEvents()
 calls = []
-w.edit_row_ask = lambda vid: calls.append(vid)
+w.edit_row = lambda vid: calls.append(vid)      # = right-click ▸ 編集
 tw = w._tree_w
 
 

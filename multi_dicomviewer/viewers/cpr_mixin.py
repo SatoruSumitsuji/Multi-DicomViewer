@@ -117,6 +117,10 @@ class CPRMixin:
                 m = self._cpr_source_measure()
                 if m is not None:
                     m["_cpr_saved"] = getattr(self, "_cpr_last_path", "") or True
+                    # saved: the edits so far are no longer "unsaved"
+                    if m.get("_cpr_orig_ctrl") is not None and m.get("pts3d"):
+                        m["_cpr_orig_ctrl"] = [list(map(float, q))
+                                               for q in m["pts3d"]]
                     # Older session copies of the SAME file are now outdated.
                     self._cpr_retire_stale_copies(m.get("_cpr_saved"), keep=m)
         finally:
@@ -496,6 +500,31 @@ class CPRMixin:
             QMessageBox.warning(self.window(), t("Coronary Tree"),
                                 t("登録に失敗しました: {e}", e=str(exc)))
         return True                              # file saved (register may have failed)
+
+    def _cpr_save_edit(self) -> bool:
+        """「SaveEdit」button (user 2026-11-30): save + register the line as
+        SaveNext does, then open the SAME line for editing again — selected
+        in the Coronary Tree, its short axis kept where it was (rotation /
+        position) — so more can be changed and saved. A cancelled / failed
+        save changes nothing."""
+        evid = getattr(self, "_coro_edit_vid", "") or ""
+        if not self._cpr_register_to_tree(rearm=False):
+            return False
+        try:
+            st = self._cpr_state_dict()
+        except Exception:                                # noqa: BLE001
+            st = None
+        shell = self.window()
+        vid = evid
+        if not vid:
+            w = getattr(shell, "_corotree_win", None)
+            path = getattr(self, "_cpr_last_path", "") or ""
+            if w is not None and path and hasattr(w, "vid_for_path"):
+                vid = w.vid_for_path(path) or ""
+        if vid and shell is not None and hasattr(shell, "coronary_resume_edit"):
+            shell.coronary_resume_edit(vid, state=st)
+        self._coronary_sync_ui()
+        return True
 
     def _cpr_save_and_exit(self) -> None:
         """「Save&Exit」button: save + register the short-axis, then — only if the
@@ -2147,10 +2176,17 @@ class CPRMixin:
         except Exception:                                # noqa: BLE001
             return None
         pk = lk.get("pick")              # None: no lumen found (中心点補正)
-        anc = np.asarray(pk[0] if pk else lk["Q"], float)
-        if abs(float((anc - o) @ n)) > 1.0 or \
-                float(np.linalg.norm(anc - o)) > 3.0:
-            return None                  # another section on screen
+        if lk.get("idx") is not None:
+            # 中心点補正 (user 2026-11-30): its own section was paged to; the
+            # point / lumen are found on the line's own spline, which may
+            # lie a little off this one on a curve — shown projected
+            if int(self._cpr.get("idx", -1)) != int(lk["idx"]):
+                return None              # paged elsewhere by the user
+        else:
+            anc = np.asarray(pk[0] if pk else lk["Q"], float)
+            if abs(float((anc - o) @ n)) > 1.0 or \
+                    float(np.linalg.norm(anc - o)) > 3.0:
+                return None              # another section on screen
 
         def uv(q):
             d3 = np.asarray(q, float) - o
@@ -2178,6 +2214,13 @@ class CPRMixin:
             orig = (m or {}).get("_cpr_orig_ctrl")
             if m is not None and orig is not None and not self._cpr_same_ctrl(
                     m.get("pts3d"), orig):
+                try:                             # never silent
+                    self._cpr_autotrack_hint(t(
+                        "中心点補正：短軸に未保存の編集がある線を開いているため、"
+                        "探索領域・内腔候補の表示はしません（保存してから押すと"
+                        "表示します）"))
+                except Exception:                        # noqa: BLE001
+                    pass
                 return False
         self._cpr_look_state = {
             "view": (self._view_snapshot() if hasattr(self, "_view_snapshot")
@@ -2220,8 +2263,19 @@ class CPRMixin:
         c["idx"] = i
         self._cpr_sync_bar()
         lu = rec.get("lumen")
+        RR = float(rec.get("R", 1.5))
+        # the lumen candidates (user 2026-11-30, as Auto-Track): a region
+        # within reach of the search range = candidate, farther = rejected
+        cands, rej = [], []
+        for q, r in (rec.get("cands") or []):
+            q = np.asarray(q, float)
+            if lu is not None and float(np.linalg.norm(
+                    q - np.asarray(lu[0], float))) < 0.3:
+                continue                 # the lumen taken (drawn as pick)
+            (cands if float(np.linalg.norm(q - P)) <= RR + float(r)
+             else rej).append((q, float(r)))
         self._cpr_at_look = {
-            "Q": P, "R": float(rec.get("R", 1.5)), "cands": [], "rej": [],
+            "Q": P, "R": RR, "cands": cands, "rej": rej, "idx": i,
             "pick": ((np.asarray(lu[0], float), float(lu[1]))
                      if lu is not None else None)}
         self._refresh()

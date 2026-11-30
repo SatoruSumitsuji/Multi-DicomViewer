@@ -952,6 +952,18 @@ class CoronaryTreeWindow(SnapDock):
         return True
 
     # ---- edit an already-saved CPR line (Resume / overwrite) --------------
+    def vid_for_path(self, path) -> str:
+        """The vid whose .cpr.json is *path* (any CT), or "" (SaveEdit)."""
+        if not path:
+            return ""
+        key = os.path.normcase(os.path.abspath(path))
+        for b in self._by_uid.values():
+            for vid, pp in b["paths"].items():
+                if (pp and vid in b["tree"].vessels and os.path.normcase(
+                        os.path.abspath(pp)) == key):
+                    return vid
+        return ""
+
     def cpr_resume_data(self, vid: str) -> dict | None:
         """The data needed to RE-EDIT vessel *vid*: its control points, source-CT
         UID and the .cpr.json path (if known). None if the vid isn't found."""
@@ -1967,7 +1979,7 @@ class CoronaryTreeWindow(SnapDock):
                         self._activate_item_ct(it)
                         # after the event (a dialog / the edit may follow)
                         QTimer.singleShot(
-                            0, lambda _v=vid: self.edit_row_ask(_v))
+                            0, lambda _v=vid: self.edit_row_dbl(_v))
                         return True              # handled: no Qt editor
         except RuntimeError:
             pass
@@ -1976,7 +1988,7 @@ class CoronaryTreeWindow(SnapDock):
     def _on_item_double_clicked(self, item, _col=0):
         """Double-click a vessel row → SELECT + highlight it on the image (rename is
         on the right-click menu now); on the vessel NAME → 編集 at once (user
-        2026-11-30, edit_row_ask). A CT-group header double-click is ignored."""
+        2026-11-30, edit_row_dbl). A CT-group header double-click is ignored."""
         if item is None or item.data(0, _GRP_ROLE):
             return
         vid = item.data(0, _UID_ROLE)
@@ -1994,7 +2006,7 @@ class CoronaryTreeWindow(SnapDock):
                 self._set_fin_traced(sel, not v.fin_traced)
             return
         if _col == _C_NAME:
-            self.edit_row_ask(vid)               # the name → 編集
+            self.edit_row_dbl(vid)               # the name → 編集
             return
         self.vesselSelected.emit(vid)        # re-highlight the selected vessel
         self._push_overlay()
@@ -2063,36 +2075,16 @@ class CoronaryTreeWindow(SnapDock):
         if sh is not None and hasattr(sh, "coronary_resume_edit"):
             sh.coronary_resume_edit(vid)
 
-    def edit_row_ask(self, vid: str) -> None:
-        """The vessel name double-clicked (user 2026-11-30): 編集 on it at
-        once. Another CPR line open for editing → 「編集中のCPR線があります。
-        保存して編集対象を変更しますか？」 Yes = that line saved (SaveNext:
-        to its own file / the next serial) and closed, then this one opened;
-        No = nothing changes."""
+    def edit_row_dbl(self, vid: str) -> None:
+        """The vessel name double-clicked: exactly the right-click ▸ 編集
+        (user 2026-11-30: the same behaviour, no question asked). On the
+        line being edited already (編集 is greyed out there) only its row
+        is selected."""
         if vid not in self._tree.vessels:
             return
-        v = self._source_viewer()
-        cur = self.editing_vid()
-        if cur == vid:                           # this one is open already
+        if vid == self.editing_vid():
             self.select_row(vid)
             return
-        busy = bool(cur) or (v is not None
-                             and getattr(v, "_cpr", None) is not None)
-        if busy:
-            ans = QMessageBox.question(
-                self, t("編集"),
-                t("編集中のCPR線があります。保存して編集対象を変更しますか？"),
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No)
-            if ans != QMessageBox.StandardButton.Yes:
-                return                           # No: left as it is
-            if v is None or not v._cpr_register_to_tree(rearm=False):
-                return                           # not saved: nothing changes
-            try:
-                v._cpr_resume_auto_restore()     # as Save&Exit
-                v._coronary_exit()
-            except Exception:                            # noqa: BLE001
-                pass
         self.edit_row(vid)
 
     def edit_end(self) -> None:

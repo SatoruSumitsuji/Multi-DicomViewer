@@ -138,6 +138,24 @@ def inscribed_centre(img, A, B, seed, bg, lim, peak_r=None, calc=None,
     return ca, cb, emax, peak, thr
 
 
+def _cand_circles(lab, disc, A, B, h, P0, u, v, most=8):
+    """The lumen candidates of one section (the 中心点補正 live view, as
+    Auto-Track's): every labelled bright region inside *disc* → (centre
+    3-D, r) of its largest inscribed circle; the biggest *most* of them."""
+    out = []
+    ks = np.unique(lab[disc])
+    for k in ks[ks > 0]:
+        m = (lab == k) & disc
+        if int(m.sum()) < 3:
+            continue
+        d = ndimage.distance_transform_edt(m)
+        j = np.unravel_index(int(np.argmax(d)), d.shape)
+        r = float(d[j]) * h
+        out.append((P0 + float(A[j]) * u + float(B[j]) * v, r))
+    out.sort(key=lambda c: -c[1])
+    return out[:most]
+
+
 def centre_points(vol, dims, P, T, R=3.5, h=0.1, find_mm=1.5, move_max=2.5,
                   min_contrast=45.0, radius_cap=False, big_mm=3.0,
                   radii=None, climb=None, on_point=None):
@@ -158,8 +176,9 @@ def centre_points(vol, dims, P, T, R=3.5, h=0.1, find_mm=1.5, move_max=2.5,
     near it — for the points of a line that is on its lumen already.
     *on_point(i, rec)*: called after each point with what it looked at —
     {"P" (the point), "R" (the search radius mm), "lumen" ((centre, r) of
-    the lumen's largest inscribed circle, or None), "out" (the point
-    after)} — the 中心点補正 live view (user 2026-11-30).
+    the lumen's largest inscribed circle, or None), "cands" ([(centre, r)]
+    of every bright region in the section disc — the lumen candidates),
+    "out" (the point after)} — the 中心点補正 live view (user 2026-11-30).
     Returns (N, 3)."""
     from scipy.ndimage import map_coordinates
     P = np.asarray(P, float).reshape(-1, 3)
@@ -208,6 +227,8 @@ def centre_points(vol, dims, P, T, R=3.5, h=0.1, find_mm=1.5, move_max=2.5,
         if pk - bg < min_contrast:
             continue
         lab, _n = ndimage.label(im > 0.5 * (pk + bg))
+        if on_point is not None:
+            rec["cands"] = _cand_circles(lab, disc, A, B, h, P[i], u, v)
         lum = float(np.median(im[lab == lab[np.unravel_index(
             int(np.argmax(np.where(near, im, -np.inf))), im.shape)]]))
         calc = calcium_mask(im, lum, bg, h)

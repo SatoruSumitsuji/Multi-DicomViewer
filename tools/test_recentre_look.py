@@ -127,6 +127,42 @@ n_tmp = sum(1 for k in ("A", "B") for m in v._measures[k]
             if m.get("_cpr_look"))
 check("one temporary line at a time", n_tmp == 1, n_tmp)
 
+# a real (curved) line: the point / lumen found on the line's own spline
+# lie a little off the shown section — still drawn, projected (user
+# 2026-11-30: 探索領域 / 内腔候補領域 not shown); the lumen candidates too
+P_off = np.array([20.0, 30.8, 31.4])        # 1.4 mm off the section plane
+rec_off = {"P": P_off, "R": 1.5,
+           "lumen": (np.array([20.0, 33.5, 31.4]), 1.4),     # 2.8 mm away
+           "cands": [(np.array([20.0, 33.5, 31.4]), 1.4),     # = the lumen
+                     (np.array([20.0, 29.0, 31.4]), 1.0),     # within reach
+                     (np.array([20.0, 25.0, 34.0]), 1.2)]}    # farther
+v._cpr_look_show("l1", line1, rec_off)
+a_off = v._cpr_at_look_2d()
+check("a point off the section (curve): the look still drawn",
+      a_off is not None and a_off["pick"] is not None, a_off)
+check("… the lumen candidates: one within reach, one rejected, the lumen "
+      "taken not repeated",
+      a_off is not None and len(a_off["cands"]) == 1
+      and len(a_off["rej"]) == 1,
+      a_off and (a_off["cands"], a_off["rej"]))
+_i0 = v._cpr["idx"]
+v._cpr["idx"] = _i0 + 20                    # the user paged elsewhere
+check("… not drawn on another section", v._cpr_at_look_2d() is None)
+v._cpr["idx"] = _i0
+
+# core: the candidates reported (two vessels 3.2 mm apart in one section)
+vol2 = np.full((60, 80, 80), -80.0, np.float32)
+z2, y2, x2 = np.mgrid[0:60, 0:80, 0:80].astype(np.float32)
+for yc in (15.0, 18.2):
+    vol2[(y2 * sy - yc) ** 2 + (z2 * sz - 15.0) ** 2 <= 1.2 ** 2] = 380
+crec = []
+recentre_split(vol2, DIMS, np.array([[8.0, 15.0, 15.0], [16.0, 15.0, 15.0]]),
+               ctrl_mm=5.0, on_point=lambda i, r: crec.append(r))
+check("core: the lumen candidates reported (both vessels in the section)",
+      crec and all(len(r.get("cands") or []) >= 2 for r in crec
+                   if r["lumen"] is not None),
+      [len(r.get("cands") or []) for r in crec])
+
 v._cpr_look_end()
 app.processEvents()
 check("end: short-axis closed, the look gone",

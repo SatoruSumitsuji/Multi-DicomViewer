@@ -20441,6 +20441,17 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # SaveNext = save the confirmed line at once under a serial provisional name
         # (01.cpr.json, 02.cpr.json … — named later in the Coronary Tree) and
         # arm Draw for the next vessel. No Save As dialog per line.
+        # SaveEdit (user 2026-11-30): save + register like SaveNext, then
+        # the same line selected and opened for editing again (more edits)
+        self._cpr_save_edit_btn = FitButton(t("SaveEdit"))
+        self._cpr_save_edit_btn.setHelpToolTip(t(
+            "SaveEdit：CPR線を SaveNext と同じく保存して Coronary Tree に登録した"
+            "あと、同じ線をもう一度選択・編集状態にします（短軸の位置・向きは"
+            "そのまま）。続けて点を直してから、また保存できます"))
+        self._cpr_save_edit_btn.clicked.connect(
+            lambda _c=False: self._cpr_save_edit())
+        self._cpr_save_edit_btn.setStyleSheet(self._save_exit_sty("save"))
+        row.addWidget(self._cpr_save_edit_btn)
         self._cpr_register_btn = FitButton(t("SaveNext"))
         self._cpr_register_btn.setHelpToolTip(
             t("確定したCPR線を連番の仮名（01.cpr.json, 02.cpr.json …）で保存して "
@@ -20573,6 +20584,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # or Draw left its short-axis (Save rebuilds it first).
         if getattr(self, "_cpr_register_btn", None) is not None:
             self._cpr_register_btn.setEnabled(self._cpr_can_save())
+        if getattr(self, "_cpr_save_edit_btn", None) is not None:
+            self._cpr_save_edit_btn.setEnabled(self._cpr_can_save())
         if getattr(self, "_cpr_save_exit_btn", None) is not None:
             self._cpr_save_exit_btn.setEnabled(self._cpr_can_save())
         if getattr(self, "_cpr_next_dir_btn", None) is not None:
