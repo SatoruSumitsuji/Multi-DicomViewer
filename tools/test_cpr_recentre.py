@@ -157,6 +157,10 @@ class TW:
     _cpr_file_with = staticmethod(CTW._cpr_file_with)
     _read_cpr = staticmethod(CTW._read_cpr)
     _write_cpr = staticmethod(CTW._write_cpr)
+    _recentre_draw_range = CTW._recentre_draw_range
+    _batch_precomputed = CTW._batch_precomputed
+    _plan_connect = CTW._plan_connect
+    PLAN_CONNECT_MM = CTW.PLAN_CONNECT_MM
     BATCH_LINE_TIMEOUT_S = 60.0
 
     def __init__(self):
@@ -196,12 +200,12 @@ for vid, c, fin in (("lad", ctrl, False), ("ok", ctrl.copy(), True)):
     tw.paths[vid] = p
 pend = tr.add_root("pend", "PEND", "RCA", _line(ctrl))
 pend.ctrl = ctrl.copy()
-pend.draw_mode = "range"
+pend.draw_mode = "extend"
 pend.batch_pending = True
 pp_ = os.path.join(fold, "pend.cpr.json")
 with open(pp_, "w", encoding="utf-8") as f:
     json.dump({"format": "MDV-CPR", "ctrl": ctrl.tolist(),
-               "draw_mode": "range", "batch_pending": True}, f)
+               "draw_mode": "extend", "batch_pending": True}, f)
 tw.paths["pend"] = pp_
 # (user 2026-11-30: a tree of 未描出 lines answered 「ありません」) — a
 # Draw line waiting for 側枝抽出 is a target too
@@ -220,14 +224,15 @@ check("… the × line now on its lumen centre (tree line)",
       and [d["vid"] for d in out["done"]] == ["lad", "pend"],
       round(float(dl.max()), 2))
 dp = off_centre(pend.ctrl)
-check("未描出 line: ONLY its clicked points to the centre, none added",
+check("延長 line not extended yet: ONLY its clicked points to the "
+      "centre, none added",
       len(pend.ctrl) == len(ctrl) and float(dp.max()) < 0.35
       and np.allclose(pend.ctrl[:, 0], ctrl[:, 0], atol=0.6),
       (len(pend.ctrl), round(float(dp.max()), 2)))
 fp = json.load(open(pp_, encoding="utf-8"))
-check("… still 未描出 (側枝抽出 pending, Draw mode kept) in tree + file",
-      pend.batch_pending and pend.draw_mode == "range"
-      and fp.get("batch_pending") and fp.get("draw_mode") == "range"
+check("… still not extended (自動延長 pending, 延長 kept) in tree + file",
+      pend.batch_pending and pend.draw_mode == "extend"
+      and fp.get("batch_pending") and fp.get("draw_mode") == "extend"
       and np.allclose(fp["ctrl"], pend.ctrl, atol=1e-3))
 check("… its trace queued in the background with the centred points",
       len(_jobs) == 1 and np.allclose(_jobs[0], pend.ctrl))
@@ -254,6 +259,44 @@ check("… the result text names the line", "LAD" in txt, txt)
 check("stop before a line: nothing done, cancelled",
       tw.recentre_lines(VOL, dims, cancel=lambda: True)["cancelled"])
 
+# (user 2026-11-30) a 範囲 line not drawn yet: drawn between its points
+# first, then corrected; no longer waiting
+for _v in list(tr.vessels.values()):
+    _v.fin_traced = True                     # only this line is a target
+xr = np.array([6.0, 24.0, 40.0])
+rc = np.column_stack([xr, yc(xr) + 0.8, np.full_like(xr, CZ + 0.4)])
+rng = tr.add_vessel("rng", "RNG", "branch", _line(rc), ctrl=rc.copy())
+rng.draw_mode = "range"
+rng.batch_pending = True
+pr_ = os.path.join(fold, "rng.cpr.json")
+with open(pr_, "w", encoding="utf-8") as f:
+    json.dump({"format": "MDV-CPR", "ctrl": rc.tolist(),
+               "draw_mode": "range", "batch_pending": True}, f)
+tw.paths["rng"] = pr_
+check("中心点補正 targets: a 範囲 line not drawn yet",
+      tw.recentre_targets() == ["rng"], tw.recentre_targets())
+outr = tw.recentre_lines(VOL, dims)
+spr = CenterLine.from_points(rng.ctrl, step_mm=0.25).points
+inr = spr[(spr[:, 0] > 9) & (spr[:, 0] < 37)]
+check("… drawn between its points: more points, on the lumen centre",
+      len(rng.ctrl) > len(rc) and float(off_centre(inr).max()) < 0.4,
+      (len(rng.ctrl), round(float(off_centre(inr).max()), 2)))
+sp_r = np.linalg.norm(np.diff(rng.ctrl, axis=0), axis=1)
+check("… its auto points thinned to 自動CPR編集点距離 (5 mm): none closer",
+      float(sp_r.min()) > 4.0,
+      np.round(sp_r, 1).tolist())
+fr = json.load(open(pr_, encoding="utf-8"))
+check("… no longer waiting (tree + file), the clicks kept for 手動の点に戻す",
+      not rng.batch_pending and rng.auto_traced and not rng.fin_traced
+      and "batch_pending" not in fr and fr.get("auto_traced")
+      and np.allclose(rng.ctrl_manual, rc)
+      and np.allclose(fr["ctrl"], np.asarray(rng.ctrl).round(4), atol=1e-3))
+check("… reported as drawn (the viewer's session copy: kind range)",
+      [(d["vid"], d.get("drawn"), d.get("kind")) for d in outr["done"]]
+      == [("rng", True, "range")] and "RNG" in CTW.recentre_text(outr),
+      outr)
+rng.fin_traced = True
+
 cen = tr.add_root("cen", "CEN", "RCA", _line(c0))
 cen.ctrl = c0.copy()
 pc = os.path.join(fold, "cen.cpr.json")
@@ -263,7 +306,7 @@ tw.paths["cen"] = pc
 raw0 = open(pc, encoding="utf-8").read()
 out2 = tw.recentre_lines(VOL, dims)
 check("a × line with nothing clear to correct: 補正なし, line + file untouched",
-      "CEN" in out2["unchanged"] and "PEND" in out2["unchanged"]
+      "CEN" in out2["unchanged"]
       and np.array_equal(cen.ctrl, c0)
       and cen.ctrl_manual is None
       and open(pc, encoding="utf-8").read() == raw0
@@ -284,7 +327,7 @@ for f in ("ct_viewer.py", "ct_viewer_pygfx.py"):
           and order == sorted(order), order)
     check(f"{f}: the labels 全自動抽出 / 側枝抽出 / 中心点補正",
           'FitButton(t("全自動抽出"))' in src
-          and 'FitButton(t("側枝抽出"))' in src
+          and 'FitButton(t("自動延長"))' in src
           and 'FitButton(t("中心点補正"))' in src
           and "self._coro_recentre()" in src
           and "self._cpr_recentre_btn.setEnabled(not pend)" in src

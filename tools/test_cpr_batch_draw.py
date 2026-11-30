@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
-"""「側枝抽出」 (user 2026-11-25): every unconnected branch line of the tree
-(a few points at a branch's distal end) is traced PROXIMALLY to the tree and
-connected there — FinTrace ◯ when it reached its branch point, × when it
-stopped (the next line still runs). The AutoTrace column is gone; the button
+"""「自動延長」 (user 2026-11-30; was 側枝抽出, 2026-11-25): every 種類 延長
+line with 状況 × (a few points drawn towards the tree) is extended from
+its END by the Auto-Track and connected where it meets a line — 状況 ◯ then,
+× when it stopped (the next line still runs; the next 自動延長 retries it).
+An older loose line without a Draw mode is no longer taken. The AutoTrace column is gone; the button
 sits between Draw and Auto on both viewers. Synthetic tubes, fake HOME,
 dialogs patched.
 
@@ -91,50 +92,69 @@ b = w._bundle()
 tree = b["tree"]
 
 
-def add(vid, name, ctrl, role="branch"):
+def add(vid, name, ctrl, role="branch", mode=""):
     p = os.path.join(D, f"{name}.cpr.json")
+    d = {"format": "MDV-CPR", "version": 1, "type": "cpr",
+         "series": {"series_uid": UID}, "src_dir": "",
+         "ctrl": np.asarray(ctrl).tolist(), "state": {"idx": 0}}
+    if mode:
+        d["draw_mode"] = mode
+        d["batch_pending"] = True
     with open(p, "w", encoding="utf-8") as f:
-        json.dump({"format": "MDV-CPR", "version": 1, "type": "cpr",
-                   "series": {"series_uid": UID}, "src_dir": "",
-                   "ctrl": np.asarray(ctrl).tolist(),
-                   "state": {"idx": 0}}, f)
+        json.dump(d, f)
     pts = CenterLine.from_points(ctrl, step_mm=0.5).points
     if role == "branch":
         tree.add_vessel(vid, name, "branch", pts, ctrl=np.asarray(ctrl))
     else:
         tree.add_root(vid, name, role, pts)
         tree.vessels[vid].ctrl = np.asarray(ctrl)
+    w._apply_cpr_meta(tree.vessels[vid], d)
     b["paths"][vid] = p
     return p
 
 
 add("lad", "LAD", LAD, role="LAD")
-p1 = add("d1", "D1", tip(J1, E1)[::-1])          # drawn distal → proximal
-p2 = add("d2", "D2", tip(J2, E2))
+# Draw(延長) lines, drawn distal → proximal (extended from their END)
+p1 = add("d1", "D1", tip(J1, E1)[::-1], mode="extend")
+p2 = add("d2", "D2", tip(J2, E2)[::-1], mode="extend")
+# an older loose branch line (no Draw mode): not 自動延長's any more
+add("d3", "D3", np.array([[4.0, 50.0, ZC], [6.0, 54.0, ZC], [8.0, 58.0, ZC]]))
 w._populate()
 
-check("targets = the unconnected branch lines",
-      sorted(w.batch_targets_to_tree()) == ["d1", "d2"])
+check("targets = the 延長 lines with 状況 × (not an older loose line)",
+      sorted(w.batch_targets_to_tree()) == ["d1", "d2"],
+      w.batch_targets_to_tree())
 seen = []
 out = w.batch_extend(vol, dims, progress=lambda *a: seen.append(a))
 d1, d2 = tree.vessels["d1"], tree.vessels["d2"]
-check("reached: connected to LAD near its branch point, FinTrace ◯",
-      d1.parent == "lad" and d1.fin_traced
+check("reached: extended from its end to the LAD, connected there, 状況 ◯",
+      d1.parent == "lad" and d1.fin_traced and not d1.batch_pending
       and abs(tree.vessels["lad"].points[d1.junction][0] - J1[0]) < 4.0,
       (d1.parent, d1.junction, d1.fin_traced))
-check("reached: the line runs proximal → distal (start at the branch)",
-      np.linalg.norm(d1.points[0] - J1) < 5.0
-      and np.linalg.norm(d1.points[-1] - E1) < 2.0,
-      (d1.points[0], d1.points[-1]))
+check("reached: the line spans the branch (drawn end → the LAD)",
+      min(np.linalg.norm(d1.points[0] - J1), np.linalg.norm(
+          d1.points[-1] - J1)) < 8.0
+      and min(np.linalg.norm(d1.points[0] - E1), np.linalg.norm(
+          d1.points[-1] - E1)) < 2.5, (d1.points[0], d1.points[-1]))
 data = json.load(open(p1, encoding="utf-8"))
-check("reached: its .cpr.json rewritten with the whole line",
-      len(data["ctrl"]) > 8 and np.allclose(data["ctrl"], d1.ctrl))
-check("occluded: stopped, left unconnected, FinTrace ×",
-      d2.parent is None and not d2.fin_traced
-      and np.linalg.norm(d2.points[0] - M2) < 6.0, (d2.points[0],))
+check("reached: its .cpr.json rewritten with the whole line, ◯",
+      len(data["ctrl"]) > 3 and np.allclose(data["ctrl"], d1.ctrl)
+      and data.get("fin_traced") and "batch_pending" not in data)
+check("occluded: stopped, left unconnected, 状況 ×",
+      d2.parent is None and not d2.fin_traced and not d2.batch_pending
+      and min(np.linalg.norm(d2.points[0] - M2), np.linalg.norm(
+          d2.points[-1] - M2)) < 6.0, (d2.points[0], d2.points[-1]))
+check("… its file: not ◯",
+      not json.load(open(p2, encoding="utf-8")).get("fin_traced"))
+check("the older loose line untouched",
+      tree.vessels["d3"].parent is None and len(tree.vessels["d3"].ctrl) == 3)
+_sp1 = np.linalg.norm(np.diff(d1.ctrl, axis=0), axis=1)
+check("the extension's points 自動CPR編集点距離 (5 mm) apart (the drawn "
+      "points kept as they were)",
+      abs(float(np.median(_sp1)) - 5.0) < 1.0, np.round(_sp1, 1))
 check("progress: 'line k of n' with the line's name",
-      any(a[0] == "batch" and a[3] == 1 and a[4] == 2 for a in seen)
-      and any(a[0] == "batch" and a[3] == 2 for a in seen), seen[:2])
+      any(a[0] == "batch_ext" and a[3] == 1 and a[4] == 2 for a in seen)
+      and any(a[0] == "batch_ext" and a[3] == 2 for a in seen), seen[:2])
 txt = ctw.CoronaryTreeWindow.batch_extend_text(out)
 check("summary names ◯ and × lines",
       "◯ " in txt and "× " in txt and "D1" in txt and "D2" in txt, txt)
@@ -145,23 +165,34 @@ def fin_cell(vid):
     return it.text(ctw._C_FIN) if it is not None else None
 
 
-check("FinTrace column shows ◯ / ×",
+def kind_cell(vid):
+    it = w._item_for_vid(vid)
+    return it.text(ctw._C_BR) if it is not None else None
+
+
+check("状況 column shows ◯ / ×",
       fin_cell("d1") == ctw._MARK_YES and fin_cell("d2") == ctw._MARK_NO,
       (fin_cell("d1"), fin_cell("d2")))
+check("種類 column: 延長 / empty (where it hangs: the tooltip)",
+      kind_cell("d1") == t("延長") and kind_cell("d3") == ""
+      and w._item_for_vid("d1").toolTip(ctw._C_BR).startswith("@"),
+      (kind_cell("d1"), kind_cell("d3")))
 hdr = [w._tree_w.headerItem().text(c) for c in range(ctw._N_COLS)]
-check("AutoTrace column gone; 分岐 kept",
-      ctw._N_COLS == 6 and t("AutoTrace") not in hdr and t("分岐") in hdr,
+check("AutoTrace column gone; 種類 / 状況 (were 分岐 / FinTrace)",
+      ctw._N_COLS == 6 and t("AutoTrace") not in hdr and t("種類") in hdr
+      and t("状況") in hdr and t("FinTrace") not in hdr,
       hdr)
 
-# a second run: only the still-unconnected line is tried again
+# a second run: only the still-× line is tried again
 seen.clear()
 w.batch_extend(vol, dims, progress=lambda *a: seen.append(a))
 check("run again: only the × line is retried",
-      {a[5] for a in seen if a[0] == "batch"} <= {"D2"}
-      and tree.vessels["d1"].parent == "lad")
+      {a[5] for a in seen if a[0] == "batch_ext"} == {"D2"}
+      and tree.vessels["d1"].parent == "lad", {a[5] for a in seen})
 
 # cancel at once: nothing traced, reported
 tree.vessels["d2"].parent = None
+tree.vessels["d2"].fin_traced = False
 out = w.batch_extend(vol, dims, cancel=lambda: True)
 check("stop: cancelled, reported", out["cancelled"]
       and t("（停止しました。残りの線は未処理です）")
@@ -188,8 +219,10 @@ def _tt(vol_, dims_, seed_, tg_, **kw):
 
 
 _CAE.trace_to_tree = _tt
+tree.vessels["d2"].parent = None
 for vid in ("d1", "d2"):
-    tree.vessels[vid].parent = None
+    # both 自動延長's again (d1, connected at its start, goes on distally)
+    tree.vessels[vid].fin_traced = False
 w.BATCH_LINE_TIMEOUT_S = 1.5
 ticks = []
 tm = QTimer()
@@ -262,11 +295,11 @@ for f in ("ct_viewer.py", "ct_viewer_pygfx.py"):
     i_d = src.find("row.addWidget(self._cpr_draw_btn)")
     i_b = src.find("row.addWidget(self._cpr_batch_btn)")
     i_a = src.find("row.addWidget(self._cpr_auto_btn)")
-    check(f"{f}: 側枝抽出 between Draw and Auto",
-          0 < i_d < i_b < i_a and 'FitButton(t("側枝抽出"))' in src)
+    check(f"{f}: 自動延長 between Draw and Auto",
+          0 < i_d < i_b < i_a and 'FitButton(t("自動延長"))' in src)
     i_s = src.find("def _coronary_sync_ui")
     body = src[i_s:src.find("\n    def ", i_s + 10)]
-    check(f"{f}: 側枝抽出 greyed out while drawing (and LOOKS grey)",
+    check(f"{f}: 自動延長 greyed out while drawing (and LOOKS grey)",
           "self._cpr_batch_btn.setEnabled(not pend)" in body
           and "self._cpr_batch_btn.setStyleSheet(self._BTN_DIS)" in src)
 mw = (ROOT / "multi_dicomviewer" / "ui" / "main_window.py").read_text(

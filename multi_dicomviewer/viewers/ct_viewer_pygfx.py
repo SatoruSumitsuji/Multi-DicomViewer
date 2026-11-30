@@ -20274,15 +20274,15 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # used for a while; the row had too many buttons). The button,
         # its handler and the algorithm are kept - show it again here.
         self._cpr_autotree_btn.setVisible(False)
-        # 側枝抽出 (user 2026-11-25): every unconnected branch line traced
-        # PROXIMALLY to the tree in one go (after 全自動抽出).
-        self._cpr_batch_btn = FitButton(t("側枝抽出"))
+        # 自動延長 (user 2026-11-30; was 側枝抽出): every 種類 延長 line with
+        # 状況 × extended from its end by the Auto-Track (restrained).
+        self._cpr_batch_btn = FitButton(t("自動延長"))
         self._cpr_batch_btn.setHelpToolTip(t(
-            "側枝抽出：保存した CPR 線をまとめて描きます。① Draw(範囲内) の"
-            "線を点と点の間だけ描画（LM / LAD / LCX / RCA が先、次に"
-            "枝。始点か終点が既存の線上なら接続）② Draw(延長) の線を描画して終点"
-            "から Auto-Track で延長（既存の線に出会えば接続）③ 以前の未接続"
-            "の枝の線は従来どおり近位へ延長して接続。描けた線は ◯、描けなかった線は × で点はそのまま残ります"))
+            "自動延長：種類が「延長」で状況が × の CPR 線すべてを、終点から"
+            "Auto-Track（はっきり追える所だけの控えめな設定）で延長します。"
+            "まだ描いていない線は先に点と点の間を描きます。他の線に届けば"
+            "接続して状況 ◯、途中で止まった線は × のまま（次の自動延長で"
+            "再挑戦）。「範囲」の線は対象外です（中心点補正で描画・補正）"))
         self._cpr_batch_btn.setStyleSheet(self._BTN_DIS)   # grey when off
         self._cpr_batch_btn.clicked.connect(self._coro_batch_extend)
         row.addWidget(self._cpr_batch_btn)
@@ -20290,9 +20290,10 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # (LM / LAD / LCX / RCA and the branches) moved onto its lumen centre
         self._cpr_recentre_btn = FitButton(t("中心点補正"))
         self._cpr_recentre_btn.setHelpToolTip(t(
-            "中心点補正：FinTrace が × の CPR 線すべて（LM / LAD / LCX / RCA "
+            "中心点補正：状況が × の CPR 線すべて（LM / LAD / LCX / RCA "
             "と枝）を、はっきり追える所だけ内腔の中心へ自動で寄せます（最大 "
-            "1.5 mm・隣の血管や太い内腔へは移りません）。はっきり追えない所"
+            "1.5 mm・隣の血管や太い内腔へは移りません）。まだ描いていない"
+            "「範囲」の線は先に点と点の間を描きます。はっきり追えない所"
             "とずれがごく小さい所は線も編集点もそのまま残し、点は増やしません。"
             "補正した区間だけ編集点を置き直し、元の点は「手動の点に戻す」で"
             "戻せます"))

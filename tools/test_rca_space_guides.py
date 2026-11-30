@@ -257,7 +257,7 @@ check("now: it goes on past the fork + the other lumen is a branch",
 for f in ("multi_dicomviewer/viewers/cpr_mixin.py",
           "multi_dicomviewer/ui/coronary_tree_window.py"):
     check(f"{f}: runs the Auto-Track with manual_params()",
-          "manual_params()" in (ROOT / f).read_text(encoding="utf-8"))
+          "manual_params(" in (ROOT / f).read_text(encoding="utf-8"))
 
 # ---- 4. the real VTK viewer --------------------------------------------------
 from multi_dicomviewer.core.dicom_io import LoadedSeries  # noqa: E402

@@ -183,16 +183,16 @@ class AutoTrackProgress:
             QApplication.processEvents()
             return
         if stage == "batch_range":           # Draw(範囲内) line k of n
-            s = t("側枝抽出 {k} / {n}：「{nm}」の点と点の間を描画中…",
+            s = t("自動延長 {k} / {n}：「{nm}」の点と点の間を描画中…",
                   k=k, n=n, nm=name)
         elif stage == "batch_ext":           # Draw(延長): from its end
-            s = t("側枝抽出 {k} / {n}：「{nm}」を終点から延長中… {a:.0f} mm",
+            s = t("自動延長 {k} / {n}：「{nm}」を終点から延長中… {a:.0f} mm",
                   k=k, n=n, nm=name, a=line_mm)
         elif stage == "recentre":            # 中心点補正: line k of n
             s = t("中心点補正 {k} / {n}：「{nm}」を内腔の中心へ補正中…",
                   k=k, n=n, nm=name)
         elif stage == "batch":               # 側枝抽出: line k of n
-            s = t("側枝抽出 {k} / {n}：「{nm}」を近位へ追跡中… {a:.0f} mm",
+            s = t("自動延長 {k} / {n}：「{nm}」を近位へ追跡中… {a:.0f} mm",
                   k=k, n=n, nm=name, a=line_mm)
         elif stage == "trunk":
             s = t("幹を追跡中… {a:.0f} mm（合計 {b:.0f} mm）", a=line_mm,

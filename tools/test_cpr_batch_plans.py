@@ -1,16 +1,13 @@
 # -*- coding: utf-8 -*-
-"""側枝抽出 with Draw(範囲内) / Draw(延長) lines (user 2026-11-29):
-- order: 範囲内 first (trunks, then branches), then 延長, then the older
-  unconnected lines (extended proximally to the tree, as before);
-- 範囲内: drawn between its points only; a branch whose start / end lies
-  on another line is connected there;
-- 延長: drawn between its points, then traced on from its END in the
-  drawn direction — here distal → proximal, it meets the LM line and is
-  connected there;
-- a line the Auto toggle traced already is kept as it is;
-- a line that cannot be drawn: ×, its points kept, still 未描出;
-- the .cpr.json files: the drawn line, no batch_pending, the user's points
-  as ctrl_manual; the result text ◯ / ×.
+"""自動延長 (user 2026-11-30; was 側枝抽出 with Draw(範囲内) / (延長),
+2026-11-29):
+- its lines: 種類 延長 with 状況 × only — a 範囲 line (drawn or not; 中心点補正
+  draws it) and a ◯ line are not taken;
+- 延長: drawn between its points (not drawn yet), then traced on from its
+  END in the drawn direction — here distal → proximal, it meets the LM
+  line and is connected there: 状況 ◯;
+- a line that cannot be drawn: ×, its points kept, still waiting;
+- the tree list's 種類: 延長 / 範囲 only; the result text ◯ / ×.
 Synthetic data (tools/autotree_phantom.py), fake HOME, no dialogs.
 
     python tools/test_cpr_batch_plans.py
@@ -37,6 +34,7 @@ assert str(settings.SETTINGS_DIR).startswith(HOME), settings.SETTINGS_DIR
 QMessageBox.warning = staticmethod(lambda *a, **k: None)
 QMessageBox.information = staticmethod(lambda *a, **k: None)
 from multi_dicomviewer.core.centerline import CenterLine  # noqa: E402
+from multi_dicomviewer.i18n import t  # noqa: E402
 from multi_dicomviewer.ui import coronary_tree_window as ctw  # noqa: E402
 from tools.autotree_phantom import PHANTOM as PH, lad, lcx  # noqa: E402
 
@@ -88,74 +86,53 @@ def add(vid, name, ctrl, role="branch", mode="range", pending=True,
 ext_pts = np.array([lad[12], lad[9]])            # drawn distal → proximal
 add("ext", "05", ext_pts, mode="extend")
 lcx_pts = np.array([lcx[0], lcx[10], lcx[-1]])
-p_lcx = add("lcx", "03", lcx_pts)                # branch, starts on the LM
-p_lm = add("lm", "01", [PH["LM0"], PH["BIF"]], role="LM")
-done_pts = np.array([lad[20], lad[26]])          # Auto traced already
-add("auto", "04", done_pts, auto=True)
-add("bad", "06", [lad[30]])                      # one point only
+# drawn already (中心点補正 drew them): lines the extension can meet
+add("lcx", "03", CenterLine.from_points(lcx, 0.5).points[::6],
+    pending=False)
+add("lm", "01", [PH["LM0"], PH["BIF"]], role="LM", pending=False)
+p_rng = add("rng", "02", lcx_pts + np.array([0.0, 0.0, 0.3]))  # 範囲, pending
+add("bad", "06", [lad[30]], mode="extend")       # one point only
+done_pts = np.array([lad[20], lad[26]])
+add("fin", "04", done_pts, mode="extend", pending=False)
+tree.vessels["fin"].fin_traced = True            # 状況 ◯: done
 w._populate()
 
 jobs = w.batch_jobs()
-check("order: 範囲内 trunks, 範囲内 branches, then 延長",
-      [k for k, _v in jobs] == ["range"] * 4 + ["extend"]
-      and jobs[0][1] == "lm" and jobs[-1][1] == "ext", jobs)
-check("tree list: 未描出（延長）/（範囲内） before the batch",
-      w._junction_text("ext") in ("未描出（延長）", "Not drawn (extend)")
-      and w._junction_text("lcx") in ("未描出（範囲内）", "Not drawn (range)"))
+check("自動延長's lines: 種類 延長 with 状況 × only (no 範囲 line, no ◯ line)",
+      sorted(v for _k, v in jobs) == ["bad", "ext"]
+      and all(k == "extend" for k, _v in jobs), jobs)
+check("tree list 種類: 延長 / 範囲 (drawn yet or not is not shown)",
+      w._kind_text("ext") == t("延長") and w._kind_text("rng") == t("範囲")
+      and w._kind_text("lcx") == t("範囲"))
 
 seen = []
 out = w.batch_extend(PH["vol"], D3, progress=lambda *a: seen.append(a))
 res = {d["vid"]: d for d in out["done"]}
-lm, lc, ex, au, bd = (tree.vessels[k] for k in ("lm", "lcx", "ext", "auto",
-                                                "bad"))
-
-
-def on_vessel(P, truth, tol=1.5):
-    T = np.asarray(truth, float)
-    dd = [float(np.min(np.linalg.norm(T - q, axis=1))) for q in P]
-    return float(np.mean(dd)) < tol
-
-
-check("range LCX: drawn between its points (◯), along the vessel",
-      res["lcx"]["reached"] and not lc.batch_pending and lc.fin_traced
-      # its ends = the clicks moved to their lumen centre only
-      and np.linalg.norm(np.subtract(lc.ctrl[0], lcx_pts[0])) < 2.5
-      and np.linalg.norm(np.subtract(lc.ctrl[-1], lcx_pts[-1])) < 2.5
-      and on_vessel(lc.points, CenterLine.from_points(lcx, 0.5).points),
-      res["lcx"])
-check("… its start lies on the LM line → connected to the LM",
-      lc.parent == "lm", (lc.parent, res["lcx"]))
-check("range LM (a trunk): drawn, stays a root",
-      res["lm"]["reached"] and lm.parent is None and not lm.batch_pending)
-check("extend (drawn distal → proximal): traced on from its end, met the "
-      "LM line (or the LCX at the bifurcation) → connected there",
-      res["ext"]["reached"] and res["ext"]["met"]
-      and ex.parent in ("lm", "lcx")
+ex, bd, rg = (tree.vessels[k] for k in ("ext", "bad", "rng"))
+check("extend (drawn distal → proximal): drawn, traced on from its end, "
+      "met the LM (or the LCX at the bifurcation) → connected, 状況 ◯",
+      res["ext"]["reached"] and res["ext"]["met"] and ex.fin_traced
+      and ex.parent in ("lm", "lcx") and not ex.batch_pending
       and res["ext"]["added_mm"] > 5.0, res["ext"])
 check("… the drawn part is kept (its points still on the line)",
       min(float(np.min(np.linalg.norm(ex.points - q, axis=1)))
           for q in ext_pts) < 1.0)
-check("a line the Auto toggle traced: kept as it is",
-      res["auto"]["reached"] and len(au.ctrl) == 2
-      and np.allclose(au.ctrl, done_pts) and not au.batch_pending)
-check("one point only: ×, its points kept, still 未描出",
-      not res["bad"]["reached"] and bd.batch_pending
+check("one point only: ×, its points kept, still waiting",
+      not res["bad"]["reached"] and bd.batch_pending and not bd.fin_traced
       and np.allclose(bd.ctrl, [lad[30]]))
-with open(p_lcx, encoding="utf-8") as f:
-    dl = json.load(f)
-check(".cpr.json: the drawn line, no batch_pending, the user's points kept",
-      "batch_pending" not in dl and dl.get("auto_traced")
-      and dl.get("fin_traced") and len(dl["ctrl"]) == len(lc.ctrl)
-      and np.allclose(dl["ctrl_manual"], lcx_pts), sorted(dl))
+check("a 範囲 line not drawn yet: untouched (中心点補正 draws it)",
+      "rng" not in res and rg.batch_pending
+      and np.allclose(rg.ctrl, lcx_pts + np.array([0.0, 0.0, 0.3]))
+      and "batch_pending" in json.load(open(p_rng, encoding="utf-8")))
+check("a ◯ 延長 line: untouched", "fin" not in res
+      and np.allclose(tree.vessels["fin"].ctrl, done_pts))
 txt = w.batch_extend_text(out)
 check("result text: ◯ / × per line",
-      sum(ln.startswith("◯ ") for ln in txt.splitlines()) == 4
+      sum(ln.startswith("◯ ") for ln in txt.splitlines()) == 1
       and sum(ln.startswith("× ") for ln in txt.splitlines()) == 1, txt)
-check("progress: range / extend stages reported",
-      any(a[0] == "batch_range" for a in seen)
-      and any(a[0] == "batch_ext" for a in seen))
-check("after the batch: only the failed line is still a job (a range "
-      "branch left unconnected is never extended later)",
+check("progress: the extend stage reported",
+      any(a[0] == "batch_ext" for a in seen))
+check("after the run: only the failed line is still a job",
       [v for _k, v in w.batch_jobs()] == ["bad"], w.batch_jobs())
 
 print(txt)

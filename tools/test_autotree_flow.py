@@ -150,7 +150,7 @@ for fn in ("ct_viewer.py", "ct_viewer_pygfx.py"):
     s = (ROOT / "multi_dicomviewer/viewers" / fn).read_text(encoding="utf-8")
     # user 2026-11-30: 全自動抽出 now LEFT of 側枝抽出 (right of Draw(延長))
     check(f"{fn}: 全自動抽出 just left of 側枝抽出",
-          0 < s.index('FitButton(t("側枝抽出"))')
+          0 < s.index('FitButton(t("自動延長"))')
           - s.index('FitButton(t("全自動抽出"))') < 1500)
     check(f"{fn}: ◀(A) / ▶(F), |◀ / ▶| unchanged",
           'FitButton("◀(A)")' in s and 'FitButton("▶(F)")' in s

@@ -84,11 +84,11 @@ chk("already sparse: kept (only the one next to the end may go)",
 
 # ---- Settings round trip
 cp = settings.load_coronary_params()
-chk("settings: default 3 mm", cp["cpr_ctrl_mm"] == 3)
-settings.save_coronary_params({"cpr_ctrl_mm": 5})
-chk("settings: saved 5 mm", settings.load_coronary_params()["cpr_ctrl_mm"] == 5)
+chk("settings: default 5 mm (user 2026-11-30)", cp["cpr_ctrl_mm"] == 5)
+settings.save_coronary_params({"cpr_ctrl_mm": 3})
+chk("settings: saved 3 mm", settings.load_coronary_params()["cpr_ctrl_mm"] == 3)
 settings.save_coronary_params({"cpr_ctrl_mm": 9})
-chk("settings: invalid → default", settings.load_coronary_params()["cpr_ctrl_mm"] == 3)
+chk("settings: invalid → default", settings.load_coronary_params()["cpr_ctrl_mm"] == 5)
 settings.save_coronary_params({"tube_diameter_mm": 2.0, "cpr_ctrl_mm": 2})
 settings.save_coronary_params({"tube_diameter_mm": 1.5})
 chk("settings: kept when other params saved",

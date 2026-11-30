@@ -189,23 +189,23 @@ def keep_unclear(vol, dims, clicks, ctrl, path, gaps=()):
     return np.asarray(oc, float), np.asarray(out_p, float), kept
 
 
-def extend_params():
+def extend_params(ctrl_mm: float = 5.0):
     """The Auto-Track for Draw(延長) in 側枝抽出 (user 2026-11-29: not into
     the fine detail — only what it follows clearly): no bridging over a
     narrowing, no faint-peak / round-lumen rescue, a thin vessel (< 0.8 mm
     radius) or a low contrast ends it."""
     return ax.ExtendParams(bridge_steps=0, peak_rescue=False,
                            round_rescue=False, min_radius_mm=0.8,
-                           min_contrast_hu=150.0)
+                           min_contrast_hu=150.0, ctrl_mm=float(ctrl_mm))
 
 
 def extend_from_end(vol, dims, path, targets, cancel=None, progress=None,
-                    log=None):
+                    log=None, ctrl_mm: float = 5.0):
     """Draw(延長): the line *path* (start → end) traced on FROM ITS END in
     the drawn direction by the Auto-Track, until it meets one of *targets*
     (other lines: it ends ON / beside it, a junction) or stops. Returns
     (ctrl start → new end, ToTreeResult)."""
     r = ax.trace_to_tree(vol, dims, np.asarray(path, float), targets,
-                         prm=extend_params(), cancel=cancel,
+                         prm=extend_params(ctrl_mm), cancel=cancel,
                          progress=progress, log=log, from_end=True)
     return np.asarray(r.ctrl, float)[::-1], r

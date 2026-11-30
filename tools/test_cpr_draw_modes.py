@@ -4,7 +4,7 @@
   one is red; the other switches the mode and Draw stays armed;
 - each NEW line keeps the mode it was drawn in and waits for 側枝抽出
   (pending) — saved in its .cpr.json, back on load, and in the Coronary
-  Tree (Vessel + .corotree.json, 「未描出（範囲内）/（延長）」);
+  Tree (Vessel + .corotree.json, 種類 「範囲 / 延長」);
 - the end points' right-click 「始点にする」/「終点にする」 swap start / end
   (the point order is reversed).
 No image / patient data needed.
@@ -34,6 +34,7 @@ assert str(settings.SETTINGS_DIR).startswith(HOME), settings.SETTINGS_DIR
 from multi_dicomviewer.core.coronary_territory import (CoronaryTree,  # noqa: E402
                                                        Vessel)
 from multi_dicomviewer.viewers.ct_viewer import CTViewer  # noqa: E402
+from multi_dicomviewer.i18n import t  # noqa: E402
 
 fails = []
 
@@ -250,12 +251,19 @@ check("… a file without batch_pending: drawn (not pending)",
       not vv.batch_pending)
 w = CoronaryTreeWindow(None)
 w._tree = back
-check("tree list: 未描出（範囲内） for a pending range line",
-      w._junction_text("a") == "未描出（範囲内）" or
-      w._junction_text("a") == "Not drawn (range)", w._junction_text("a"))
+# user 2026-11-30: the 種類 column shows 範囲 / 延長 only (drawn yet or
+# not is not shown); where it hangs is its tooltip
+check("tree list 種類: 範囲 for a range line (pending or not)",
+      w._kind_text("a") == t("範囲"), w._kind_text("a"))
+back.vessels["a"].batch_pending = False
+check("… still 範囲 once drawn", w._kind_text("a") == t("範囲"))
 back.vessels["a"].draw_mode = "extend"
-check("… 未描出（延長） for a pending extend line",
-      w._junction_text("a") in ("未描出（延長）", "Not drawn (extend)"))
+check("… 延長 for an extend line", w._kind_text("a") == t("延長"))
+back.vessels["a"].draw_mode = ""
+check("… empty for any other line", w._kind_text("a") == "")
+check("… the junction kept for the tooltip",
+      w._junction_text("a") in (t("未接続"), t("root"))
+      or w._junction_text("a").startswith("@"))
 
 print("ALL PASS" if not fails else f"{len(fails)} FAIL: {fails}")
 sys.stdout.flush()

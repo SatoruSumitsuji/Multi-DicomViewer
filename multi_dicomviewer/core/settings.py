@@ -132,7 +132,8 @@ CORONARY_PARAMS_DEFAULT = {
                       "#9b59b6", "#3d85c6", "#6aa84f"],
     #: 自動CPR編集点距離: the Auto-Trace edit points are thinned to about this
     #: spacing (mm) along the vessel; the hand-clicked points always stay.
-    "cpr_ctrl_mm": 3,
+    #: Also Auto-Track's / 中心点補正's new points (user 2026-11-30: 5 mm).
+    "cpr_ctrl_mm": 5,
 }
 #: The pre-6.0 LM line default (pale purple); saved settings holding it are
 #: read as the new red default.

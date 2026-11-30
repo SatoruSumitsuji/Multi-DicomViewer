@@ -4540,9 +4540,10 @@ class MainWindow(QMainWindow):
         return out
 
     def coronary_batch_extend(self, viewer):
-        """「側枝抽出」 on *viewer* (user 2026-11-25): every unconnected branch
-        line of its CT's tree is traced proximally to the tree (see
-        CoronaryTreeWindow.batch_extend); the result in one dialog."""
+        """「自動延長」 on *viewer* (user 2026-11-30; was 側枝抽出): every
+        種類 延長 line with 状況 × of its CT's tree extended from its end
+        by the Auto-Track (CoronaryTreeWindow.batch_extend); the result in
+        one dialog."""
         w = getattr(self, "_corotree_win", None)
         if w is None or not hasattr(w, "batch_extend"):
             return None
@@ -4559,19 +4560,15 @@ class MainWindow(QMainWindow):
             pass
         n = len(w.batch_targets_to_tree())
         if not n:
-            show_result(self, t("側枝抽出：未接続の枝（末梢に置いた CPR 線）が"
+            show_result(self, t("自動延長：種類が「延長」で状況が × の CPR 線が"
                                 "ありません。"), ok=False)
             return None
         plans = w.batch_plans() if hasattr(w, "batch_plans") else []
-        if not plans and not w._tree.roots():
-            show_result(self, t("側枝抽出：先に LM / LAD / LCX / RCA の CPR 線を"
-                                "描いて役割を設定してください。"), ok=False)
-            return None
         try:
             panes = getattr(viewer, "pane", None) or {}
             anchor = ([panes[k].canvas for k in ("A", "B") if k in panes]
                       or viewer)
-            with AutoTrackProgress(self, name=t("側枝抽出"),
+            with AutoTrackProgress(self, name=t("自動延長"),
                                    anchor=anchor) as pg:
                 out = w.batch_extend(getattr(viewer, "_vol", None),
                                      getattr(viewer, "_dims", None),
@@ -4623,7 +4620,7 @@ class MainWindow(QMainWindow):
         except Exception:                                # noqa: BLE001
             pass
         if not w.recentre_targets():
-            show_result(self, t("中心点補正：FinTrace が × の CPR 線が"
+            show_result(self, t("中心点補正：状況が × の CPR 線が"
                                 "ありません。"), ok=False)
             return None
         try:
@@ -4658,6 +4655,12 @@ class MainWindow(QMainWindow):
             sb.showMessage(txt.split("\n")[0], 15000)
         show_result(self, txt, ok=not out.get("failed")
                     and not out.get("cancelled"))
+        # 範囲 lines drawn here: the session copies no longer wait
+        if hasattr(viewer, "_cpr_plans_done"):
+            try:
+                viewer._cpr_plans_done(out)
+            except Exception:                            # noqa: BLE001
+                traceback.print_exc()
         return out
 
     def coronary_add_auto_branches(self, viewer, path: str, segments) -> list:
@@ -5798,7 +5801,7 @@ class MainWindow(QMainWindow):
                     w._set_overlay(True)     # draw all centrelines on the CT
             return
         data = None
-        uid, src_dir, drop_dir = "", "", ""
+        uid, src_dir, drop_dir, cpr_path = "", "", "", ""
         for p in paths:
             try:
                 with open(p, "r", encoding="utf-8") as f:
@@ -5812,9 +5815,16 @@ class MainWindow(QMainWindow):
             uid = (d.get("series") or {}).get("series_uid", "")
             src_dir = d.get("src_dir", "") or ""
             drop_dir = os.path.dirname(p)
+            cpr_path = p
             break
         if data is None or not uid:
             return
+        # the dropped file goes into the Coronary Tree (its tab beside
+        # Studies, user 2026-11-30: a CPR line on screen = both tabs) and
+        # is opened for 編集 there once the CT is up
+        if cpr_path and self._is_cpr_json(cpr_path):
+            data = dict(data)
+            data["_drop_path"] = cpr_path
         if self.case_series_loaded(uid):
             self._poll_cpr_apply(uid, data, 0)
             return
@@ -5823,6 +5833,69 @@ class MainWindow(QMainWindow):
             self._poll_cpr_apply(uid, data, 0)
             return
         self._prompt_cpr_ct(uid, data, drop_dir)
+
+    def _cpr_drop_edit(self, v, path: str) -> None:
+        """The dropped line, now open on *v*, is that tree vessel being
+        edited (as after its double-click 編集): its overlay line is not
+        drawn twice, Save writes the same file under its name."""
+        vid = self._cpr_drop_to_tree(path)
+        if not vid:
+            return
+        try:
+            w = self._corotree_win
+            self._coro_editing_vid = vid
+            v._coro_edit_vid = vid
+            v._cpr_suggested_name = w._tree.vessels[vid].name
+            v._cpr_last_path = path
+            if hasattr(v, "_ct_mode_auto"):
+                v._ct_mode_auto("coronary")
+            self.coronary_overlay_refresh()
+            self.refresh_ct_mode_bars()
+        except Exception:                                # noqa: BLE001
+            traceback.print_exc()
+
+    def _cpr_drop_to_tree(self, path: str) -> str:
+        """A single dropped .cpr.json: loaded into the Coronary Tree panel
+        (opened, tabbed with Studies) — or found there when it is in the
+        tree already (same file, or the same name). Returns its vid, "" when
+        it could not be put there."""
+        import json
+        import os
+        try:
+            w = self._open_coronary_tree()
+            if w is None or not hasattr(w, "_load_cpr_paths"):
+                return ""
+            key = os.path.normcase(os.path.abspath(path))
+
+            def find():
+                b = w._bundle()
+                for vid, pp in (b.get("paths") or {}).items():
+                    if pp and vid in w._tree.vessels and os.path.normcase(
+                            os.path.abspath(pp)) == key:
+                        return vid
+                return ""
+            with open(path, "r", encoding="utf-8") as f:
+                ser = (json.load(f).get("series") or {})
+            uid = ser.get("series_uid", "") or ""
+            if uid and hasattr(w, "uid_for_series"):
+                u = w.uid_for_series(uid)
+                if u:
+                    w._use_uid(u)
+            vid = find()
+            if not vid:
+                w._load_cpr_paths([path])
+                vid = find()
+            if not vid:                       # skipped: the name is there
+                nm = os.path.splitext(
+                    os.path.splitext(os.path.basename(path))[0])[0]
+                vid = next((k for k, v in w._tree.vessels.items()
+                            if v.name == nm), "")
+            if vid and hasattr(w, "_set_overlay"):
+                w._set_overlay(True)          # the other lines on the CT
+            return vid
+        except Exception:                                # noqa: BLE001
+            traceback.print_exc()
+            return ""
 
     def _prompt_cpr_ct(self, uid: str, data: dict, start_dir: str = "") -> None:
         """Ask the user for the source-CT folder (the 3-D CT the short-axis was
@@ -5847,10 +5920,15 @@ class MainWindow(QMainWindow):
         ready = v is not None and (getattr(v, "_image", None) is not None
                                    or getattr(v, "_vol", None) is not None)
         if shown and ready and hasattr(v, "apply_cpr_data"):
+            dp = data.get("_drop_path") if isinstance(data, dict) else None
+            if dp:
+                data = {k: x for k, x in data.items() if k != "_drop_path"}
             try:
-                v.apply_cpr_data(data)
+                ok = v.apply_cpr_data(data)
             except Exception:                            # noqa: BLE001
-                pass
+                ok = False
+            if dp and ok:
+                self._cpr_drop_edit(v, dp)
             return
         if attempt < 40:                                 # ~12 s
             QTimer.singleShot(

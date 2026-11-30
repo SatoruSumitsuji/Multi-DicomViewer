@@ -3604,8 +3604,16 @@ class CPRMixin:
                 from multi_dicomviewer.core.cpr_autoextend import (
                     manual_params)
                 try:
+                    from multi_dicomviewer.core import settings as _st
+                    _sp = float(_st.load_coronary_params().get(
+                        "cpr_ctrl_mm", 5))
+                except Exception:                        # noqa: BLE001
+                    _sp = 5.0
+                try:
+                    # new edit points 自動CPR編集点距離 apart (user
+                    # 2026-11-30: 5 mm)
                     res = extend_vessel(self._vol, self._dims, p3,
-                                        prm=manual_params(),
+                                        prm=manual_params(ctrl_mm=_sp),
                                         cancel=pg.cancelled,
                                         progress=pg.update,
                                         on_step=on_step, guided=guided,

@@ -257,8 +257,9 @@ check("自動追跡 offered on the distal edit point only",
 res = h._cpr_autotrack("B", 0)
 m = h._measures["B"][0]
 check("viewer: the line is extended in place (one undo step)",
-      len(m["pts3d"]) > 15 and len(m["pts"]) == len(m["pts3d"])
-      and m["pts3d"][-1][2] > 72 and len(h.undo) == 1)
+      # (edit points 5 mm apart since 2026-11-30, were 3 mm)
+      len(m["pts3d"]) > 9 and len(m["pts"]) == len(m["pts3d"])
+      and m["pts3d"][-1][2] > 72 and len(h.undo) == 1, len(m["pts3d"]))
 check("viewer: saved + its branch registered on it",
       h.saved == 1 and ("branches", p01, 1) in h.sh.calls
       and res["branches"] == ["x1"], h.sh.calls)
