@@ -1376,6 +1376,17 @@ class _Overlay(QWidget):
                 ax_, ay_ = v._cpr_offset_to_screen(*a)
                 bx_, by_ = v._cpr_offset_to_screen(*b)
                 p.drawLine(QPointF(ax_, ay_), QPointF(bx_, by_))
+        bpoly, bnear, bfar = v._cpr_branch_section_2d()   # 側枝候補
+        if bpoly:
+            p.setPen(QPen(QColor(*v._CPR_BRANCH_RGB, 150), 1.4))
+            pts_ = [QPointF(*v._cpr_offset_to_screen(*q)) for q in bpoly]
+            for q0, q1 in zip(pts_[:-1], pts_[1:]):
+                p.drawLine(q0, q1)
+        for pts_, a_, r_ in ((bnear, 255, 8.0), (bfar, 140, 5.0)):
+            p.setPen(QPen(QColor(*v._CPR_BRANCH_RGB, a_), 2.0))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            for q in pts_:
+                p.drawEllipse(QPointF(*v._cpr_offset_to_screen(*q)), r_, r_)
         markers = v._cpr_marker_geom()
         if markers:
             for _ci, (du, dv) in markers:
@@ -3615,6 +3626,18 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         x, y = ev["x"], ev["y"]
         self._last = (x, y)
         self._spin_prev = None
+        # 側枝候補 (user 2026-11-30): Draw(延長) on the short axis — a
+        # left-click sets a candidate point on this section, a right-click
+        # confirms + saves it (before every other short-axis action; Alt =
+        # the view tools)
+        if (key == "A" and self._cpr is not None and self._cpr_branch_on()
+                and "Alt" not in (ev.get("modifiers") or ())
+                and self._drag_btn in (1, 2)):
+            _du, _dv = self._cpr_screen_to_offset(x, y)
+            if self._cpr_branch_press(self._drag_btn == 1,
+                                      self._drag_btn == 2, _du, _dv):
+                self._reset_pointer_state()
+                return
         # MV+Apex / AoV Auto: remember a left press — its release without a drag
         # is the pick (see _on_up); drags still run the tool.
         if self._drag_btn == 1 and not self._vr_on.get(key):
@@ -20195,6 +20218,10 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._cpr_autotree_btn.clicked.connect(
             lambda _c=False: self._coro_auto_tree())
         row.addWidget(self._cpr_autotree_btn)
+        # 全自動抽出: hidden for now (user 2026-11-30: 全自動抽出 is not
+        # used for a while; the row had too many buttons). The button,
+        # its handler and the algorithm are kept - show it again here.
+        self._cpr_autotree_btn.setVisible(False)
         # 側枝抽出 (user 2026-11-25): every unconnected branch line traced
         # PROXIMALLY to the tree in one go (after 全自動抽出).
         self._cpr_batch_btn = FitButton(t("側枝抽出"))
@@ -20269,6 +20296,10 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             "線の始点から取ります。"))
         self._rca_space_btn.toggled.connect(self._rca_space_show_toggle)
         row.addWidget(self._rca_space_btn)
+        # RCA想定空間: hidden for now (user 2026-11-30: 全自動抽出 is not
+        # used for a while; the row had too many buttons). The button,
+        # its handler and the algorithm are kept - show it again here.
+        self._rca_space_btn.setVisible(False)
         # LCA想定空間 (user 2026-11-29): where the LAD / LCX lines may run
         # (the Epi band + round the LCA ostia), dotted light blue; may be
         # shown together with the RCA space
@@ -20284,6 +20315,10 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             "RCA想定空間と同時に表示できます。"))
         self._lca_space_btn.toggled.connect(self._lca_space_show_toggle)
         row.addWidget(self._lca_space_btn)
+        # LCA想定空間: hidden for now (user 2026-11-30: 全自動抽出 is not
+        # used for a while; the row had too many buttons). The button,
+        # its handler and the algorithm are kept - show it again here.
+        self._lca_space_btn.setVisible(False)
         # 腔除外: seed a bright chamber (LV/RV) to exclude from the lumen snap.
         self._cpr_excl_btn = FitButton(t("腔除外"))
         self._cpr_excl_btn.setCheckable(True)

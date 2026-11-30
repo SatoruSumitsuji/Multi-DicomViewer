@@ -1815,8 +1815,8 @@ class CoronaryTreeWindow(SnapDock):
 
     def _on_item_double_clicked(self, item, _col=0):
         """Double-click a vessel row → SELECT + highlight it on the image (rename is
-        on the right-click menu now). Further editing is via the IMAGE line's
-        right-click (Resume / 上書き保存). A CT-group header double-click is ignored."""
+        on the right-click menu now); on the vessel NAME → 編集 at once (user
+        2026-11-30, edit_row_ask). A CT-group header double-click is ignored."""
         if item is None or item.data(0, _GRP_ROLE):
             return
         vid = item.data(0, _UID_ROLE)
@@ -1832,6 +1832,9 @@ class CoronaryTreeWindow(SnapDock):
             v = self._tree.vessels.get(vid)
             if v is not None:
                 self._set_fin_traced(sel, not v.fin_traced)
+            return
+        if _col == _C_NAME:
+            self.edit_row_ask(vid)               # the name → 編集
             return
         self.vesselSelected.emit(vid)        # re-highlight the selected vessel
         self._push_overlay()
@@ -1885,6 +1888,38 @@ class CoronaryTreeWindow(SnapDock):
         sh = self._shell
         if sh is not None and hasattr(sh, "coronary_resume_edit"):
             sh.coronary_resume_edit(vid)
+
+    def edit_row_ask(self, vid: str) -> None:
+        """The vessel name double-clicked (user 2026-11-30): 編集 on it at
+        once. Another CPR line open for editing → 「編集中のCPR線があります。
+        保存して編集対象を変更しますか？」 Yes = that line saved (SaveNext:
+        to its own file / the next serial) and closed, then this one opened;
+        No = nothing changes."""
+        if vid not in self._tree.vessels:
+            return
+        v = self._source_viewer()
+        cur = self.editing_vid()
+        if cur == vid:                           # this one is open already
+            self.select_row(vid)
+            return
+        busy = bool(cur) or (v is not None
+                             and getattr(v, "_cpr", None) is not None)
+        if busy:
+            ans = QMessageBox.question(
+                self, t("編集"),
+                t("編集中のCPR線があります。保存して編集対象を変更しますか？"),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No)
+            if ans != QMessageBox.StandardButton.Yes:
+                return                           # No: left as it is
+            if v is None or not v._cpr_register_to_tree(rearm=False):
+                return                           # not saved: nothing changes
+            try:
+                v._cpr_resume_auto_restore()     # as Save&Exit
+                v._coronary_exit()
+            except Exception:                            # noqa: BLE001
+                pass
+        self.edit_row(vid)
 
     def edit_end(self) -> None:
         """The tree's right-click ▸ 編集終了 (user 2026-11-30): the line

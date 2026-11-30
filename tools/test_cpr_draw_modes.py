@@ -49,6 +49,26 @@ check("two Draw buttons: Draw(範囲内) / Draw(延長), checkable",
       v._cpr_draw_btn is not None and v._cpr_draw_ext_btn is not None
       and v._cpr_draw_btn.isCheckable() and v._cpr_draw_ext_btn.isCheckable())
 
+# user 2026-11-30: 全自動抽出 / RCA想定空間 / LCA想定空間 hidden (the
+# buttons, their handlers and the algorithm kept)
+v._cpr_wrap.show()
+v._coronary_sync_ui()
+check("全自動抽出 / RCA想定空間 / LCA想定空間 hidden on the CPR row",
+      all(b is not None and b.isHidden() for b in (
+          v._cpr_autotree_btn, v._rca_space_btn, v._lca_space_btn)))
+check("… still built and wired (to show again later)",
+      v._cpr_autotree_btn.receivers(v._cpr_autotree_btn.clicked) > 0
+      and v._rca_space_btn.receivers(v._rca_space_btn.toggled) > 0
+      and hasattr(v, "_coro_auto_tree"))
+check("… 側枝抽出 / 中心点補正 still shown",
+      not v._cpr_batch_btn.isHidden() and not v._cpr_recentre_btn.isHidden())
+_ps = (Path(__file__).resolve().parents[1] / "multi_dicomviewer/viewers"
+       / "ct_viewer_pygfx.py").read_text(encoding="utf-8")
+check("pygfx viewer: the same three hidden",
+      all(f"self.{b}.setVisible(False)" in _ps for b in (
+          "_cpr_autotree_btn", "_rca_space_btn", "_lca_space_btn")))
+v._cpr_wrap.hide()
+
 # arm / disarm without an image: stand-in for _coronary_draw's toggle
 calls = []
 

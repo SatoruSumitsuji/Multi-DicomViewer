@@ -1175,6 +1175,23 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
                 self._meas_drag = False
                 o._coro_end_menu(self._which, _px, _py)
                 return
+        # 側枝候補 (user 2026-11-30): Draw(延長) on the short axis — a
+        # left-click sets a candidate point on this section, a right-click
+        # confirms + saves it (before the edit-point grab; Alt = view tools)
+        if (self._which == "A" and self._owner._cpr is not None
+                and self._owner._cpr_branch_on()
+                and not (e.modifiers() & Qt.KeyboardModifier.AltModifier)
+                and e.button() in (Qt.MouseButton.LeftButton,
+                                   Qt.MouseButton.RightButton)):
+            _du, _dv = self._owner._disp_to_world(
+                "A", e.position().x(), e.position().y())
+            if self._owner._cpr_branch_press(
+                    e.button() == Qt.MouseButton.LeftButton,
+                    e.button() == Qt.MouseButton.RightButton, _du, _dv):
+                self._last = None
+                self._cross = False
+                self._meas_drag = False
+                return
         # Short-axis (CPR) pane: a left-press on a control-point marker grabs it
         # to fine-tune the pseudo-centre in the cross-section (highest priority).
         if (e.button() == Qt.MouseButton.LeftButton
@@ -3946,6 +3963,10 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._cpr_autotree_btn.clicked.connect(
             lambda _c=False: self._coro_auto_tree())
         row.addWidget(self._cpr_autotree_btn)
+        # 全自動抽出: hidden for now (user 2026-11-30: 全自動抽出 is not
+        # used for a while; the row had too many buttons). The button,
+        # its handler and the algorithm are kept - show it again here.
+        self._cpr_autotree_btn.setVisible(False)
         # 側枝抽出 (user 2026-11-25): every unconnected branch line traced
         # PROXIMALLY to the tree in one go (after 全自動抽出).
         self._cpr_batch_btn = FitButton(t("側枝抽出"))
@@ -4020,6 +4041,10 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             "線の始点から取ります。"))
         self._rca_space_btn.toggled.connect(self._rca_space_show_toggle)
         row.addWidget(self._rca_space_btn)
+        # RCA想定空間: hidden for now (user 2026-11-30: 全自動抽出 is not
+        # used for a while; the row had too many buttons). The button,
+        # its handler and the algorithm are kept - show it again here.
+        self._rca_space_btn.setVisible(False)
         # LCA想定空間 (user 2026-11-29): where the LAD / LCX lines may run
         # (the Epi band + round the LCA ostia), dotted light blue; may be
         # shown together with the RCA space
@@ -4035,6 +4060,10 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             "RCA想定空間と同時に表示できます。"))
         self._lca_space_btn.toggled.connect(self._lca_space_show_toggle)
         row.addWidget(self._lca_space_btn)
+        # LCA想定空間: hidden for now (user 2026-11-30: 全自動抽出 is not
+        # used for a while; the row had too many buttons). The button,
+        # its handler and the algorithm are kept - show it again here.
+        self._lca_space_btn.setVisible(False)
         # 腔除外 / 除外クリア buttons REMOVED (user 2026-10-22): a coronary lumen is
         # itself contrast-bright (HU 200–1000), so a chamber flood by HU threshold
         # risks grabbing the proximal coronary too, and the Snap already auto-rejects
@@ -22073,7 +22102,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         slab = self._cpr_map_slab_section_2d()     # its slab faces (点線 25 %)
         forks = self._cpr_fork_label_pts("A")      # fork candidates (rings)
         srch = self._cpr_search_ring_2d()          # Auto-Track search range
-        if hollow or gap or epi or rsp or lsp or mapl or forks or srch:
+        bpoly, bnear, bfar = self._cpr_branch_section_2d()   # 側枝候補
+        if (hollow or gap or epi or rsp or lsp or mapl or forks or srch
+                or bnear or bfar):
             dpr = max(1.0, p.canvas.devicePixelRatioF())
             ps = p.ren.GetActiveCamera().GetParallelScale()
             h_phys = max(1.0, p.canvas.height() * dpr)
@@ -22106,6 +22137,16 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                                      ring_r_world * 2.2)
                 rings = list(rings) + list(fr)
                 cols += [self._CPR_FORK_RGB + (255,)] * len(fr)
+            if bnear or bfar:                    # 側枝候補: its points + line
+                if bpoly:
+                    rings = list(rings) + [list(bpoly)]
+                    cols += [self._CPR_BRANCH_RGB + (150,)]
+                bn = _ring_polylines(bnear, ring_r_world * 1.6) if bnear \
+                    else []
+                bf = _ring_polylines(bfar, ring_r_world) if bfar else []
+                rings = list(rings) + list(bn) + list(bf)
+                cols += ([self._CPR_BRANCH_RGB + (255,)] * len(bn)
+                         + [self._CPR_BRANCH_RGB + (140,)] * len(bf))
             p.meas_pts_off_mapper.SetInputData(_colored_multi_pd(rings, cols))
         else:
             p.meas_pts_off_mapper.SetInputData(vtkPolyData())

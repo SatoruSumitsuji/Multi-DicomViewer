@@ -334,5 +334,82 @@ check("… 編集終了 → saved to its file and closed (Save&Exit)",
       tw2.calls)
 FakeMenu.pick = None
 
+# ---- (user 2026-11-30) the vessel NAME double-clicked → 編集 ---------------
+TW2._on_item_double_clicked = ctw.CoronaryTreeWindow._on_item_double_clicked
+TW2.edit_row_ask = ctw.CoronaryTreeWindow.edit_row_ask
+V = type(tw2.viewer)
+V._cpr = None
+V.saved_ok = True
+
+
+def _reg(self, save_as=False, rearm=True):
+    tw2.calls.append(("savenext", self._coro_edit_vid, rearm))
+    return self.saved_ok
+
+
+def _exit(self):
+    tw2.calls.append(("exit",))
+    self._coro_edit_vid = ""
+    self._cpr = None
+
+
+V._cpr_register_to_tree = _reg
+V._cpr_resume_auto_restore = lambda self: None
+V._coronary_exit = _exit
+asked = []
+ANS = {"v": ctw.QMessageBox.StandardButton.No}
+
+
+def _q(*a, **k):
+    asked.append(a[2] if len(a) > 2 else "")
+    return ANS["v"]
+
+
+ctw.QMessageBox.question = staticmethod(_q)
+tw2.viewer._coro_edit_vid = ""
+tw2.calls.clear()
+tw2._on_item_double_clicked(tw2.items["a1"], ctw._C_NAME)
+check("name double-click, nothing being edited: 編集 at once (no question)",
+      tw2.calls == [("mode", "coronary"), ("resume", "a1")] and not asked
+      and tw2.selected_vid() == "a1", (tw2.calls, asked))
+tw2.calls.clear()
+tw2._on_item_double_clicked(tw2.items["a1"], ctw._C_NAME)
+check("… on the line already being edited: nothing asked, nothing redone",
+      tw2.calls == [] and not asked, tw2.calls)
+tw2._on_item_double_clicked(tw2.items["a2"], ctw._C_NAME)
+check("… another line being edited: 「編集中のCPR線があります…」 asked",
+      asked == [t("編集中のCPR線があります。保存して編集対象を変更しますか？")],
+      asked)
+check("… No: nothing saved, the edit stays on the first line",
+      tw2.calls == [] and tw2.editing_vid() == "a1", tw2.calls)
+ANS["v"] = ctw.QMessageBox.StandardButton.Yes
+tw2._on_item_double_clicked(tw2.items["a2"], ctw._C_NAME)
+check("… Yes: the first saved (SaveNext), closed, then the new one opened",
+      tw2.calls == [("savenext", "a1", False), ("exit",),
+                    ("mode", "coronary"), ("resume", "a2")]
+      and tw2.editing_vid() == "a2", tw2.calls)
+tw2.calls.clear()
+V.saved_ok = False
+tw2._on_item_double_clicked(tw2.items["a1"], ctw._C_NAME)
+check("… Yes but the save did not go through: nothing changes",
+      tw2.calls == [("savenext", "a2", False)]
+      and tw2.editing_vid() == "a2", tw2.calls)
+V.saved_ok = True
+tw2.calls.clear()
+tw2.viewer._coro_edit_vid = ""
+tw2.viewer._cpr = {"src": "B"}               # a new line open, not saved
+asked.clear()
+tw2._on_item_double_clicked(tw2.items["a1"], ctw._C_NAME)
+check("… a short-axis open on an unsaved line counts as being edited too",
+      len(asked) == 1 and tw2.calls[:2] == [("savenext", "", False),
+                                            ("exit",)]
+      and tw2.calls[-1] == ("resume", "a1"), tw2.calls)
+tw2.calls.clear()
+tw2.viewer._coro_edit_vid = ""
+tw2.vesselSelected = type("S", (), {"emit": lambda self, x: None})()
+tw2._on_item_double_clicked(tw2.items["a2"], ctw._C_ROLE)
+check("double-click on another column (Role): no 編集",
+      not any(c[0] == "resume" for c in tw2.calls), tw2.calls)
+
 print("ALL PASS" if not fails else f"FAILED: {fails}")
 sys.exit(1 if fails else 0)

@@ -1189,6 +1189,18 @@ class CPRMixin:
         armed). Each finished line keeps the mode it was drawn in."""
         mode = mode if mode in self._CPR_DRAW_MODES else "range"
         armed = bool(getattr(self, "_coronary_mpr_pending", False))
+        # 側枝候補 (user 2026-11-30): Draw(延長) while a short-axis is open
+        # does not leave it — side-branch candidates are clicked ON the
+        # short axis (the same button again ends it)
+        if mode == "extend" and self._cpr is not None and not armed:
+            if self._cpr_branch_on():
+                self._cpr_branch_cancel()
+            else:
+                self._cpr_branch_start()
+            self._coronary_sync_ui()
+            return
+        if self._cpr_branch_on():
+            self._cpr_branch_cancel()
         same = self._cpr_draw_mode_get() == mode
         self._cpr_draw_mode = mode
         if armed and not same:
@@ -1196,8 +1208,208 @@ class CPRMixin:
             return
         self._coronary_draw()                    # arm / disarm
 
+    # ---- 側枝候補 on the short axis (user 2026-11-30) -------------------------
+    #: colour of the side-branch candidate's points / line
+    _CPR_BRANCH_RGB = (255, 70, 200)
+    #: a candidate point this close (mm) to the shown section is "on" it
+    _CPR_BRANCH_NEAR_MM = 1.0
+
+    def _cpr_branch_on(self) -> bool:
+        """側枝候補 is armed on the short-axis open now."""
+        b = getattr(self, "_cpr_branch", None)
+        return bool(b) and self._cpr is not None and b.get("cpr") is self._cpr
+
+    def _cpr_branch_start(self) -> None:
+        self._cpr_branch = {"cpr": self._cpr, "pts3d": []}
+        self._cpr_autotrack_hint(t(
+            "側枝候補：短軸で側枝の起始部をクリックし、短軸を送って側枝の断面を"
+            "クリック（2点以上）→ 右クリックで確定・保存。もう一度 Draw(延長) "
+            "で終了"))
+
+    def _cpr_branch_cancel(self) -> None:
+        """側枝候補 off; the points not confirmed are dropped."""
+        self._cpr_branch_draft_drop()
+        self._cpr_branch = None
+        self._cpr_branch_redraw()
+
+    def _cpr_branch_tidy(self) -> None:
+        """The short-axis it was armed on is gone → drop it quietly."""
+        b = getattr(self, "_cpr_branch", None)
+        if b and not self._cpr_branch_on():
+            self._cpr_branch_draft_drop()
+            self._cpr_branch = None
+
+    def _cpr_branch_map_pane(self):
+        c = self._cpr or {}
+        k = c.get("src")
+        return k if k in ("A", "B") and k != "A" else "B"
+
+    def _cpr_branch_draft_drop(self) -> None:
+        for k in ("A", "B"):
+            lst = (getattr(self, "_measures", None) or {}).get(k)
+            if lst and any(m.get("_cpr_branch_draft") for m in lst):
+                lst[:] = [m for m in lst if not m.get("_cpr_branch_draft")]
+                try:
+                    self._redraw_meas(k)
+                except Exception:                        # noqa: BLE001
+                    pass
+
+    def _cpr_branch_draft_show(self) -> None:
+        """The candidate on the right (map) pane too, as a plain polyline
+        (removed when it is confirmed / dropped)."""
+        b = getattr(self, "_cpr_branch", None) or {}
+        p3 = b.get("pts3d") or []
+        k = self._cpr_branch_map_pane()
+        lst = self._measures.get(k)
+        if lst is None:
+            return
+        lst[:] = [m for m in lst if not m.get("_cpr_branch_draft")]
+        if len(p3) >= 2:
+            try:
+                pts = [self._world3d_to_out(k, q) for q in p3]
+            except Exception:                            # noqa: BLE001
+                pts = []
+            if len(pts) >= 2:
+                lst.append({"type": "polyline", "pts": pts,
+                            "pts3d": [list(map(float, q)) for q in p3],
+                            "_cpr_branch_draft": True})
+        try:
+            self._redraw_meas(k)
+        except Exception:                                # noqa: BLE001
+            pass
+
+    def _cpr_branch_redraw(self) -> None:
+        if self._cpr is None:
+            return
+        try:
+            self._cpr_ctrl_markers_redraw()      # short axis (+ map trace)
+        except Exception:                                # noqa: BLE001
+            pass
+
+    def _cpr_branch_section_2d(self):
+        """The candidate on the current short-axis section, pane A in-plane
+        mm: (polyline [(du, dv)…] (the points projected, [] for < 2), the
+        points ON this section, the others). Empty when off."""
+        if not self._cpr_branch_on():
+            return [], [], []
+        p3 = self._cpr_branch.get("pts3d") or []
+        if not p3:
+            return [], [], []
+        try:
+            o, u, vv, n = self._cpr_frame()
+        except Exception:                                # noqa: BLE001
+            return [], [], []
+        o, u, vv, n = (np.asarray(a, float) for a in (o, u, vv, n))
+        poly, near, far = [], [], []
+        for q in p3:
+            d = np.asarray(q, float) - o
+            xy = (float(d @ u), float(d @ vv))
+            poly.append(xy)
+            (near if abs(float(d @ n)) <= self._CPR_BRANCH_NEAR_MM
+             else far).append(xy)
+        return (poly if len(poly) >= 2 else []), near, far
+
+    def _cpr_branch_press(self, left, right, du, dv) -> bool:
+        """A press on the short axis while 側枝候補 is on. Left = a point at
+        the clicked spot of this section; right = confirm + save (≥ 2
+        points). True = handled (the usual short-axis action skipped)."""
+        if not self._cpr_branch_on():
+            return False
+        p3 = self._cpr_branch["pts3d"]
+        if left:
+            p3.append(np.asarray(self._cpr_offset_to_world3d(du, dv), float))
+            self._cpr_branch_draft_show()
+            self._cpr_branch_redraw()
+            self._cpr_autotrack_hint(t(
+                "側枝候補：{n} 点（短軸を送って次の点・右クリックで確定）",
+                n=len(p3)))
+            return True
+        if right:
+            if not p3:
+                return False                     # the usual menu
+            if len(p3) < 2:
+                self._cpr_autotrack_hint(t(
+                    "側枝候補：短軸を送って側枝の断面をもう1点クリックしてから"
+                    "右クリックで確定してください"))
+                return True
+            self._cpr_branch_confirm()
+            return True
+        return False
+
+    def _cpr_branch_confirm(self):
+        """The candidate confirmed: saved at once as a Draw(延長) line (=
+        SaveNext of it; 側枝抽出 draws it, connected where its start lies on
+        a line, extended from its end). The short-axis stays as it is;
+        側枝候補 stays on for the next one. Returns the path or None."""
+        p3 = [np.asarray(q, float) for q in self._cpr_branch["pts3d"]]
+        path = self._cpr_branch_save(p3)
+        if not path:
+            return None                          # kept: confirm again
+        import os
+        self._cpr_branch["pts3d"] = []
+        self._cpr_branch_draft_drop()
+        self._cpr_branch_redraw()
+        self._cpr_autotrack_hint(t(
+            "側枝候補を保存しました（{f}）。続けて次の側枝を設定できます",
+            f=os.path.basename(path)))
+        return path
+
+    def _cpr_branch_save(self, p3):
+        """Write the candidate *p3* as a new serial .cpr.json (Draw(延長),
+        側枝抽出 pending) and register it in the Coronary Tree — WITHOUT
+        touching the short-axis open now (the line being edited, its file,
+        its unsaved changes). Returns the path or None."""
+        import os
+        if len(p3) < 2:
+            return None
+        k = self._cpr_branch_map_pane()
+        hl = self._cpr_headless_state(k, {"pts3d": p3})
+        if hl is None:
+            return None
+        last = getattr(self, "_cpr_last_path", "") or ""
+        d = self._cpr_next_dir()
+        if not d and last and os.path.isdir(os.path.dirname(last)):
+            d = os.path.dirname(last)            # the edited line's folder
+        if not d:
+            d = self._cpr_next_pick_dir()
+        if not d:
+            return None
+        data = {
+            "format": "MDV-CPR", "version": 1, "type": "cpr",
+            "series": (self._lv_series_meta()
+                       if hasattr(self, "_lv_series_meta") else {}),
+            "src_dir": (self._lv_series_dir()
+                        if hasattr(self, "_lv_series_dir") else ""),
+            **hl,
+            "auto_traced": False, "draw_mode": "extend",
+            "batch_pending": True,
+        }
+        path = os.path.join(d, self._cpr_next_serial(d) + ".cpr.json")
+        try:
+            ok = self._cpr_write(path, data, quiet=True)
+        finally:
+            self._cpr_last_path = last           # the edited line's file stays
+        if not ok:
+            return None
+        self._cpr_plan_precompute({"pts3d": [list(map(float, q))
+                                             for q in p3]})
+        name = os.path.basename(path)[:-len(".cpr.json")]
+        shell = self.window() if hasattr(self, "window") else None
+        if shell is not None and hasattr(shell, "coronary_register_cpr"):
+            try:
+                shell.coronary_register_cpr(data, name, path)
+            except Exception:                            # noqa: BLE001
+                pass
+        try:
+            self.window().statusBar().showMessage(
+                t("保存：{p}", p=os.path.basename(path)), 6000)
+        except Exception:                                # noqa: BLE001
+            pass
+        return path
+
     def _cpr_draw_btns_sync(self, pend, off_sty) -> None:
         """Draw(範囲内) / Draw(延長): the armed mode's button checked + red."""
+        self._cpr_branch_tidy()                  # its short-axis was left
         sty = getattr(self, "_LV_STY", None) or {}
         md = self._cpr_draw_mode_get()
         for b, mode in ((getattr(self, "_cpr_draw_btn", None), "range"),
@@ -1205,6 +1417,8 @@ class CPRMixin:
             if b is None:
                 continue
             on = bool(pend) and md == mode
+            if mode == "extend" and self._cpr_branch_on():
+                on = True                        # 側枝候補 on the short axis
             b.blockSignals(True)
             b.setChecked(on)
             b.blockSignals(False)
