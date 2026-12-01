@@ -120,6 +120,9 @@ class TW:
     def _on_selection(self):
         self.selcalls += 1
 
+    def editing_vid(self):           # (no line being edited)
+        return ""
+
     def _push_overlay(self):
         self.pushed += 1
 
@@ -231,6 +234,10 @@ class TW2:
     editing_vid = ctw.CoronaryTreeWindow.editing_vid
     edit_row = ctw.CoronaryTreeWindow.edit_row
     edit_end = ctw.CoronaryTreeWindow.edit_end
+    can_edit_vid = ctw.CoronaryTreeWindow.can_edit_vid
+    _tell = ctw.CoronaryTreeWindow._tell
+    _EDIT_LOCK_MSG = ctw.CoronaryTreeWindow._EDIT_LOCK_MSG
+    _EDIT_ONLY_SEL_MSG = ctw.CoronaryTreeWindow._EDIT_ONLY_SEL_MSG
 
     def __init__(self):
         self._tree_w = QTreeWidget()
@@ -245,6 +252,7 @@ class TW2:
         self.pushed = 0
         self.calls = []
         tw = self
+        self._hint = QtW.QLabel()
 
         class _V:                                # the source viewer
             _coro_edit_vid = ""
@@ -326,8 +334,8 @@ check("… while it is edited: 編集 greyed on it, 編集終了 enabled",
       not FakeMenu.seen[-1][2].enabled and FakeMenu.seen[-1][3].enabled)
 tw2._tree_w.itemAt = lambda pos: tw2.items["a1"]
 tw2._menu(QPoint(0, 0))
-check("… 編集 still offered on another row",
-      FakeMenu.seen[-1][2].enabled)
+check("… 編集 greyed on another row while one is edited (user 2026-12-01)",
+      not FakeMenu.seen[-1][2].enabled)
 FakeMenu.pick = t("編集終了")
 tw2.calls.clear()
 tw2._menu(QPoint(0, 0))
@@ -353,6 +361,7 @@ def _q(*a, **k):
 ctw.QMessageBox.question = staticmethod(_q)
 tw2.viewer._coro_edit_vid = ""
 tw2.calls.clear()
+tw2.select_row("a1")                         # (the double-click's 1st click)
 tw2._on_item_double_clicked(tw2.items["a1"], ctw._C_NAME)
 check("name double-click, nothing being edited: 編集 at once (no question)",
       tw2.calls == [("mode", "coronary"), ("resume", "a1")] and not asked
@@ -366,14 +375,18 @@ tw2.calls.clear()
 tw2.edit_row("a2")                            # the right-click ▸ 編集
 menu_calls = list(tw2.calls)
 tw2.viewer._coro_edit_vid = "a1"
+tw2.select_row("a1")
 tw2.calls.clear()
+tw2.select_row("a2")                         # (held: a1 is being edited)
 tw2._on_item_double_clicked(tw2.items["a2"], ctw._C_NAME)
-check("… another line being edited: the same as right-click ▸ 編集, "
-      "no question", tw2.calls == menu_calls and not asked
-      and tw2.editing_vid() == "a2", (tw2.calls, menu_calls, asked))
+check("… another line being edited: not opened until that edit ends "
+      "(user 2026-12-01), no question", tw2.calls == [] and not asked
+      and tw2.editing_vid() == "a1" and tw2.selected_vid() == "a1",
+      (tw2.calls, asked))
 tw2.calls.clear()
 tw2.viewer._coro_edit_vid = ""
 tw2.viewer._cpr = {"src": "B"}               # a new line open, not saved
+tw2.select_row("a1")
 tw2._on_item_double_clicked(tw2.items["a1"], ctw._C_NAME)
 check("… a short-axis open: the same as right-click ▸ 編集, no question",
       tw2.calls == [("mode", "coronary"), ("resume", "a1")] and not asked,

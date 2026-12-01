@@ -935,6 +935,8 @@
   "線を血管の外まで伸ばしてください（端が内腔の中です）。": "Extend the line beyond the vessel (an end is inside the lumen).",
   "編集": "Edit",
   "編集 (Edit)": "Edit",
+  "編集できるのは選択中の線（1本）だけです。先にその線を選択してください。": "Only the selected line (one) can be edited. Select that line first.",
+  "編集中です。Exit / Save&Exit / SaveNext / 編集終了 / 選択を解除 のどれかで編集を終えてから、ほかの線を選んでください。": "A line is being edited. End the edit with Exit / Save&Exit / SaveNext / End edit / Deselect before selecting another line.",
   "編集中の CPR 線をここで2本に分けます（編集内容は先に保存されます）。手前側が元の線のまま編集を続け、先の側は連番の新しい線になります": "Splits the CPR line being edited into two here (the edits are saved first). The proximal part stays the original line and its editing goes on; the distal part becomes a new line with the next serial name",
   "編集中の変更は保存されていません。変更を破棄して編集を終了しますか？": "The changes being edited are not saved. Discard them and leave the edit?",
   "編集中の短軸がありません（先に『編集』してください）。": "No short axis is being edited ('Edit' one first).",
@@ -1091,6 +1093,7 @@
   "（停止しました。残りの線は未処理です）": "(Stopped. The remaining lines were not processed.)",
   "（削除された親の子は未接続に戻ります）": "(children of deleted parents become unconnected)",
   "（未接続 {n}）": "(unconnected {n})",
+  "（選択中の線だけ編集できます）": "(Only the selected line can be edited)",
   "📏 計測中（視点操作は Alt）": "📏 Measuring (view control: Alt)",
   "🔍 拡大": "🔍 Zoom"
 }

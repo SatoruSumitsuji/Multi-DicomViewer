@@ -253,7 +253,39 @@ def _col_delegate_cls():
             vid = index.siblingAtColumn(0).data(_UID_ROLE)
             if self.on_commit is not None and vid:
                 self.on_commit(vid, editor.text())
+
+        def paint(self, painter, option, index):
+            """A selected row reads at a glance (user 2026-12-01: the light
+            grey + thin pale-blue bar was hard to see): a darker blue-grey
+            background across the row and a near-black bar, wider, at the
+            very left (also under the fold / indent area)."""
+            from PyQt6.QtCore import QRect
+            from PyQt6.QtWidgets import QStyle, QStyleOptionViewItem
+            if not (option.state & QStyle.StateFlag.State_Selected):
+                super().paint(painter, option, index)
+                return
+            r = option.rect
+            painter.save()
+            painter.setClipping(False)
+            bg = QColor(_SEL_BG)
+            painter.fillRect(r, bg)
+            if index.column() == 0:
+                left = QRect(0, r.top(), max(0, r.left()), r.height())
+                if left.width() > 0:
+                    painter.fillRect(left, bg)   # the fold / indent area
+                painter.fillRect(QRect(0, r.top(), _SEL_BAR_W, r.height()),
+                                 QColor(_SEL_BAR))
+            painter.restore()
+            opt = QStyleOptionViewItem(option)
+            opt.state &= ~QStyle.StateFlag.State_Selected   # (our colours)
+            super().paint(painter, opt, index)
     return _ColDelegate
+
+
+#: the vessel list's selected row (user 2026-12-01: easy to see)
+_SEL_BG = "#c3d3e8"
+_SEL_BAR = "#1b2733"
+_SEL_BAR_W = 5
 
 
 class CoronaryTreeWindow(SnapDock):
@@ -1969,6 +2001,8 @@ class CoronaryTreeWindow(SnapDock):
             self._active_uid = uid
 
     def _on_selection(self):
+        if self._edit_lock_hold():               # editing: the selection stays
+            return
         self._activate_item_ct(self._tree_w.currentItem())
         self.vesselSelected.emit(self.selected_vid() or "")
         self._sync_fix_edit()                    # the selected row's CT
@@ -2041,6 +2075,10 @@ class CoronaryTreeWindow(SnapDock):
         it = self._item_for_vid(vid)
         if it is None:
             return
+        ed = self.editing_vid()
+        if ed and vid != ed:                     # end the edit first
+            self._tell(t(self._EDIT_LOCK_MSG))
+            return
         self._tree_w.clearSelection()
         self._set_current_quiet(it)
         it.setSelected(True)
@@ -2061,6 +2099,66 @@ class CoronaryTreeWindow(SnapDock):
         finally:
             tw.setAutoScroll(auto)
 
+    _EDIT_LOCK_MSG = ("編集中です。Exit / Save&Exit / SaveNext / 編集終了 / "
+                      "選択を解除 のどれかで編集を終えてから、ほかの線を"
+                      "選んでください。")
+    _EDIT_ONLY_SEL_MSG = ("編集できるのは選択中の線（1本）だけです。"
+                          "先にその線を選択してください。")
+
+    def _tell(self, msg: str) -> None:
+        """Say *msg* in the panel's hint line and the status bar (no box:
+        it follows a click)."""
+        try:
+            self._hint.setText(msg)
+        except Exception:                                # noqa: BLE001
+            pass
+        sh = self._shell
+        try:
+            if sh is not None and hasattr(sh, "statusBar"):
+                sh.statusBar().showMessage(msg, 8000)
+        except Exception:                                # noqa: BLE001
+            pass
+
+    def can_edit_vid(self, vid: str) -> bool:
+        """編集 may open *vid* (user 2026-12-01): only the selected line, and
+        only when exactly one is selected (nothing selected: any line — it
+        is selected as it opens); never while a line is being edited (that
+        edit is ended explicitly first)."""
+        if not vid or vid not in self._tree.vessels:
+            return False
+        if self.editing_vid():
+            return False
+        sel = self._selected_vids()
+        if len(sel) > 1:
+            return False
+        return not sel or sel[0] == vid
+
+    def _edit_lock_hold(self) -> bool:
+        """While a line is being edited, the list's selection stays on it
+        alone (user 2026-12-01): any other selection is put back and the
+        user told how to end the edit. True = it was put back."""
+        ed = self.editing_vid()
+        if not ed or getattr(self, "_edit_lock_busy", False):
+            return False
+        if self._selected_vids() == [ed]:
+            return False
+        it = self._item_for_vid(ed)
+        if it is None:
+            return False
+        self._edit_lock_busy = True
+        tw = self._tree_w
+        try:
+            tw.blockSignals(True)
+            tw.clearSelection()
+            self._set_current_quiet(it)
+            it.setSelected(True)
+        finally:
+            tw.blockSignals(False)
+            self._edit_lock_busy = False
+        self._push_overlay()
+        self._tell(t(self._EDIT_LOCK_MSG))
+        return True
+
     def editing_vid(self) -> str:
         """The vid of the line being edited in the source viewer ("" =
         none)."""
@@ -2073,6 +2171,10 @@ class CoronaryTreeWindow(SnapDock):
         and its line opened for editing on the image (short-axis + edit
         points, as the image line's right-click ▸ 編集)."""
         if vid not in self._tree.vessels:
+            return
+        if not self.can_edit_vid(vid):           # user 2026-12-01
+            self._tell(t(self._EDIT_LOCK_MSG) if self.editing_vid()
+                       else t(self._EDIT_ONLY_SEL_MSG))
             return
         self.select_row(vid)
         v = self._source_viewer()
@@ -2114,6 +2216,12 @@ class CoronaryTreeWindow(SnapDock):
         pushes the overlay so the image highlight matches. No-op if the vid isn't
         shown or is already current. An EMPTY *vid* clears the selection (the
         image line's 選択を解除 / Deselect) so the orange highlight goes."""
+        ed = self.editing_vid()
+        if ed and vid != ed:
+            # editing: no other line is selected, nor the selection cleared,
+            # until the edit is ended (user 2026-12-01)
+            self._tell(t(self._EDIT_LOCK_MSG))
+            return
         if not vid:
             if self._tree_w.currentItem() is not None                     or self._tree_w.selectedItems():
                 self._tree_w.clearSelection()
@@ -3468,15 +3576,18 @@ class CoronaryTreeWindow(SnapDock):
         # 選択 / 選択を解除 (user 2026-11-29): the line selected = orange on
         # the image (its right-click ▸ 編集 there); un-select from here too
         cur = self.selected_vid()
+        ed_now = self.editing_vid()
         a_sel = menu.addAction(t("選択"))
-        a_sel.setEnabled(vid is not None and vid != cur)
+        a_sel.setEnabled(vid is not None and vid != cur and not ed_now)
         a_unsel = menu.addAction(t("選択を解除"))
-        a_unsel.setEnabled(bool(cur) or bool(self._tree_w.selectedItems()))
+        a_unsel.setEnabled((bool(cur) or bool(self._tree_w.selectedItems()))
+                           and not ed_now)       # editing: 編集終了 first
         # 編集 / 編集終了 (user 2026-11-30): open the line for editing (its
         # short-axis + edit points on the image) / save it and close
         ed_vid = self.editing_vid()
         a_edit = menu.addAction(t("編集"))
-        a_edit.setEnabled(vid is not None and vid != ed_vid)
+        # only the selected line (one), not while another is edited
+        a_edit.setEnabled(vid is not None and self.can_edit_vid(vid))
         a_edit_end = menu.addAction(t("編集終了"))
         a_edit_end.setEnabled(bool(ed_vid))
         menu.addSeparator()

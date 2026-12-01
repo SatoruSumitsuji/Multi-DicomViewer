@@ -936,6 +936,18 @@ class CPRMixin:
         finally:
             self._coro_overlay = keep
 
+    def _coro_tree_win(self):
+        """The Coronary Tree panel (the shell's), or None."""
+        shell = (self._ct_mode_shell() if hasattr(self, "_ct_mode_shell")
+                 else None)
+        if shell is None and hasattr(self, "window"):
+            try:
+                shell = self.window()
+            except Exception:                            # noqa: BLE001
+                shell = None
+        return getattr(shell, "_corotree_win", None) if shell is not None \
+            else None
+
     def _cpr_tree_menu(self, which, sx, sy, mi, vid,
                        with_target: bool = False) -> None:
         """The short CPR-line menu: 編集 (Edit) / 名前を表示・非表示 (and the
@@ -950,8 +962,17 @@ class CPRMixin:
             menu.addSeparator()
         can_edit = mi is not None or (
             vid is not None and getattr(self, "_coro_resume_cb", None) is not None)
+        tw = self._coro_tree_win()
+        refused = bool(can_edit and vid is not None and tw is not None
+                       and hasattr(tw, "can_edit_vid")
+                       and not tw.can_edit_vid(vid))
+        if refused:
+            can_edit = False             # only the selected line (one)
         edit_act = menu.addAction(t("編集 (Edit)"))
         edit_act.setEnabled(can_edit)
+        if refused:
+            info = menu.addAction(t("（選択中の線だけ編集できます）"))
+            info.setEnabled(False)
         # (「ここで separate」 moved into 編集: 「ここでCPR線を分割する」 on
         # the line being edited, user 2026-11-30)
         shell = (self._ct_mode_shell() if hasattr(self, "_ct_mode_shell")
@@ -978,7 +999,9 @@ class CPRMixin:
             desel_act = menu.addAction(t("選択を解除 (Deselect)"))
             desel_act.setEnabled(any(
                 e.get("selected") for e in (getattr(self, "_coro_overlay", None)
-                                            or [])))
+                                            or []))
+                and not (tw is not None and hasattr(tw, "editing_vid")
+                         and tw.editing_vid()))
         gpos = self.pane[which].canvas.mapToGlobal(QPoint(int(sx), int(sy)))
         try:
             chosen = menu.exec(gpos)
@@ -1022,6 +1045,13 @@ class CPRMixin:
     def _cpr_tree_edit(self, which, sx, sy, mi, vid, gpos) -> None:
         """編集: the full edit menu on the line. A Coronary Tree vessel is
         resumed first (short-axis rebuilt, the vessel remembered for Save)."""
+        tw = self._coro_tree_win()
+        if (vid is not None and tw is not None and hasattr(tw, "can_edit_vid")
+                and not tw.can_edit_vid(vid)):
+            if hasattr(tw, "_tell"):     # only the selected line (one)
+                tw._tell(t(tw._EDIT_LOCK_MSG) if tw.editing_vid()
+                         else t(tw._EDIT_ONLY_SEL_MSG))
+            return
         # The tree is view-only in LVモード: editing a line → CoronaryTreeモード.
         if hasattr(self, "_ct_mode_auto"):
             self._ct_mode_auto("coronary")
