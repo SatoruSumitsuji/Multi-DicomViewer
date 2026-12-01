@@ -3004,6 +3004,19 @@ class CPRMixin:
         """Jump to the LEFTMOST (False) / RIGHTMOST (True) edit point on the bar."""
         self._cpr_jump_ctrl_end((not right) if self._cpr_bar_flipped() else right)
 
+    def _cpr_arrow_step(self, direction: str) -> bool:
+        """← / → while a short-axis is open: the seek bar one step left /
+        right = one section along the centreline (user 2026-12-01; a fast
+        move is a drag). True when claimed (the arrow's tool action is
+        skipped); ↑ / ↓ and no short-axis → False."""
+        if self._cpr is None or direction not in ("left", "right"):
+            return False
+        sl = getattr(self, "_cpr_slider", None)
+        if sl is None:
+            return False
+        sl.setValue(int(sl.value()) + (1 if direction == "right" else -1))
+        return True
+
     def cpr_key_nav(self, where: str) -> bool:
         """Shell nav keys while a CPR short-axis is open: A / F step the PREVIOUS /
         NEXT edit point, Shift+A / Shift+F jump to the FIRST / LAST — instead of

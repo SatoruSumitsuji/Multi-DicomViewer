@@ -23530,7 +23530,10 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         """Drive the currently-selected tool from an arrow key. Mapping:
         Zoom/Paging/Thick = ↑/↓ only; Move = ↑↓←→; Rotate = ↑↓←→ (orthogonal,
         about the centreline, no diagonal); Spin = →/↓ CW, ←/↑ CCW; WL = same
-        as the mouse drag (←/→ window, ↑/↓ level)."""
+        as the mouse drag (←/→ window, ↑/↓ level). A short-axis open: ←/→
+        step the seek bar one section instead (_cpr_arrow_step)."""
+        if self._cpr_arrow_step(direction):
+            return
         if self._image is None:
             return
         k = self._active_pane
