@@ -12717,11 +12717,12 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             return
         name = {"epi": "Epi", "endo": "Endo",
                 "blood": "Blood/Endo"}.get(sm, sm)
-        # Skip the "unsaved data" alert ONLY when nothing would be lost: for a
-        # contour pass, when its content matches the last Save/Load exactly.
-        # Blood ALWAYS confirms (signature not guaranteed complete — safety).
+        # Skip the "unsaved data" alert ONLY when nothing would be lost: when
+        # the content matches the last Save exactly (contour: per-pass border
+        # signature; Blood/Endo: the BldLv.json content signature).
         if sm == "blood":
-            need_warn = True
+            _sv = getattr(self, "_lvv_saved_sig", None)
+            need_warn = _sv is None or self._lvv_content_sig() != _sv
         else:
             need_warn = self._lv_contour_unsaved()
         if need_warn:
@@ -16293,6 +16294,26 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._lv_stamp_axis_def(data)        # apex→MV-centre long-axis marker
         return data
 
+    def _lvv_content_sig(self, data=None):
+        """Content signature of the Blood/Endo data as BldLv.json holds it
+        (_lvv_build_dict), leaving out the save time and the display toggles.
+        None when there is nothing to save. Compared with the one taken at the
+        last Save, so Exit only warns when something would really be lost
+        (user 2026-12-01: it warned after a Save too)."""
+        try:
+            import hashlib
+            import json
+            if data is None:
+                data = self._lvv_build_dict(warn=False)
+            if data is None:
+                return None
+            d = {k: v for k, v in data.items()
+                 if k not in ("saved_at", "view")}
+            return hashlib.md5(json.dumps(
+                d, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+        except Exception:                                # noqa: BLE001
+            return None
+
     def _lvv_do_save(self) -> None:
         from PyQt6.QtWidgets import QFileDialog, QMessageBox
         import json
@@ -16321,6 +16342,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             QMessageBox.warning(self.window(), t("LV Vol"),
                                 t("Save failed: {err}", err=str(exc)))
             return
+        self._lvv_saved_sig = self._lvv_content_sig(data)   # Exit: no warn
         QMessageBox.information(self.window(), t("LV Vol"),
                                t("Saved: {p}", p=os.path.basename(path)))
 
