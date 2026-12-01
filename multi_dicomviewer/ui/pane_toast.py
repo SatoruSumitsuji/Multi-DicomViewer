@@ -19,33 +19,13 @@ _TOOL_WORDS = {"ZOOM": "Zoom", "MOVE": "Move", "ROTATE": "Rotate",
                "SPIN": "Spin", "PAGING": "Paging", "THICK": "Thick", "WL": "WL"}
 
 
-def tool_differs_between_panes(viewer, tool: str) -> bool:
-    """True when *tool* does NOT act the same on the two CT panes, so the
-    caption should only go on the active pane:
-      - one pane is a VR (CPR VR表示 / Territory): a drag there turns the 3-D
-        model (Mac: always; Windows: Paging/Thick become Rotate, Rotate turns
-        the model instead of tilting the plane);
-      - a CPR is built: on the short-axis pane Rotate/Spin turn the section,
-        Paging steps along the centreline, Thick does not apply;
-      - Epi tracing: Move is off on the reference (non-trace) pane."""
-    vr = getattr(viewer, "_vr_on", None) or {}
-    if bool(vr.get("A")) != bool(vr.get("B")):
-        return True
-    if (getattr(viewer, "_cpr", None) is not None
-            and tool in ("ROTATE", "SPIN", "PAGING", "THICK")):
-        return True
-    lv = getattr(viewer, "_lv", None)
-    if (tool == "MOVE" and isinstance(lv, dict) and lv.get("pass") == "epi"
-            and lv.get("sax") is None):
-        return True
-    return False
-
-
 def show_tool_toast(viewer, tool: str) -> None:
     """CT viewers: after a tool key really switched the tool, show
     "<Tool>適応" centred on the panes for the Settings time
-    (計測モード変更表示時間; 0 = off) — on BOTH panes when the tool acts the
-    same on both, else on the active pane only."""
+    (計測モード変更表示時間; 0 = off) — always on BOTH panes (user
+    2026-12-01: it was on the active pane only when the tool acts
+    differently on the two — a short-axis / VR open —, which read as the
+    key sometimes showing on one pane only)."""
     from multi_dicomviewer.core import settings
     from multi_dicomviewer.i18n import t
     try:
@@ -55,11 +35,7 @@ def show_tool_toast(viewer, tool: str) -> None:
     if ms <= 0:
         return
     frames = getattr(viewer, "_frames", None) or {}
-    act = getattr(viewer, "_active_pane", None)
-    if tool_differs_between_panes(viewer, tool):
-        keys = [act]
-    else:
-        keys = [k for k in ("A", "B") if k in frames]
+    keys = [k for k in ("A", "B") if k in frames]
     word = _TOOL_WORDS.get(tool, str(tool).capitalize())
     show_pane_toast([frames.get(k) for k in keys], t("{tool}適応", tool=word),
                     ms)
