@@ -778,6 +778,22 @@ class StudyBrowser(QTreeWidget):
             return (idk[1], idk[2])
         return None
 
+    def highlight_study_of(self, series: Series) -> None:
+        """Highlight the Study node holding *series* (nothing is loaded):
+        a folder dropped on the info tab shows no image, so its study is
+        what reads as "just added" (user 2026-12-01)."""
+        item = self._items.get(id(series))
+        study_item = item.parent() if item is not None else None
+        if study_item is None:
+            return
+        patient_item = study_item.parent()
+        if patient_item is not None:
+            patient_item.setExpanded(True)
+        self.clearSelection()
+        study_item.setSelected(True)
+        self.setCurrentItem(study_item)
+        self.scrollToItem(study_item)
+
     def select_study_key(self, key: tuple) -> None:
         """Re-select a Study node by (study_uid, kind) without loading
         anything (used to keep context after a re-sort)."""
@@ -831,9 +847,13 @@ class StudyBrowser(QTreeWidget):
 
     def highlight_series(self, series: Series) -> None:
         """Visually select *series* in the tree WITHOUT emitting the
-        viewer-load signal — used by Tree↔Thumbnail toggle sync where
-        we want the highlight to follow but the displayed viewer to
-        stay put."""
+        viewer-load signal — used by Tree↔Thumbnail toggle sync and by
+        the browser following the active pane, where we want the
+        highlight to follow but the displayed viewer to stay put.
+
+        The SERIES row itself is highlighted, its study opened to show
+        it (user 2026-12-01: right after a folder drop on a pane the
+        collapsed study's name was highlighted, not the image shown)."""
         item = self._items.get(id(series))
         if item is None:
             return
@@ -843,10 +863,9 @@ class StudyBrowser(QTreeWidget):
         )
         if patient_item is not None:
             patient_item.setExpanded(True)
-        if study_item is not None and not study_item.isExpanded():
-            target = study_item
-        else:
-            target = item
+        if study_item is not None:
+            study_item.setExpanded(True)
+        target = item
         # Block both itemSelectionChanged + series_chosen so the
         # silent highlight doesn't trigger thumb rebuilds / viewer
         # loads.

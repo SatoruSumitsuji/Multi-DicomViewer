@@ -8856,10 +8856,15 @@ class MainWindow(QMainWindow):
         # browser's display order.
         # Only open into a pane when the drop landed ON a pane; otherwise the
         # import just populates the tree (drag a series onto a pane to show).
-        if open_in_pane is None:
-            return
         ordered = self.browser.ordered_series()
         new_series = [se for se in ordered if se.series_uid in new_uids]
+        if open_in_pane is None:
+            # dropped on the info tab (no image shown): highlight the new
+            # study's name (user 2026-12-01); a pane drop highlights the
+            # image file shown instead (_finish_open_series follows it)
+            if new_series:
+                self.browser.tree.highlight_study_of(new_series[0])
+            return
         # SEVERAL folders dropped on a pane → one folder per pane, laid out
         # from the dropped pane on (the drop itself says "show these side by
         # side"). A single folder keeps the classic one-pane behaviour.
