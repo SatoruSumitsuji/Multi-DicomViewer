@@ -3489,12 +3489,14 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # method, so they fire even with a Japanese IME active. Scoped to this
         # viewer (WidgetWithChildrenShortcut) so they only act while a CT pane
         # has focus. Q (tag overlay show/hide) is the shell's app-wide action.
+        self._tool_key_scs = []
         for seq, tool in (("Z", "ZOOM"), ("V", "MOVE"), ("R", "ROTATE"),
                           ("G", "PAGING"), ("T", "THICK"),
                           ("W", "WL")):
             sc = QShortcut(QKeySequence(seq), self)
             sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             sc.activated.connect(lambda t=tool: self._set_tool_by_key(t))
+            self._tool_key_scs.append(sc)
         # S is dual-purpose: Spin tool in 3-D, STOP the auto-page in 2-D
         # (Spin is MPR-only, so there is no conflict). D = play / ×2 toggle
         # in 2-D (angio cine-key parity); no 3-D action.
@@ -3507,6 +3509,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         sc_c = QShortcut(QKeySequence("C"), self)
         sc_c.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         sc_c.activated.connect(self._key_toggle_color)
+        self._tool_key_scs += [sc_s, sc_d, sc_c]
         # CPR short-axis: Alt+F / Alt+A step to the next / previous EDIT point.
         # DISABLED unless a short-axis is active — otherwise these viewer-scoped
         # shortcuts would go AMBIGUOUS with Case Presentation's app-wide Alt+F/A
@@ -5634,6 +5637,29 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         if self._play2d_btn.isChecked():
             self._play2d_btn.setText(
                 "⏸ Pause ×2" if self._play2d_speed >= 1.5 else "⏸ Pause")
+
+    def set_tool_keys_local(self, on: bool) -> None:
+        """The letter tool keys handled here (*on*) or by the shell's
+        app-wide keys (off: MainWindow routes them via tool_key)."""
+        for sc in getattr(self, "_tool_key_scs", []):
+            sc.setEnabled(bool(on))
+
+    def tool_key(self, ch: str) -> bool:
+        """A letter tool key routed by the shell (user 2026-12-01: the keys
+        work whatever has the focus). True = handled."""
+        tools = {"Z": "ZOOM", "V": "MOVE", "R": "ROTATE", "G": "PAGING",
+                 "T": "THICK", "W": "WL"}
+        if ch in tools:
+            self._set_tool_by_key(tools[ch])
+        elif ch == "S":
+            self._key_s()
+        elif ch == "D":
+            self._key_d()
+        elif ch == "C":
+            self._key_toggle_color()
+        else:
+            return False
+        return True
 
     def _key_s(self):
         """S: STOP the 2-D auto-page; Spin tool in 3-D (MPR-only)."""

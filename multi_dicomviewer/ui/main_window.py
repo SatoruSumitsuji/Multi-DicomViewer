@@ -8335,7 +8335,32 @@ class MainWindow(QMainWindow):
             sc.activated.connect(lambda _=False, n=tool: self._sv_tool(n))
             sc.setEnabled(False)
             self._sv_tool_shortcuts.append(sc)
+        # CT tool keys (user 2026-12-01: R etc. sometimes did nothing — a
+        # key reached the CT only while its image had the focus; after a
+        # click in the vessel list / a button / the W/L combo it went
+        # there). Window-wide, ENABLED ONLY while the active pane shows a CT
+        # (not SyncCT: its own keys above) — the cine keys are off then, so
+        # no clash; routed to the active CT. A text box (FixName, a name
+        # being edited, a number field) still takes the letters it types.
+        self._ct_key_shortcuts = []
+        for key in ("Z", "V", "R", "S", "G", "T", "W", "C", "D"):
+            sc = QShortcut(QKeySequence(key), self)
+            # the main window only: MultiReg's own window keeps its Z / W
+            sc.setContext(Qt.ShortcutContext.WindowShortcut)
+            sc.activated.connect(lambda _=False, k=key: self._ct_tool_key(k))
+            sc.setEnabled(False)
+            self._ct_key_shortcuts.append(sc)
         self._sync_xa_shortcuts()
+
+    def _ct_tool_key(self, ch: str) -> None:
+        """A CT tool key → the active pane's CT viewer (tool_key)."""
+        v = self._active.current_viewer() if self._active is not None \
+            else None
+        if _is_ct(v) and hasattr(v, "tool_key"):
+            try:
+                v.tool_key(ch)
+            except Exception:                            # noqa: BLE001
+                traceback.print_exc()
 
     def _sv_set_tool_shortcuts(self, on: bool) -> None:
         """Enable the SyncCT tool keys (Z/V/R/S/G/T/W → _sv_tool) only while
@@ -8355,6 +8380,10 @@ class MainWindow(QMainWindow):
         # letters for tools, so enabling them app-wide is safe there too).
         for sc in getattr(self, "_nav_shortcuts", []):
             sc.setEnabled(on or _is_ct(v))
+        ct_on = (_is_ct(v) and hasattr(v, "tool_key")
+                 and not getattr(self, "_syncview_active", False))
+        for sc in getattr(self, "_ct_key_shortcuts", []):
+            sc.setEnabled(ct_on)
         # Orthogonal-View depends on the active viewer being XA — refresh
         # its gate whenever the active pane / viewer changes.
         self._sync_layout_gate()
@@ -9929,6 +9958,10 @@ class MainWindow(QMainWindow):
     def _wire_viewer(self, viewer) -> None:
         """Connect a freshly built viewer's signals and push current
         display options onto it."""
+        # the CT letter tool keys are the shell's app-wide ones now (a
+        # viewer's own on the same keys would make both ambiguous)
+        if hasattr(viewer, "set_tool_keys_local"):
+            viewer.set_tool_keys_local(False)
         # First/Prev/Next/Last cross-series nav: cine viewers step the cine
         # list, the CT viewer steps the study's CT series.
         if hasattr(viewer, "series_nav"):

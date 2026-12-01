@@ -24782,6 +24782,19 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             self._refresh()
             self._undo_view(before, self._view_snapshot())   # Ctrl+Z / Ctrl+Y
 
+    def tool_key(self, ch: str) -> bool:
+        """A letter tool key routed by the shell (user 2026-12-01: the keys
+        work whatever has the focus — the vessel list, a button, the W/L
+        combo …): the same as pressing it on the viewer. True = handled."""
+        from PyQt6.QtCore import QEvent
+        from PyQt6.QtGui import QKeyEvent
+        key = getattr(Qt.Key, "Key_" + ch, None)
+        if key is None:
+            return False
+        self.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, key,
+                                     Qt.KeyboardModifier.NoModifier, ch))
+        return True
+
     def keyPressEvent(self, e):
         # Arrow keys are handled by QShortcuts (see __init__) so a focused
         # spin-box / combo / slider can't swallow them; only letter tool keys
