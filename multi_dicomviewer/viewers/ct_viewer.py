@@ -19125,8 +19125,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
 
     def _lv_epi_section_release(self, key, mi, vi, before) -> bool:
         """An Epi point was dropped on the long-axis pane after the spline: apply
-        the section rule (core move_epi_section), follow the section on the
-        short-axis pane and record it all as one undo step. False when this drag
+        the section rule (core move_epi_section) — the short-axis pane stays
+        where it is — and record it all as one undo step. False when this drag
         is not a section move (rough trace, Endo, apex, MV terminal)."""
         lv = self._lv
         if (lv is None or key != lv.get("pane") or before is None or vi is None
@@ -19151,8 +19151,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         res = move_epi_section(model, phi, vi, float((P0 - ax.apex) @ ax.axis))
         if res is None:
             return False
-        if res["moved"] and self._lv_sax_active():
-            lv["sax"] = res["level"]             # show the section just made
+        # (the short-axis pane stays where it is — user 2026-12-01: following
+        # the moved section made it jump unexpectedly)
         self._lv_section_refresh()
         redo = self._lv_section_snap(model)
         self._undo_record(lambda s=undo: self._lv_section_restore(s),
@@ -23768,12 +23768,11 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             # how far the cursor sweeps AROUND the crosshair centre, so
             # vertical drags work too — right+up / left+down → CCW,
             # right+down / left+up → CW (sign via _SPIN_SIGN).
-            # Shift = spin BOTH panes together (like Shift+Zoom below). In
-            # LV/trace mode Shift alone stays single-pane and Ctrl+Shift does
-            # both (mirrors the ZOOM gating), so tracing keeps individual spin.
-            indiv = ((self._meas_on and bool(self._meas_type))
-                     or self._lv is not None)
-            both = (shift and ctrl) if indiv else shift
+            # Shift = spin BOTH panes together (like Shift+Zoom below).
+            # Shift = BOTH panes, in every mode (user 2026-12-01: in LV /
+            # Measure, Shift alone stayed single-pane — Alt is the tool gate
+            # there now, so Shift is free to mean "both" as it always did).
+            both = bool(shift)
             if sx is not None:
                 # Angle of the cursor about the crosshair centre measured
                 # in *screen* pixels (Qt, y-down), so the quadrant feel is
@@ -23802,19 +23801,14 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                                 "spin", {"which": which, "dphi": float(dphi)})
             only_pane = None if both else which     # both → refresh both panes
         elif t == "ZOOM":
-            # Shift = zoom BOTH panes together, else just this one — EXCEPT while
-            # actively tracing a border, where a plain left-drag is taken by the
-            # trace so Shift is the "run the tool" gate: there Shift alone zooms
-            # only THIS pane (individual L/R zoom), and Ctrl+Shift zooms both.
+            # Shift = zoom BOTH panes together, else just this one.
             # Drag (and arrow) UP = zoom OUT (shrink), DOWN = zoom IN (enlarge):
             # dy<0 (up) → factor>1 → larger ParallelScale → wider view = shrink.
             factor = 1.0 - dy * 0.005
-            # Individual (single-pane) Shift-zoom while tracing a border OR
-            # anywhere in LV mode (align/SAX/trace) so the two panes can be zoomed
-            # independently; Ctrl+Shift zooms both. Outside LV, Shift = both.
-            indiv = ((self._meas_on and bool(self._meas_type))
-                     or self._lv is not None)
-            both = (shift and ctrl) if indiv else shift
+            # Shift = BOTH panes, in every mode (user 2026-12-01: in LV /
+            # Measure, Shift alone stayed single-pane — Alt is the tool gate
+            # there now, so Shift is free to mean "both" as it always did).
+            both = bool(shift)
             keys = ("A", "B") if both else (which,)
             only_pane = None if both else which     # single-pane zoom → skip other
             for k in keys:
