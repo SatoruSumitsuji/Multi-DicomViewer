@@ -4621,7 +4621,14 @@ class MainWindow(QMainWindow):
             show_result(self, t("自動延長：状況が × の CPR 線が"
                                 "ありません。"), ok=False)
             return None
+        # one line at a time, from the top of the list (user 2026-12-01):
+        # when its Auto-Track stops, the user has it back (its short-axis
+        # opened at the end); the next press runs the next line
+        vid1 = w.batch_next_vid() if hasattr(w, "batch_next_vid") else ""
+        only = [vid1] if vid1 else None
         plans = w.batch_plans() if hasattr(w, "batch_plans") else []
+        if only is not None:
+            plans = [p for p in plans if p[1] in only]
         open_file = self._cpr_open_file(viewer)      # (SaveNext afterwards)
         try:
             panes = getattr(viewer, "pane", None) or {}
@@ -4629,9 +4636,16 @@ class MainWindow(QMainWindow):
                       or viewer)
             with AutoTrackProgress(self, name=t("自動延長"),
                                    anchor=anchor) as pg:
-                out = w.batch_extend(getattr(viewer, "_vol", None),
-                                     getattr(viewer, "_dims", None),
-                                     cancel=pg.cancelled, progress=pg.update)
+                if only is not None:
+                    out = w.batch_extend(getattr(viewer, "_vol", None),
+                                         getattr(viewer, "_dims", None),
+                                         cancel=pg.cancelled,
+                                         progress=pg.update, only=only)
+                else:
+                    out = w.batch_extend(getattr(viewer, "_vol", None),
+                                         getattr(viewer, "_dims", None),
+                                         cancel=pg.cancelled,
+                                         progress=pg.update)
         except Exception as exc:                         # noqa: BLE001
             traceback.print_exc()
             show_result(self, t("Auto-Track でエラーが発生しました: {e}",
@@ -4649,15 +4663,47 @@ class MainWindow(QMainWindow):
         from multi_dicomviewer.ui.coronary_tree_window import (
             CoronaryTreeWindow)
         txt = CoronaryTreeWindow.batch_extend_text(out)
+        left = (w.batch_mark_run(vid1) if vid1
+                and hasattr(w, "batch_mark_run") else 0)
+        if vid1:
+            txt += "\n" + (t("残り {n} 本（もう一度「自動延長」で次の線）",
+                              n=left) if left else
+                            t("この回の線はすべて延長しました"))
         sb = self.statusBar() if hasattr(self, "statusBar") else None
         if sb is not None:
-            sb.showMessage(txt.split("\n")[0], 15000)
+            sb.showMessage(txt.split("\n")[0] + (
+                "  " + txt.split("\n")[-1] if vid1 else ""), 15000)
         done = out.get("done") or []
         show_result(self, txt, ok=bool(done) and not out.get("cancelled"))
         if plans and hasattr(viewer, "_cpr_plans_done"):
             viewer._cpr_plans_done(out)          # session lines: not pending
         self._batch_save_next(viewer, out, open_file)
+        if vid1 and not out.get("cancelled"):
+            self._batch_open_at_end(viewer, w, vid1)
         return out
+
+    def _batch_open_at_end(self, viewer, w, vid) -> None:
+        """After 自動延長 of one line (user 2026-12-01): that line opened
+        with 編集, its short-axis at the end of the extension — to check /
+        fix it before the next."""
+        try:
+            if vid not in w._tree.vessels:
+                return
+            if getattr(viewer, "_cpr", None) is not None:
+                viewer._exit_cpr(keep_view=True)
+            if hasattr(viewer, "_coro_edit_end"):
+                viewer._coro_edit_end()
+            if getattr(viewer, "_coronary_mpr_pending", False) \
+                    and hasattr(viewer, "_coronary_draw"):
+                viewer._coronary_draw()          # Draw off: the line is open
+            self.coronary_resume_edit(vid)
+            c = getattr(viewer, "_cpr", None)
+            if c is not None:
+                c["idx"] = int(c["cl"].n) - 1
+                viewer._cpr_sync_bar()
+                viewer._refresh()
+        except Exception:                                # noqa: BLE001
+            traceback.print_exc()
 
     @staticmethod
     def _cpr_open_file(viewer) -> str:

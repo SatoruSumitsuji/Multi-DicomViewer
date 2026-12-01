@@ -252,3 +252,97 @@ def centre_points(vol, dims, P, T, R=3.5, h=0.1, find_mm=1.5, move_max=2.5,
         out[i] = P[i] + da * u + db * v
     _flush()
     return out
+
+
+def centre_in_search(vol, dims, P, T, R=5.0, h=0.1, near_mm=1.5,
+                     move_max=2.5, big_mm=3.0, min_contrast=100.0,
+                     min_r=0.3, on_point=None):
+    """中心点補正 of the hand-placed points (user 2026-12-01: the logic seen
+    as Auto-Track's): for every point of *P* (N, 3 world mm; tangents *T*)
+    the section across its tangent is searched within Auto-Track's search
+    circle (*R* mm radius); every bright region in it is a lumen candidate
+    (its largest inscribed circle). The candidate taken is the one the
+    point lies in — else the nearest one within *near_mm* of the point —
+    and the point goes to the centre of its circle (at most *move_max* mm;
+    a candidate wider than *big_mm* in radius — a chamber / the aorta —
+    moves nothing; no candidate: the point stays). A candidate is a region
+    at least *min_contrast* HU over the section's background with an
+    inscribed radius of *min_r* mm or more (noise specks are not lumens).
+    Only these points: none
+    added. *on_point(i, rec)* after each point: {"P", "R", "cands"
+    [(centre, r)], "lumen" (centre, r) of the one taken or None, "out",
+    "moved" (mm)}. Returns (N, 3)."""
+    from scipy.ndimage import map_coordinates
+    P = np.asarray(P, float).reshape(-1, 3)
+    T = np.asarray(T, float).reshape(-1, 3)
+    out = P.copy()
+    if len(P) == 0:
+        return out
+    sx, sy, sz = (float(v) for v in dims)
+    g = np.arange(-R, R + 1e-9, h)
+    A, B = np.meshgrid(g, g, indexing="ij")
+    disc = A * A + B * B <= R * R
+    rr = np.hypot(A, B)
+    near = rr <= near_mm
+    mid = (len(g) // 2, len(g) // 2)
+    volf = vol if vol.dtype == np.float32 else None
+    for i in range(len(P)):
+        t = T[i] / (float(np.linalg.norm(T[i])) or 1.0)
+        ref = np.array([0.0, 0.0, 1.0]) if abs(t[2]) < 0.9 else \
+            np.array([1.0, 0.0, 0.0])
+        u = np.cross(t, ref)
+        u /= float(np.linalg.norm(u)) or 1.0
+        v = np.cross(t, u)
+        Q = P[i] + A[..., None] * u + B[..., None] * v
+        im = map_coordinates(volf if volf is not None else vol,
+                             [Q[..., 2].ravel() / sz, Q[..., 1].ravel() / sy,
+                              Q[..., 0].ravel() / sx],
+                             order=1, mode="nearest").reshape(A.shape)
+        rec = {"P": P[i].copy(), "R": float(R), "cands": [], "lumen": None,
+               "out": P[i].copy(), "moved": 0.0}
+        bg = float(np.percentile(im[disc], 20))
+        pk = float(im[near].max())
+        if pk - bg >= min_contrast:
+            lab, _n = ndimage.label((im > 0.5 * (pk + bg)) & disc)
+            regs = []
+            for k in np.unique(lab[disc]):
+                if k <= 0:
+                    continue
+                m = lab == k
+                if int(m.sum()) < 3:
+                    continue
+                d = ndimage.distance_transform_edt(m)
+                j = np.unravel_index(int(np.argmax(d)), d.shape)
+                if float(d[j]) * h < min_r:
+                    continue                 # a speck of noise
+                regs.append({"k": int(k), "a": float(A[j]), "b": float(B[j]),
+                             "r": float(d[j]) * h,
+                             "gap": float(rr[m].min())})
+            take = None
+            if lab[mid] > 0:
+                take = next((c for c in regs if c["k"] == int(lab[mid])),
+                            None)
+            if take is None:
+                close = [c for c in regs if c["gap"] <= near_mm]
+                if close:
+                    take = min(close, key=lambda c: c["gap"])
+            regs.sort(key=lambda c: -c["r"])
+            show = regs[:8]
+            if take is not None and take not in show:
+                show.append(take)
+            rec["cands"] = [(P[i] + c["a"] * u + c["b"] * v, c["r"])
+                            for c in show]
+            if take is not None:
+                rec["lumen"] = (P[i] + take["a"] * u + take["b"] * v,
+                                take["r"])
+                if take["r"] <= big_mm:
+                    da, db = take["a"], take["b"]
+                    mv = float(np.hypot(da, db))
+                    if mv > move_max:
+                        da, db = da * move_max / mv, db * move_max / mv
+                    out[i] = P[i] + da * u + db * v
+                    rec["out"] = out[i].copy()
+                    rec["moved"] = float(min(mv, move_max))
+        if on_point is not None:
+            on_point(i, rec)
+    return out

@@ -370,7 +370,7 @@ for f in ("ct_viewer.py", "ct_viewer_pygfx.py"):
           and 'FitButton(t("自動延長"))' in src
           and 'FitButton(t("中心点補正"))' in src
           and "self._coro_recentre()" in src
-          and "self._cpr_recentre_btn.setEnabled(not pend)" in src
+          and "self._cpr_recentre_btn.setEnabled(cpr)" in src
           and "一括描出" not in src and "全冠動脈描出" not in src)
 mw = (ROOT / "multi_dicomviewer" / "ui" / "main_window.py").read_text(
     encoding="utf-8")

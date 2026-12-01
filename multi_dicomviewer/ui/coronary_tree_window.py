@@ -2055,6 +2055,72 @@ class CoronaryTreeWindow(SnapDock):
         self.vesselSelected.emit(vid)        # re-highlight the selected vessel
         self._push_overlay()
 
+    def remove_saved_path(self, path) -> bool:
+        """The line saved as *path* taken back (a 側枝候補 confirm undone
+        with Ctrl+Z, user 2026-12-01): off the list (its CT's tree) and its
+        file moved to _deleted (as 元ファイルごと削除). True = removed."""
+        vid = self.vid_for_path(path)
+        if not vid:
+            return False
+        key = os.path.normcase(os.path.abspath(path))
+        for b in self._by_uid.values():
+            pp = b["paths"].get(vid)
+            if not pp or os.path.normcase(os.path.abspath(pp)) != key:
+                continue
+            self._retire_cpr_files(b, [vid])
+            b["tree"].vessels.pop(vid, None)
+            b["hidden"].discard(vid)
+            b["paths"].pop(vid, None)
+            self._populate()
+            self.treeChanged.emit()
+            self._push_overlay()
+            return True
+        return False
+
+    def list_order_vids(self) -> list:
+        """The active CT's vids in the order the list shows them (top to
+        bottom)."""
+        out = []
+
+        def _walk(parent):
+            for i in range(parent.childCount()):
+                ch = parent.child(i)
+                vid = ch.data(0, _UID_ROLE)
+                if vid and vid in self._tree.vessels and vid not in out \
+                        and (ch.data(0, _CTUID_ROLE) or "") in (
+                            "", self._active_uid):
+                    out.append(vid)
+                _walk(ch)
+        _walk(self._tree_w.invisibleRootItem())
+        return out
+
+    def batch_next_vid(self) -> str:
+        """自動延長 one line at a time (user 2026-12-01): the top-most line
+        of the list still to extend (状況 ×) not run yet in this round; when
+        every one has been run, the round starts again from the top. ""
+        when none."""
+        todo = set(self.batch_targets_to_tree())
+        if not todo:
+            return ""
+        order = [v for v in self.list_order_vids() if v in todo]
+        order += [v for v in self.batch_targets_to_tree() if v not in order]
+        done = self.__dict__.setdefault("_extend_round", {}).setdefault(
+            self._active_uid, set())
+        rest = [v for v in order if v not in done]
+        if not rest:
+            done.clear()
+            rest = order
+        return rest[0]
+
+    def batch_mark_run(self, vid: str) -> int:
+        """*vid* ran in this round of 自動延長; returns how many lines are
+        left to run in the round."""
+        done = self.__dict__.setdefault("_extend_round", {}).setdefault(
+            self._active_uid, set())
+        done.add(vid)
+        return len([v for v in self.batch_targets_to_tree()
+                    if v not in done])
+
     def _item_for_vid(self, vid: str):
         """The QTreeWidgetItem carrying *vid* (searched across all CT groups), or
         None if that vessel isn't currently shown in the tree."""
@@ -4697,7 +4763,8 @@ class CoronaryTreeWindow(SnapDock):
             return None, list(log), "error"
         return box["res"], list(log), "ok"
 
-    def batch_extend(self, vol, dims, cancel=None, progress=None) -> dict:
+    def batch_extend(self, vol, dims, cancel=None, progress=None,
+                     only=None) -> dict:
         """側枝抽出 (user 2026-11-25): every unconnected branch line (a few
         points at a branch's distal end) is traced PROXIMALLY until it meets
         another line of the tree; then it is connected there (FinTrace ◯).
@@ -4717,6 +4784,8 @@ class CoronaryTreeWindow(SnapDock):
         tree = self._tree
         b = self._bundle()
         todo = self.batch_jobs()
+        if only is not None:                 # 自動延長: one line (2026-12-01)
+            todo = [j for j in todo if j[1] in set(only)]
         logs = []
         for k, (kind, vid) in enumerate(todo):
             if cancel is not None and cancel():

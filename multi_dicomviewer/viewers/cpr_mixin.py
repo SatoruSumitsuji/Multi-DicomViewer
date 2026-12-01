@@ -1354,7 +1354,8 @@ class CPRMixin:
         return bool(b) and self._cpr is not None and b.get("cpr") is self._cpr
 
     def _cpr_branch_start(self) -> None:
-        self._cpr_branch = {"cpr": self._cpr, "pts3d": []}
+        self._cpr_branch = {"cpr": self._cpr, "pts3d": [], "redo": [],
+                            "saved": []}
         self._cpr_autotrack_hint(t(
             "側枝候補：短軸で側枝の起始部をクリックし、短軸を送って側枝の断面を"
             "クリック（2点以上）→ 右クリックで確定・保存。もう一度 Draw で"
@@ -1464,6 +1465,7 @@ class CPRMixin:
         p3 = self._cpr_branch["pts3d"]
         if left:
             p3.append(np.asarray(self._cpr_offset_to_world3d(du, dv), float))
+            self._cpr_branch.setdefault("redo", []).clear()  # a new step
             self._cpr_branch_draft_show()
             self._cpr_branch_redraw()
             self._cpr_autotrack_hint(t(
@@ -1492,6 +1494,10 @@ class CPRMixin:
         if not path:
             return None                          # kept: confirm again
         import os
+        # Ctrl+Z takes it back (user 2026-12-01): off the list, its file to
+        # _deleted, its points back to edit
+        self._cpr_branch.setdefault("saved", []).append((path, p3))
+        self._cpr_branch.setdefault("redo", []).clear()
         self._cpr_branch["pts3d"] = []
         self._cpr_branch_draft_drop()
         self._cpr_branch_redraw()
@@ -1499,6 +1505,82 @@ class CPRMixin:
             "側枝候補を保存しました（{f}）。続けて次の側枝を設定できます",
             f=os.path.basename(path)))
         return path
+
+    def _cpr_branch_undo(self) -> bool:
+        """Ctrl+Z while 側枝候補 is on (user 2026-12-01): the steps of the
+        side branch only — the main line's edits are left alone until
+        側枝候補 is ended (Draw again). The last point placed goes; with
+        none, the branch confirmed last is taken back (off the list, its
+        file moved to _deleted, its points to edit again). True = handled
+        (also when there is nothing left to take back)."""
+        if not self._cpr_branch_on():
+            return False
+        b = self._cpr_branch
+        p3 = b["pts3d"]
+        redo = b.setdefault("redo", [])
+        if p3:
+            redo.append(("pt", p3.pop()))
+            self._cpr_branch_draft_show()
+            self._cpr_branch_redraw()
+            self._cpr_autotrack_hint(t(
+                "側枝候補：1 点戻しました（{n} 点・Ctrl+Y でやり直し）",
+                n=len(p3)))
+            return True
+        saved = b.setdefault("saved", [])
+        if saved:
+            import os
+            path, pts = saved.pop()
+            if self._cpr_branch_unsave(path):
+                b["pts3d"] = [np.asarray(q, float) for q in pts]
+                redo.append(("confirm", None))
+                self._cpr_branch_redraw()
+                self._cpr_autotrack_hint(t(
+                    "側枝候補：確定を戻しました（{f} をリストから外し、"
+                    "_deleted へ移しました・Ctrl+Y でやり直し）",
+                    f=os.path.basename(path)))
+            else:
+                saved.append((path, pts))
+            return True
+        self._cpr_autotrack_hint(t(
+            "側枝候補：戻せる操作はありません（メインの線を戻すには Draw で"
+            "側枝候補を終えてから Ctrl+Z）"))
+        return True
+
+    def _cpr_branch_redo(self) -> bool:
+        """Ctrl+Y while 側枝候補 is on: the step Ctrl+Z took back again."""
+        if not self._cpr_branch_on():
+            return False
+        b = self._cpr_branch
+        redo = b.setdefault("redo", [])
+        if not redo:
+            return True
+        kind, q = redo.pop()
+        keep = list(redo)
+        if kind == "pt":
+            b["pts3d"].append(q)
+            self._cpr_branch_draft_show()
+            self._cpr_branch_redraw()
+            self._cpr_autotrack_hint(t(
+                "側枝候補：{n} 点（短軸を送って次の点・右クリックで確定）",
+                n=len(b["pts3d"])))
+        elif kind == "confirm":
+            if self._cpr_branch_confirm() is None:
+                keep.append((kind, q))
+        b["redo"] = keep
+        return True
+
+    def _cpr_branch_unsave(self, path) -> bool:
+        """A confirmed side branch taken back: removed from the Coronary
+        Tree list and its file moved to _deleted (as 元ファイルごと削除)."""
+        tw = self._coro_tree_win()
+        if tw is not None and hasattr(tw, "remove_saved_path"):
+            try:
+                return bool(tw.remove_saved_path(path))
+            except Exception:                            # noqa: BLE001
+                import traceback
+                traceback.print_exc()
+                return False
+        return False
 
     def _cpr_branch_save(self, p3):
         """Write the candidate *p3* as a new serial .cpr.json (Draw(延長),
@@ -3671,19 +3753,120 @@ class CPRMixin:
         return shell.coronary_batch_extend(self)
 
     def _coro_recentre(self):
-        """「中心点補正」 (user 2026-11-30): every CPR line of this CT with
-        FinTrace × moved onto its lumen centre (MainWindow.coronary_recentre)."""
+        """「中心点補正」 (user 2026-12-01): the line open in the short-axis
+        (a Draw confirmed with a right-click, not saved yet — or a line
+        opened with 編集) — its hand-placed points onto their lumen centre,
+        shown point by point (_cpr_recentre_open). The lines of the list
+        (状況 ×) are no longer corrected in one go."""
         if getattr(self, "_coronary_mpr_pending", False):
             d = getattr(self, "_draft", None)
             if isinstance(d, dict) and len(d.get("pts") or []) >= 1:
                 self._cpr_autotrack_hint(t("描画中です。右クリックで線を確定して"
                                            "から「中心点補正」を押してください。"))
                 return None
-        shell = (self._ct_mode_shell() if hasattr(self, "_ct_mode_shell")
-                 else None)
-        if shell is None or not hasattr(shell, "coronary_recentre"):
+        if getattr(self, "_cpr_recentre_busy", False):
             return None
-        return shell.coronary_recentre(self)
+        if self._cpr is None or self._cpr_src_measure() is None:
+            self._cpr_autotrack_hint(t(
+                "中心点補正：Draw で線を右クリック確定するか、線を「編集」で"
+                "開いてから押してください（短軸で開いている線を補正します）。"))
+            return None
+        return self._cpr_recentre_open()
+
+    #: 中心点補正: each point's search shown this long (s) before the next
+    RECENTRE_STEP_S = 0.6
+
+    def _cpr_recentre_open(self):
+        """中心点補正 of the short-axis open now (user 2026-12-01): for each
+        hand-placed point in turn the short-axis is paged to it and shows
+        Auto-Track's search circle (orange, 5 mm), the lumen candidates in
+        it (white) and the one taken (green — the point goes to its
+        centre: lumen_centre.centre_in_search), then the next; no stop
+        needed. The result is an unsaved edit of the line (one Ctrl+Z;
+        saved with Save). Returns {"n", "moved", "max_mm"} or None."""
+        from PyQt6.QtCore import QEventLoop, QTimer
+
+        from multi_dicomviewer.core.lumen_centre import centre_in_search
+        c = self._cpr
+        m = self._cpr_src_measure()
+        vol = getattr(self, "_vol", None)
+        dims = getattr(self, "_dims", None)
+        if c is None or m is None or vol is None or dims is None:
+            return None
+        p3 = [np.asarray(q, float) for q in (m.get("pts3d") or [])]
+        if not p3:
+            return None
+        cl = c["cl"]
+        pts = np.asarray(cl.points, float)
+        tans = np.asarray(cl.tangents, float)
+        idx_of = [int(np.argmin(np.linalg.norm(pts - q, axis=1)))
+                  for q in p3]
+        T = [tans[i] for i in idx_of]
+        src = c["src"]
+        idx0 = int(c.get("idx", 0))
+        before = self._meas_pane_snap(src)
+        n = len(p3)
+        ms = max(1, int(round(float(self.RECENTRE_STEP_S) * 1000)))
+
+        class _Gone(Exception):
+            pass
+
+        def show(i, rec):
+            if self._cpr is not c:
+                raise _Gone()
+            k = idx_of[i]
+            c["idx"] = k
+            self._cpr_sync_bar()
+            lu = rec.get("lumen")
+            cands = [(np.asarray(q, float), float(r))
+                     for q, r in (rec.get("cands") or [])
+                     if lu is None or float(np.linalg.norm(
+                         np.asarray(q, float) - np.asarray(lu[0], float)))
+                     > 0.3]
+            self._cpr_at_look = {
+                "Q": np.asarray(rec["P"], float), "R": float(rec["R"]),
+                "cands": cands, "rej": [], "idx": k,
+                "pick": ((np.asarray(lu[0], float), float(lu[1]))
+                         if lu is not None else None)}
+            self._cpr_autotrack_hint(t(
+                "中心点補正 {k} / {n}：探索円（半径 {r:.0f} mm）の内腔候補 {c} 個"
+                "から、点のある内腔の中心へ（{mv:.1f} mm 移動）",
+                k=i + 1, n=n, r=float(rec["R"]),
+                c=len(rec.get("cands") or []), mv=float(rec["moved"])))
+            self._refresh()
+            loop = QEventLoop()
+            QTimer.singleShot(ms, loop.quit)
+            loop.exec()
+            if self._cpr is not c:
+                raise _Gone()
+
+        self._cpr_recentre_busy = True
+        try:
+            new = centre_in_search(vol, tuple(float(d) for d in dims),
+                                   np.array(p3), np.array(T), on_point=show)
+        except _Gone:
+            return None                          # the short-axis was left
+        finally:
+            self._cpr_recentre_busy = False
+            self._cpr_at_look = None
+        mv = [float(np.linalg.norm(new[k] - p3[k])) for k in range(n)]
+        moved = sum(1 for x in mv if x > 0.05)
+        c["idx"] = idx0
+        if moved:
+            self._cpr_set_ctrl(m, src, [new[k] for k in range(n)])
+            self._cpr_edit_rebuild()
+            self._meas_record(src, before)
+            self._redraw_meas(src)
+        else:
+            self._cpr_sync_bar()
+            self._refresh()
+        res = {"n": n, "moved": moved, "max_mm": max(mv) if mv else 0.0}
+        self._cpr_autotrack_hint(
+            t("中心点補正：{n} 点中 {m} 点を内腔の中心へ補正しました（最大 "
+              "{mm:.1f} mm・未保存：Save で保存、Ctrl+Z で戻せます）",
+              n=n, m=moved, mm=res["max_mm"]) if moved else
+            t("中心点補正：{n} 点とも補正するずれはありませんでした", n=n))
+        return res
 
     def _coro_auto_tree(self):
         """「全自動抽出」 (user 2026-11-28): set the ostia, then extract the

@@ -18957,6 +18957,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
     def _undo_last(self) -> None:
         """Ctrl+Z: while tracing drop the last point; else step one command
         back. A command whose undo() returns False (cancelled confirm) is kept."""
+        if self._cpr_branch_undo():       # 側枝候補: its own steps only
+            return
         if self._draft is not None and self._draft.get("pts"):
             self._draft_pop_point()
             return
@@ -18974,6 +18976,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
 
     def _redo_last(self) -> None:
         """Ctrl+Y: while tracing re-place a dropped point; else step forward."""
+        if self._cpr_branch_redo():       # 側枝候補: its own steps only
+            return
         if self._draft is not None and getattr(self, "_draft_redo", None):
             self._draft_push_point()
             return
@@ -20361,16 +20365,16 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._cpr_batch_btn.setStyleSheet(self._BTN_DIS)   # grey when off
         self._cpr_batch_btn.clicked.connect(self._coro_batch_extend)
         row.addWidget(self._cpr_batch_btn)
-        # 中心点補正 (user 2026-11-30): every CPR line with FinTrace ×
-        # (LM / LAD / LCX / RCA and the branches) moved onto its lumen centre
+        # 中心点補正 (user 2026-12-01): the line open in the short-axis —
+        # its hand-placed points onto their lumen centre, shown one by one
         self._cpr_recentre_btn = FitButton(t("中心点補正"))
         self._cpr_recentre_btn.setHelpToolTip(t(
-            "中心点補正：状況が × の CPR 線すべての編集点を、内腔の中心へ"
-            "寄せます（状況が ◯ の線はそのまま。最大 1.5 mm・隣の血管や太"
-            "い内腔へは移りません）。元の点はすべて残し、間が 5 mm（自動CP"
-            "R編集点距離）以上の2点の間にだけ、5 mm に最も近い間隔で点を足"
-            "します。延長はしません。はっきり追えない点・ずれがごく小さい点は"
-            "そのまま。元の点は「手動の点に戻す」で戻せます"))
+            "中心点補正：短軸で開いている線（Draw を右クリックで確定した線・"
+            "「編集」で開いた線）の手で置いた点を1点ずつ、AutoTrack と同じ"
+            "探索円（半径 5 mm）の内腔候補から点のある内腔を選び、その中心へ"
+            "寄せます（最大 2.5 mm・点は増やしません）。各点の探索円・候補・"
+            "選んだ内腔を短軸に表示しながら進みます。結果は未保存の編集で、"
+            "Save で保存・Ctrl+Z で戻せます"))
         self._cpr_recentre_btn.setStyleSheet(self._BTN_DIS)   # grey when off
         self._cpr_recentre_btn.clicked.connect(
             lambda _c=False: self._coro_recentre())
@@ -20655,8 +20659,10 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             # 側枝抽出: greyed out while drawing (user 2026-11-25)
             self._cpr_batch_btn.setEnabled(not pend)
         if getattr(self, "_cpr_recentre_btn", None) is not None:
-            # 中心点補正: greyed out while drawing, like 側枝抽出
-            self._cpr_recentre_btn.setEnabled(not pend)
+            # 中心点補正 (user 2026-12-01): the line open in the short-axis
+            # (a right-click-confirmed Draw / 編集) — a Draw still being
+            # placed is refused on the click
+            self._cpr_recentre_btn.setEnabled(cpr)
         if getattr(self, "_cpr_autotree_btn", None) is not None:
             # stays clickable while Draw is armed (user 2026-11-28:
             # CoronaryTreeモード arms Draw at once, so it was never usable);
