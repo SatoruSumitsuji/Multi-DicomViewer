@@ -5810,6 +5810,24 @@ class CoronaryTreeWindow(SnapDock):
             self._populate()
             self.treeChanged.emit()
 
+    def mark_fin_saved(self, vid: str) -> bool:
+        """SaveNext / Save&Exit saved *vid* (user 2026-12-01): 状況 ◯, also
+        in its .cpr.json — in whichever CT's tree it is."""
+        for b in self._by_uid.values():
+            v = b["tree"].vessels.get(vid)
+            if v is None:
+                continue
+            v.fin_traced = True
+            path = b["paths"].get(vid, "") or ""
+            d = self._read_cpr(path) if path else None
+            if d is not None and not d.get("fin_traced"):
+                d["fin_traced"] = True
+                self._write_cpr(path, d)
+            self._populate()
+            self.treeChanged.emit()
+            return True
+        return False
+
     def _set_fin_traced(self, vids, on: bool) -> None:
         """FinTrace ◯/× on the chosen rows; also written into each .cpr.json
         (fin_traced) so a Folder Sync / reload keeps it."""

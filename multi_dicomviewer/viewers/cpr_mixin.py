@@ -101,20 +101,25 @@ class CPRMixin:
                 pts.round(4).tolist())
 
     def _cpr_register_to_tree(self, save_as: bool = False,
-                              rearm: bool = True) -> bool:
+                              rearm: bool = True, fin: bool = False) -> bool:
         """Next (+ register) — the confirmed line is saved at once under a serial
         provisional name (01.cpr.json, 02.cpr.json … in the CT's Next folder; a
         line loaded / resumed / saved before overwrites its own file), then Hide
         All Result, and Draw is re-armed for the next vessel (*rearm*). Names are
         given later in the Coronary Tree (DetailName / FixName → ファイル名更新).
         *save_as* = the line's right-click 「名前を付けて保存…」 (Save As dialog).
-        Save&Exit goes through here too (rearm=False)."""
+        Save&Exit goes through here too (rearm=False). *fin*: the SaveNext /
+        Save&Exit buttons — the line saved is done, 状況 ◯ (user 2026-12-01;
+        自動延長 then leaves it — × again by hand to extend it)."""
         m = None
         ok = False
+        evid0 = getattr(self, "_coro_edit_vid", "") or ""
         try:
             ok = self._cpr_register_to_tree_impl(save_as=save_as)
             if ok:
                 m = self._cpr_source_measure()
+                if fin:
+                    self._cpr_mark_fin(m, evid0)
                 if m is not None:
                     m["_cpr_saved"] = getattr(self, "_cpr_last_path", "") or True
                     # saved: the edits so far are no longer "unsaved"
@@ -152,6 +157,26 @@ class CPRMixin:
             if self._cpr_vr_active() and hasattr(self, "_cpr_vr_line_update"):
                 self._cpr_vr_line_update()
         return ok
+
+    def _cpr_mark_fin(self, m, vid="") -> None:
+        """The line just saved by SaveNext / Save&Exit → 状況 ◯: in the
+        Coronary Tree (and its .cpr.json), and on the session's line so an
+        unchanged re-save keeps it."""
+        if m is not None and m.get("pts3d"):
+            m["_cpr_fin"] = True
+            m["_cpr_fin_ctrl"] = [list(map(float, q)) for q in m["pts3d"]]
+        tw = self._coro_tree_win()
+        if tw is None or not hasattr(tw, "mark_fin_saved"):
+            return
+        path = getattr(self, "_cpr_last_path", "") or ""
+        if not vid and path and hasattr(tw, "vid_for_path"):
+            vid = tw.vid_for_path(path) or ""
+        if vid:
+            try:
+                tw.mark_fin_saved(vid)
+            except Exception:                            # noqa: BLE001
+                import traceback
+                traceback.print_exc()
 
     def _cpr_retire_stale_copies(self, path, keep=None) -> int:
         """Hide every OTHER line of this session that is a copy of the CPR file
@@ -531,7 +556,7 @@ class CPRMixin:
         save completed (not cancelled) — leave coronary MPR / short-axis mode
         automatically, so Exit need not be pressed separately. Shared by both
         viewers; _coronary_exit is each viewer's own."""
-        if self._cpr_register_to_tree(rearm=False):
+        if self._cpr_register_to_tree(rearm=False, fin=True):   # 状況 ◯
             self._cpr_resume_auto_restore()      # Auto back on after a Resume
             self._coronary_exit()
 

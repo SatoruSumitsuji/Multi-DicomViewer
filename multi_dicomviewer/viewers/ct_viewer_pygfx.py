@@ -20502,7 +20502,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
               "読み込んだ線・編集中の線は元のファイルに上書き。名前は最後に "
               "Coronary Tree の DetailName / FixName →「ファイル名更新」で付けます。"))
         self._cpr_register_btn.clicked.connect(
-            lambda _c=False: self._cpr_register_to_tree())
+            lambda _c=False: self._cpr_register_to_tree(fin=True))  # 状況 ◯
         # SaveNext = save + next line: the Save outline (grey when disabled)
         self._cpr_register_btn.setStyleSheet(self._save_exit_sty("save"))
         row.addWidget(self._cpr_register_btn)
