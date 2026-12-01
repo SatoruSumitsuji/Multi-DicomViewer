@@ -19,13 +19,48 @@ _TOOL_WORDS = {"ZOOM": "Zoom", "MOVE": "Move", "ROTATE": "Rotate",
                "SPIN": "Spin", "PAGING": "Paging", "THICK": "Thick", "WL": "WL"}
 
 
+#: the caption on a pane where the tool key does nothing (75 % transparent)
+DIM_OPACITY = 0.25
+
+
+def tool_inactive_on_pane(viewer, key: str, tool: str) -> bool:
+    """True when *tool* really does NOTHING on pane *key* (user 2026-12-01:
+    its caption is drawn faint there). A tool that acts differently but
+    still acts (Rotate / Spin turning the short-axis, Paging along the
+    centreline, a VR turned / zoomed / panned) is NOT inactive:
+      - a VR pane: Paging / Thick (a drag only turns the model);
+      - the short-axis pane (a CPR open): Thick;
+      - Epi tracing: Move on the reference (non-trace) pane;
+      - the LV short-axis / a locked long axis: Rotate / Paging (both)."""
+    vr = getattr(viewer, "_vr_on", None) or {}
+    if vr.get(key):
+        return tool in ("PAGING", "THICK")
+    if (getattr(viewer, "_cpr", None) is not None and key == "A"
+            and tool == "THICK"):
+        return True
+    lv = getattr(viewer, "_lv", None)
+    if (tool == "MOVE" and isinstance(lv, dict) and lv.get("pass") == "epi"
+            and lv.get("sax") is None and key != lv.get("pane")):
+        return True
+    if tool in ("ROTATE", "PAGING"):
+        for nm in ("_lv_sax_active", "_lv_axis_locked"):
+            f = getattr(viewer, nm, None)
+            try:
+                if callable(f) and f():
+                    return True
+            except Exception:                        # noqa: BLE001
+                pass
+    return False
+
+
 def show_tool_toast(viewer, tool: str) -> None:
     """CT viewers: after a tool key really switched the tool, show
     "<Tool>適応" centred on the panes for the Settings time
     (計測モード変更表示時間; 0 = off) — always on BOTH panes (user
     2026-12-01: it was on the active pane only when the tool acts
     differently on the two — a short-axis / VR open —, which read as the
-    key sometimes showing on one pane only)."""
+    key sometimes showing on one pane only); on a pane where the tool does
+    nothing it is drawn 75 % transparent (tool_inactive_on_pane)."""
     from multi_dicomviewer.core import settings
     from multi_dicomviewer.i18n import t
     try:
@@ -38,7 +73,8 @@ def show_tool_toast(viewer, tool: str) -> None:
     keys = [k for k in ("A", "B") if k in frames]
     word = _TOOL_WORDS.get(tool, str(tool).capitalize())
     show_pane_toast([frames.get(k) for k in keys], t("{tool}適応", tool=word),
-                    ms)
+                    ms, opacity=[DIM_OPACITY if tool_inactive_on_pane(
+                        viewer, k, tool) else 1.0 for k in keys])
 
 
 def _new_label() -> QLabel:
@@ -57,20 +93,21 @@ def _new_label() -> QLabel:
     return lab
 
 
-def show_pane_toast(widgets, text: str, ms: int) -> None:
+def show_pane_toast(widgets, text: str, ms: int, opacity=None) -> None:
     """Show *text* centred over each visible widget in *widgets* (one widget
     or a list) for *ms* milliseconds (0 = nothing). A new toast replaces the
-    ones still showing."""
+    ones still showing. *opacity*: one value per widget (1.0 = solid)."""
     global _gen
     if not isinstance(widgets, (list, tuple)):
         widgets = [widgets]
     if ms <= 0 or not text:
         return
+    ops = list(opacity) if opacity is not None else []
     shown = []
-    for w in widgets:
+    for i, w in enumerate(widgets):
         try:
             if w is not None and w.isVisible():
-                shown.append(w)
+                shown.append((w, float(ops[i]) if i < len(ops) else 1.0))
         except RuntimeError:                  # widget deleted meanwhile
             pass
     for lab in _toasts:                       # drop the previous toast(s)
@@ -82,8 +119,9 @@ def show_pane_toast(widgets, text: str, ms: int) -> None:
         return
     while len(_toasts) < len(shown):
         _toasts.append(_new_label())
-    for w, lab in zip(shown, _toasts):
+    for (w, op), lab in zip(shown, _toasts):
         try:
+            lab.setWindowOpacity(op)
             lab.setText(text)
             lab.adjustSize()
             c = w.mapToGlobal(QPoint(w.width() // 2, w.height() // 2))
