@@ -141,6 +141,11 @@ check("the points on the lumen centre, none added",
       and all(abs(q[1] - 30.0) < 0.5 and abs(q[2] - 30.0) < 0.5
               for q in after), after)
 check("… the look gone afterwards", v._cpr_at_look is None)
+_cl = np.asarray(v._cpr["cl"].points, float)
+_last = int(np.argmin(np.linalg.norm(_cl - np.asarray(after[-1]), axis=1)))
+check("… it stays at the most distal point's section (no jump back)",
+      v._cpr["idx"] == _last and _last > 0.8 * (len(_cl) - 1),
+      (v._cpr["idx"], _last, len(_cl)))
 check("… one Ctrl+Z step", v._undo_idx == undo0 + 1, (undo0, v._undo_idx))
 v._undo_last()
 check("Ctrl+Z: the points as before",

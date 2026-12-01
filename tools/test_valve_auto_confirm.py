@@ -195,6 +195,12 @@ class SetHost(Host):
         self.changed = []
         self._undo_clear()
 
+    def _cpr_branch_undo(self):           # (CPRMixin: no 側枝候補 here)
+        return False
+
+    def _cpr_branch_redo(self):
+        return False
+
     def _lv_on_valve_changed(self, w):
         self.changed.append(w)
 

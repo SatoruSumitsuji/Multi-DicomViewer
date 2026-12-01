@@ -3803,7 +3803,6 @@ class CPRMixin:
                   for q in p3]
         T = [tans[i] for i in idx_of]
         src = c["src"]
-        idx0 = int(c.get("idx", 0))
         before = self._meas_pane_snap(src)
         n = len(p3)
         ms = max(1, int(round(float(self.RECENTRE_STEP_S) * 1000)))
@@ -3851,15 +3850,19 @@ class CPRMixin:
             self._cpr_at_look = None
         mv = [float(np.linalg.norm(new[k] - p3[k])) for k in range(n)]
         moved = sum(1 for x in mv if x > 0.05)
-        c["idx"] = idx0
         if moved:
             self._cpr_set_ctrl(m, src, [new[k] for k in range(n)])
             self._cpr_edit_rebuild()
             self._meas_record(src, before)
             self._redraw_meas(src)
-        else:
-            self._cpr_sync_bar()
-            self._refresh()
+        # stays at the last (most distal) point's section — no jump back to
+        # where it started (user 2026-12-01)
+        c2 = self._cpr
+        if c2 is not None:
+            c2["idx"] = int(np.argmin(np.linalg.norm(
+                np.asarray(c2["cl"].points, float) - new[-1], axis=1)))
+        self._cpr_sync_bar()
+        self._refresh()
         res = {"n": n, "moved": moved, "max_mm": max(mv) if mv else 0.0}
         self._cpr_autotrack_hint(
             t("中心点補正：{n} 点中 {m} 点を内腔の中心へ補正しました（最大 "
