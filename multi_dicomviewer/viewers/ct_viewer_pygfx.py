@@ -1369,6 +1369,17 @@ class _Overlay(QWidget):
             ax_, ay_ = v._cpr_offset_to_screen(*a)
             bx_, by_ = v._cpr_offset_to_screen(*b)
             p.drawLine(QPointF(ax_, ay_), QPointF(bx_, by_))
+        # its rotate arcs while hovered / turned (user 2026-12-01)
+        _arcs = v._cpr_mapline_arcs()
+        if _arcs:
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            for pen in (QPen(QColor(0, 0, 0, 255), 3.6),
+                        QPen(QColor(204, 204, 0, 255), 1.6)):
+                p.setPen(pen)
+                for poly in _arcs:
+                    p.drawPolyline(QPolygonF(
+                        [QPointF(*v._cpr_offset_to_screen(du, dv))
+                         for (du, dv) in poly]))
         # … and its SLAB (thickness > 0): both faces dotted, 25 %
         for (a, b) in v._cpr_map_slab_section_2d():
             pen = QPen(QColor(*v._CPR_MAP_LINE_RGB, v._CPR_SLAB_ALPHA), 1.2)
@@ -4175,6 +4186,11 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         else:
             self._clear_hover_handle()
         if self._drag_btn != 1:               # left-drag drives tool/crosshair
+            # Short axis: on the cyan plane line → its rotate arcs (user
+            # 2026-12-01)
+            if self._cpr is not None and key == "A":
+                self._cpr_mapline_hover(
+                    x, y, alt="Alt" in (ev.get("modifiers") or ()))
             # SAX: hover-thicken the level / centre line so the user sees where a
             # click will grab it (mirrors the crosshair hover preview).
             if self._lv_sax_active():
@@ -21254,6 +21270,18 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         half = max(1e-3, float((self._cpr or {}).get("half", 25.0)))
         return ph / (2.0 * half * self._cpr_view_scale())
 
+    def _cpr_a_half_mm(self) -> float:
+        """Pane A's visible half-height (mm) — the short axis's zoom."""
+        ph = max(1, self.pane["A"].canvas.height())
+        return (ph / 2.0) / max(1e-6, float(self._cpr_section_scale()))
+
+    def _cpr_mapline_hint_draw(self) -> None:
+        """Repaint pane A's overlay (it draws the cyan line's rotate arcs)."""
+        try:
+            self._overlay["A"].update()
+        except Exception:                        # noqa: BLE001
+            pass
+
     def _cpr_offset_to_screen(self, du, dv):
         """Cross-section in-plane offset (du,dv mm along u,v) → pane-A widget px
         (section centre o is the screen centre; no pan/roll)."""
@@ -21293,6 +21321,17 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         dv = float(np.dot(P - o, vv))
         self._cpr_marker_pts.append((k, (du, dv)))
         return self._cpr_marker_pts
+
+    def _cpr_marker_near(self, sx, sy) -> bool:
+        """A press at (sx, sy) would grab an edit-point marker (= _cpr_grab's
+        test, no side effect)."""
+        if self._cpr is None:
+            return False
+        for _ci, (du, dv) in self._cpr_marker_geom():
+            mx, my = self._cpr_offset_to_screen(du, dv)
+            if (mx - sx) ** 2 + (my - sy) ** 2 <= 14.0 ** 2:
+                return True
+        return False
 
     def _cpr_grab(self, sx, sy) -> bool:
         """A press near a control-point marker on the section starts a drag."""

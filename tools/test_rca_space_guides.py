@@ -321,7 +321,13 @@ v._cpr_epi_show_btn.click()
 v._redraw_guides("A")
 check("心外膜 off → gone", cells("A") == 0)
 btns = [v._cpr_epi_show_btn, v._rca_space_btn]
-row = v._cpr_epi_show_btn.parentWidget().layout()
+# the CPR bar is two rows now (buttons / slider, user 2026-11-30): the
+# row layout that holds the button
+_top = v._cpr_epi_show_btn.parentWidget().layout()
+row = next((_top.itemAt(i).layout() for i in range(_top.count())
+            if _top.itemAt(i).layout() is not None
+            and _top.itemAt(i).layout().indexOf(v._cpr_epi_show_btn) >= 0),
+           _top)
 check("RCA想定空間 sits right of 心外膜",
       row.indexOf(btns[1]) == row.indexOf(btns[0]) + 1,
       (row.indexOf(btns[0]), row.indexOf(btns[1])))

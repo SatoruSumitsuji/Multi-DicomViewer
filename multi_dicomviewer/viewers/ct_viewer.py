@@ -1566,6 +1566,12 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
             # any other measure type armed → a click starts a measurement (no
             # hover); otherwise hover-preview the centreline.
             x, y = e.position().x(), e.position().y()
+            # Short axis: on the cyan plane line → its rotate arcs (user
+            # 2026-12-01: it turns, but did not look like it)
+            if self._owner._cpr is not None and self._which == "A":
+                self._owner._cpr_mapline_hover(
+                    x, y, alt=bool(e.modifiers()
+                                   & Qt.KeyboardModifier.AltModifier))
             # Hover-highlight (green) an existing control point so the user sees
             # it will be grabbed before pressing. Skip while a draft trace is
             # active here (then a click adds a point, it doesn't grab a handle).
@@ -21502,6 +21508,27 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         except Exception:                                # noqa: BLE001
             return prev
 
+    def _cpr_a_half_mm(self) -> float:
+        """Pane A's visible half-height (mm) — the short axis's zoom."""
+        return float(self.pane["A"].ren.GetActiveCamera().GetParallelScale())
+
+    def _cpr_mapline_hint_draw(self) -> None:
+        """Show / hide the cyan line's rotate arcs on pane A (its rotate-
+        arrow actor, in the centreline hint's bold yellow)."""
+        p = self.pane["A"]
+        arcs = self._cpr_mapline_arcs()
+        if arcs:
+            p.set_rot_arrow(_polylines_pd(arcs))
+            p.rot_arrow.GetProperty().SetColor(0.8, 0.8, 0.0)
+            p.rot_arrow.GetProperty().SetLineWidth(1.6)
+            p.rot_arrow.GetProperty().SetOpacity(1.0)
+            p.rot_arrow_halo.GetProperty().SetLineWidth(4.2)
+            p.rot_arrow_halo.GetProperty().SetOpacity(1.0)
+            p.show_rot_arrow(True)
+        else:
+            p.show_rot_arrow(False)
+        p.render()
+
     def _exit_cpr(self, keep_view=False):
         """Leave short-axis mode and restore pane A's normal MPR. The coronary
         row's visibility follows _coronary_mode (see _coronary_sync_ui).
@@ -21509,6 +21536,13 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         *keep_view* restores the MPR view that was showing when this short-axis
         was built (so re-Draw traces on the SAME image), instead of resetting to
         a default MPR."""
+        if self._cpr_mapline_hov or self._cpr_mapline_prev is not None:
+            self._cpr_mapline_hov = False        # its rotate arcs go
+            self._cpr_mapline_prev = None
+            try:
+                self.pane["A"].show_rot_arrow(False)
+            except Exception:                    # noqa: BLE001
+                pass
         # Leaving CPR ends any tree-vessel edit: stop suppressing its overlay line
         # (pushed again — else it stayed missing) and forget its Save name.
         self._coro_edit_end()
@@ -22308,6 +22342,17 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         else:
             p.meas_off_dash_mapper.SetInputData(vtkPolyData())
         p.meas_pts_edit_mapper.SetInputData(vtkPolyData())
+
+    def _cpr_marker_near(self, sx, sy) -> bool:
+        """A press at (sx, sy) would grab an edit-point marker (= _cpr_grab's
+        test, no side effect)."""
+        if self._cpr is None or not self._cpr_marker_pts:
+            return False
+        for _ci, (du, dv) in self._cpr_marker_pts:
+            mx, my = self._world_to_qt("A", du, dv)
+            if (mx - sx) ** 2 + (my - sy) ** 2 <= 14.0 ** 2:
+                return True
+        return False
 
     def _cpr_grab(self, sx, sy) -> bool:
         """A press on the CPR pane near a control-point marker starts a drag."""

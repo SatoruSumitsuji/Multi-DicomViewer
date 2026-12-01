@@ -1157,6 +1157,23 @@ class ViewerPane(QFrame):
         return super().eventFilter(obj, event)
 
 
+#: The left dock's tab bar (Studies / Case Presentation / Coronary Tree):
+#: selected = the teal of a selected CT mode button (ct_mode_bar._MODE_CSS).
+DOCK_TAB_CSS = (
+    "QMainWindow > QTabBar::tab {"
+    " background:#e4e4e4; color:#303030; border:1px solid #b8b8b8;"
+    " border-bottom:none; border-top-left-radius:5px;"
+    " border-top-right-radius:5px; padding:5px 12px; margin-right:2px;"
+    " font-size:10pt;"
+    "}"
+    "QMainWindow > QTabBar::tab:hover:!selected { background:#d0e8ec; }"
+    "QMainWindow > QTabBar::tab:selected {"
+    " background:#2a7f8f; color:white; font-weight:bold;"
+    " border-color:#2a7f8f;"
+    "}"
+)
+
+
 class MainWindow(QMainWindow):
     def __init__(self, initial_folder: str | None = None):
         super().__init__()
@@ -1252,9 +1269,10 @@ class MainWindow(QMainWindow):
         self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, dock)
         self._studies_dock = dock
         # Tabs for the LEFT dock (Studies / Case Presentation / Coronary Tree)
-        # sit at the BOTTOM so they read as a row of tabs under the panel.
+        # sit at the TOP (user 2026-12-01: at the bottom they were hard to
+        # find) — tab, then its panel, as in a browser.
         self.setTabPosition(Qt.DockWidgetArea.LeftDockWidgetArea,
-                            QTabWidget.TabPosition.South)
+                            QTabWidget.TabPosition.North)
 
         # Dock separator (the drag handle between the Studies dock and the
         # central viewer grid). Qt's default 4 px is hard to grab; 8 px is a
@@ -1274,6 +1292,11 @@ class MainWindow(QMainWindow):
             " border:1px solid #c8c8c8; border-radius:6px;"
             " padding:2px 8px; background:#ededed; color:#101010;"
             "}"
+            # The left dock's tabs (user 2026-12-01): the selected one in the
+            # teal of the selected mode button, white bold; the others grey —
+            # so which panel is shown, and that the tabs switch, is obvious.
+            # (QMainWindow > QTabBar = only the dock tab bars.)
+            + DOCK_TAB_CSS
         )
 
         # --- configurable viewer grid ---

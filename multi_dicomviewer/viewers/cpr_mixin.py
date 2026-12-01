@@ -2519,9 +2519,85 @@ class CPRMixin:
         self._cpr_mapline_prev = a
         if abs(d) > 1e-6:
             self._cpr_map_turn(d, self._cpr_mapline_piv)
+            self._cpr_mapline_hint_draw()    # the arcs turn with the line
 
     def _cpr_mapline_end(self) -> None:
         self._cpr_mapline_prev = None
+        self._cpr_mapline_hint_draw()
+
+    # ---- its rotate hint (user 2026-12-01): the cyan line turns, but did
+    # not look like it — on hover, the centreline's short rotate arcs -------
+    _cpr_mapline_hov = False
+
+    def _cpr_mapline_hint_draw(self) -> None:
+        """Draw / clear the arcs (each viewer draws them)."""
+
+    def _cpr_marker_near(self, sx, sy) -> bool:
+        """A press here would grab an edit-point marker (each viewer)."""
+        return False
+
+    def _cpr_mapline_hover(self, sx, sy, alt: bool = False) -> None:
+        """No button down on the short axis: the cursor ON the cyan plane
+        line shows the rotate arcs, off it hides them — exactly where a
+        left-press turns the line (user 2026-12-01: arcs ⇔ it turns), in the
+        press's own order: not while 除外 seeding, not on 側枝候補 without
+        Alt, not near an edit point (the press grabs the point), and with
+        Measure on (橙) only with Alt."""
+        on = bool(getattr(self, "_cpr", None) is not None
+                  and not getattr(self, "_cpr_exclude_seeding", False)
+                  and not (self._cpr_branch_on() and not alt)
+                  and (not getattr(self, "_meas_on", False) or alt)
+                  and not self._cpr_marker_near(sx, sy)
+                  and self._cpr_mapline_hit(sx, sy))
+        if on != bool(self._cpr_mapline_hov):
+            self._cpr_mapline_hov = on
+            self._cpr_mapline_hint_draw()
+
+    def _cpr_mapline_arcs(self) -> list:
+        """The rotate hint as polylines in section mm (du, dv): two short
+        double-headed arcs round the line's foot, beside both outer ends of
+        the line — the centreline rotate hint's shape. [] = none."""
+        if getattr(self, "_cpr", None) is None or not (
+                self._cpr_mapline_hov or self._cpr_mapline_prev is not None):
+            return []
+        segs = self._cpr_map_plane_section_2d()
+        if not segs:
+            return []
+        (ax, ay), (bx, by) = segs[0]
+        cx, cy = (ax + bx) / 2.0, (ay + by) / 2.0
+        L = math.hypot(bx - ax, by - ay)
+        if L < 1e-6:
+            return []
+        try:
+            ps = float(self._cpr_a_half_mm())
+        except Exception:                        # noqa: BLE001
+            ps = float(self._cpr.get("half", 10.0) or 10.0)
+        r = min(0.60 * ps, 0.5 * L)
+        base = math.atan2(by - ay, bx - ax)
+        span = math.radians(11.0 * 2.0 / 3.0)    # as the centreline's arcs
+        steps = 10
+        hs = 0.019 * ps * 2.0
+
+        def barbs(tip, nxt):
+            tx, ty = tip[0] - nxt[0], tip[1] - nxt[1]
+            tl = math.hypot(tx, ty) or 1.0
+            tx, ty = tx / tl, ty / tl
+            out = []
+            for deg in (28.0, -28.0):
+                ca, sa = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+                qx = (-tx) * ca - (-ty) * sa
+                qy = (-tx) * sa + (-ty) * ca
+                out.append([tip, (tip[0] + qx * hs, tip[1] + qy * hs)])
+            return out
+        polys = []
+        for side in (0.0, math.pi):
+            a0 = base + side
+            arc = [(cx + r * math.cos(a0 - span + 2.0 * span * i / steps),
+                    cy + r * math.sin(a0 - span + 2.0 * span * i / steps))
+                   for i in range(steps + 1)]
+            polys.append(arc)
+            polys += barbs(arc[-1], arc[-2]) + barbs(arc[0], arc[1])
+        return polys
 
     def _cpr_map_turn(self, dang: float, piv=(0.0, 0.0)) -> bool:
         """Turn the right (long-axis) pane by *dang* rad round the course at
