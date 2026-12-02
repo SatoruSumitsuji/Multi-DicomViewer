@@ -22334,7 +22334,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                     rr_ = _ring_polylines([q_], max(r_, 0.05), seg=48)
                     rings = list(rings) + list(rr_)
                     cols += [tuple(rgb_) + (a_,)] * len(rr_)
-                if atl["pick"]:                   # its centre: a cross
+                if atl["pick"] and atl.get("cross", True):   # centre: +
                     (pu, pv), _pr = atl["pick"]
                     k_ = ring_r_world
                     rings = list(rings) + [[(pu - k_, pv), (pu + k_, pv)],

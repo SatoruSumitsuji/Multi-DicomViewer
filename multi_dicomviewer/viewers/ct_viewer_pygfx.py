@@ -1347,7 +1347,7 @@ class _Overlay(QWidget):
                 p.setPen(QPen(QColor(*rgb_, a_), wd_))
                 p.drawEllipse(QPointF(acx, acy), abs(aex - acx),
                               abs(aex - acx))
-            if atl["pick"]:
+            if atl["pick"] and atl.get("cross", True):
                 pcx, pcy = v._cpr_offset_to_screen(*atl["pick"][0])
                 p.setPen(QPen(QColor(*v._CPR_AT_PICK_RGB, 255), 2.0))
                 p.drawLine(QPointF(pcx - 5, pcy), QPointF(pcx + 5, pcy))

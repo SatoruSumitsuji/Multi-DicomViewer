@@ -2322,6 +2322,8 @@ class CPRMixin:
             return (float(d3 @ u), float(d3 @ vv))
         return {"search": (uv(lk["Q"]), float(lk["R"])),
                 "pick": (uv(pk[0]), float(pk[1])) if pk else None,
+                # 中心点補正: the + is hidden once the yellow point sits on it
+                "cross": lk.get("moved_to") is None,
                 "cands": [(uv(q), r) for q, r in lk["cands"]],
                 "rej": [(uv(q), r) for q, r in lk["rej"]]}
 
@@ -3811,18 +3813,20 @@ class CPRMixin:
             return None
         return self._cpr_recentre_open()
 
-    #: 中心点補正: each point's search shown this long (s) before the next
-    RECENTRE_STEP_S = 0.6
+    #: 中心点補正: each point's search shown this long (s) — the yellow point
+    #: and the cyan + apart — before it is put on the lumen centre (user
+    #: 2026-12-02: 0.3 + 0.3 s a point)
+    RECENTRE_STEP_S = 0.3
 
-    #: 中心点補正: frames / seconds of the yellow point gliding to the centre
-    RECENTRE_GLIDE_N = 6
-    RECENTRE_GLIDE_S = 0.3
+    #: 中心点補正: seconds the yellow point is shown on the lumen centre
+    #: (user 2026-12-02: no glide — it is put there and held, then the next)
+    RECENTRE_HOLD_S = 0.3
 
     def _cpr_marker_P(self, k, P):
         """Where the short-axis draws edit point *k* (world *P*): during
-        中心点補正 the point being corrected glides to its lumen centre (the
-        cyan +) before the line is changed (user 2026-12-02: so it is seen
-        that the correction was applied)."""
+        中心点補正 the point being corrected is shown on its lumen centre (the
+        cyan +, then hidden under it) before the line is changed (user
+        2026-12-02: so it is seen that the correction was applied)."""
         lk = getattr(self, "_cpr_at_look", None)
         if (lk and lk.get("moved_to") is not None
                 and lk.get("ci") is not None and int(lk["ci"]) == int(k)):
@@ -3888,22 +3892,16 @@ class CPRMixin:
                 c=len(rec.get("cands") or []), mv=float(rec["moved"])))
             self._refresh()
             wait(ms)
-            # the yellow point glides onto the lumen centre (the cyan +)
-            P0 = np.asarray(rec["P"], float)
+            # the yellow point put onto the lumen centre (the cyan +, hidden
+            # under it) and held there, then the next point (no glide)
             out = rec.get("out")
             if out is not None and float(rec.get("moved") or 0.0) > 0.05:
-                P1 = np.asarray(out, float)
-                gn = max(1, int(self.RECENTRE_GLIDE_N))
-                gms = max(1, int(round(
-                    float(self.RECENTRE_GLIDE_S) * 1000 / gn)))
-                for s in range(1, gn + 1):
-                    look["moved_to"] = P0 + (P1 - P0) * (s / gn)
-                    self._refresh()
-                    wait(gms)
+                look["moved_to"] = np.asarray(out, float)
+                self._refresh()
                 self._cpr_autotrack_hint(t(
                     "中心点補正 {k} / {n}：内腔の中心へ移動しました（{mv:.1f} mm）",
                     k=i + 1, n=n, mv=float(rec["moved"])))
-                wait(ms)
+                wait(max(1, int(round(float(self.RECENTRE_HOLD_S) * 1000))))
 
         def wait(t_ms):
             loop = QEventLoop()
