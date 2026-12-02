@@ -689,7 +689,8 @@ check("core: an excluded line takes no voxels (they go to the next line)",
 _rt = _ct.CoronaryTree.from_json(_tr.to_json())
 check("core: Excl. saved in / loaded from .corotree.json",
       _rt.vessels["lm"].excluded and not _rt.vessels["lad"].excluded)
-# CPR row: only 読込 / フォルダ更新 / 接続 (user 2026-11-19)
+# CPR row: フォルダ更新 / 接続 / 全消去 (user 2026-12-02, 6.1.0: 読込 =
+# drag & drop; 全消去 moved up from the removed ツリー row)
 from PyQt6.QtWidgets import QLabel as _QL, QPushButton as _QPB  # noqa: E402
 _cpr_lbl = next(w_ for w_ in dk.findChildren(_QL) if w_.text() == t("CPR："))
 _lay = None
@@ -699,8 +700,8 @@ for _l in dk.widget().layout().children():
 _texts = [_l_.widget().text() for _l_ in
           (_lay.itemAt(i) for i in range(_lay.count()))
           if isinstance(_l_.widget(), _QPB)] if _lay else None
-check("CPR row: just Load / Folder / Connect",
-      _texts == [t("読込"), t("フォルダ更新"), t("接続")], _texts)
+check("CPR row: just Folder / Connect / Clear All",
+      _texts == [t("フォルダ更新"), t("接続"), t("全消去")], _texts)
 # the list's right-click 削除 takes the whole Ctrl / Shift selection
 _b["tree"].add_root("y", "02", "LCX",
                     _CL.from_points([[5, 0, 0], [5, 0, 20]], step_mm=0.5).points)

@@ -1058,6 +1058,23 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
     def mousePressEvent(self, e):
         self._owner._set_active(self._which)
         o = self._owner
+        # 背景心臓 hidden (CoronaryTreeモード): only the view tools — no
+        # picks, clicks, menus or edits (user 2026-12-02)
+        if o._coro_bg_view_only():
+            self._cross = False
+            self._meas_drag = False
+            if o._vr_on.get(self._which):
+                if e.button() != Qt.MouseButton.LeftButton:
+                    self._last = None
+                    return
+                self._vr_drag = True              # rotate only (no picks)
+                self._vr_press_xy = None
+                self._last = e.position()
+                return
+            else:
+                self._last = e.position()
+                self._bgv_drag = True
+                return
         # Ao 基部点 asked for (CoronaryTreeモード): a left-click sets it (Alt =
         # the view tools, to find it)
         if (e.button() == Qt.MouseButton.LeftButton
@@ -1490,6 +1507,14 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
         self._last = e.position()
 
     def mouseMoveEvent(self, e):
+        _o = self._owner
+        if _o._coro_bg_view_only() and not _o._vr_on.get(self._which):
+            if getattr(self, "_bgv_drag", False) and self._last is not None:
+                p = e.position()
+                _o._drag(self._which, p.x() - self._last.x(),
+                         p.y() - self._last.y(), False, p.x(), p.y())
+                self._last = p
+            return
         if getattr(self._owner, "_cpr_band", None) is not None:
             self._owner._cpr_band_move(e.position().x(), e.position().y())
             return
@@ -1637,6 +1662,13 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
         self._last = p
 
     def mouseReleaseEvent(self, e):
+        _o = self._owner
+        if _o._coro_bg_view_only() and (
+                not _o._vr_on.get(self._which)
+                or e.button() != Qt.MouseButton.LeftButton):
+            self._bgv_drag = False
+            self._last = None
+            return
         # 側枝候補: released without a drag → the candidate point
         if (self._which == "A"
                 and getattr(self._owner, "_cpr_branch_click", None) is not None):
@@ -1775,6 +1807,8 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
         super().leaveEvent(e)
 
     def mouseDoubleClickEvent(self, e):
+        if self._owner._coro_bg_view_only():
+            return                        # 背景心臓 hidden: view only
         _mods = e.modifiers()
         _shift = bool(_mods & Qt.KeyboardModifier.ShiftModifier)
         _alt = bool(_mods & Qt.KeyboardModifier.AltModifier)
@@ -1816,6 +1850,9 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
         self._owner._recenter(self._which, e.position().x(), e.position().y())
 
     def wheelEvent(self, e):
+        if (self._owner._coro_bg_view_only()
+                and not self._owner._vr_on.get(self._which)):
+            return                        # 背景心臓 hidden: no paging
         if self._owner._vr_on.get(self._which):
             self._owner._vr_zoom(
                 self._which, 1.1 if e.angleDelta().y() > 0 else 1 / 1.1)
@@ -11596,6 +11633,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # keyboard shortcuts are otherwise still live).
         if getattr(self, "_mode", "3D") == "2D" and name in _MPR_ONLY_TOOLS:
             return
+        if self._coro_bg_view_only() and name not in self._CORO_BG_TOOLS:
+            return                        # 背景心臓 hidden: view tools only
         # Rotate/Spin/Paging can't be selected while an LV pass is locked/in SAX
         # (the hotkeys R/S/G are otherwise live).
         if (self._lv_axis_locked() or self._lv_sax_active()) \
@@ -11633,11 +11672,13 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # Epi border setting: the slab is fixed at 0 (both panes are thin), so the
         # Thick tool is greyed + inactive.
         epi_edit = (self._lv_current_submode() == "epi")
+        bgv = self._coro_bg_view_only()          # 背景心臓 hidden
 
         def _disabled(n):
             base = ((is2d and n in _MPR_ONLY_TOOLS)
                     or (lv_lock and n in _LV_LOCK_DISABLED)
-                    or (epi_edit and n == "THICK"))
+                    or (epi_edit and n == "THICK")
+                    or (bgv and n not in self._CORO_BG_TOOLS))
             if terr:
                 if vr_here:
                     return base or n in ("PAGING", "THICK")
@@ -11689,6 +11730,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         if getattr(self, "_slab_spin", None) is not None:
             # Slab is 0-locked while setting the Epi border.
             self._slab_spin.setEnabled(self._mode == "3D" and not epi_edit)
+        if bgv:
+            self._coro_bg_controls()     # 背景心臓 hidden: kept greyed
 
     # --------------------------------------------------- CenterLine
     def _style_cl(self):
@@ -12287,6 +12330,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         result shows as the on-image overlay (and always in Measure History; in
         the Blood/Endo limited-result view the on-image metrics stay hidden, so
         the history is where the number appears)."""
+        if self._coro_bg_view_only():
+            return                        # 背景心臓 hidden: view only
         import copy as _copy
         clip = getattr(self, "_meas_clipboard", None)
         if not clip or self._image is None:
@@ -15855,6 +15900,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         """Ctrl+Z: while tracing, drop the last-placed point; otherwise step one
         command back. A command whose undo() returns False (e.g. the user
         cancelled the 'delete the whole border?' prompt) is left applied."""
+        if self._coro_bg_view_only():
+            return                        # 背景心臓 hidden: view only
         if self._cpr_branch_undo():       # 側枝候補: its own steps only
             return
         if self._draft is not None and self._draft.get("pts"):
@@ -15875,6 +15922,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
     def _redo_last(self) -> None:
         """Ctrl+Y: while tracing, re-place a point dropped by Ctrl+Z; otherwise
         step one command forward (re-apply an undone action)."""
+        if self._coro_bg_view_only():
+            return                        # 背景心臓 hidden: view only
         if self._cpr_branch_redo():       # 側枝候補: its own steps only
             return
         if self._draft is not None and getattr(self, "_draft_redo", None):
@@ -16422,6 +16471,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         reverses the vertex order first (the geometry is identical; CPR handles
         direction). The stale Measure-History entry is dropped here and re-added
         when the trace is committed again, keeping the same result id."""
+        self._coro_bg_restore()           # 背景心臓: shown for editing
         if not (0 <= mi < len(self._measures[which])):
             return
         m = self._measures[which][mi]
@@ -21325,6 +21375,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         """Draw button on the coronary row — arm (or disarm) Measure + Polyline
         so a left-drag traces the vessel centreline. The finished polyline
         auto-builds the short-axis."""
+        self._coro_bg_restore()           # 背景心臓: shown for editing
         if self._cpr_lasso_restore():
             return                                   # back from a Polygon lasso
         if self._image is None or self._mode != "3D":
@@ -21417,6 +21468,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         *keep_view* (the right-click ▸ 編集 resume) does NOT re-fit the map camera
         on entry, so the LAO/CRA angle the user adjusted to pick this CPR is kept
         instead of jumping back to a default (LAO0/CRA0) MPR."""
+        self._coro_bg_restore()           # 背景心臓: shown for editing
         # The VR始点 VR on pane A ends here: A becomes the cross-section.
         self._cpr_vr_stop()
         # Remember the MPR view we're tracing on so re-Draw (see _coronary_draw)
@@ -21751,6 +21803,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         *keep_view* True (the right-click ▸ 編集 resume) does NOT re-fit the
         cameras, so the image the user adjusted to pick the target CPR is kept
         instead of jumping/reverting."""
+        self._coro_bg_restore()           # 背景心臓: shown for editing
         if self._image is None:
             return False
         if self._mode != "3D" and hasattr(self, "_set_mode"):
@@ -21955,6 +22008,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                     self.pane[k].actor.SetVisibility(True)
             self._prefit_vis = None
             self._awaiting_first_refit = False
+        self._coro_bg_check()
+        bgv = self._coro_bg_view_only()          # 背景心臓 hidden
         base_step = max(1e-3, min(self._dims))
         for key in ("A", "B"):
             if only is not None and key != only:
@@ -21970,6 +22025,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                     self.pane[key].render()
                 continue
             p = self.pane[key]
+            if bgv:
+                p.actor.SetVisibility(False)     # the tree over black
             # Pane A in short-axis (CPR) mode: reslice the cross-section plane
             # with a tight FOV instead of the normal MPR matrix.
             if self._cpr is not None and key == "A":
@@ -22927,6 +22984,19 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             if f.styleSheet() != ss:           # a re-style per click costs a repolish
                 f.setStyleSheet(ss)
 
+    def _coro_bg_show_image(self, show: bool) -> None:
+        """背景心臓: the MPR panes' CT image on / off (VR panes untouched;
+        not while a first fit still holds the props back)."""
+        if show and getattr(self, "_awaiting_first_refit", False):
+            return
+        for k in ("A", "B"):
+            if self._vr_on.get(k):
+                continue
+            try:
+                self.pane[k].actor.SetVisibility(bool(show))
+            except Exception:                            # noqa: BLE001
+                pass
+
     def _set_tool_by_key(self, name):
         """Tool hotkey: select the tool and, only if it really became the
         active tool, blink the active pane's frame (red ↔ yellow ×2) so the
@@ -23578,6 +23648,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
     def _page_step(self, step):
         """One paging notch (keyboard / arrow): a native slice in 2-D, a
         wheel-equivalent step in 3-D."""
+        if self._coro_bg_view_only():
+            return                        # 背景心臓 hidden: view only
         if self._mode == "2D":
             self._page2d(step)
         else:
@@ -23935,7 +24007,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 "sx": sx, "sy": sy, "ctrl": ctrl, "tool": t})
 
     def _wheel(self, which, delta):
-        if self._image is None:
+        if self._image is None or self._coro_bg_view_only():
             return
         # Short axis (user 2026-11-30): the wheel scrolls the cross-section
         # along the vessel, one section per notch — wheel DOWN = forward
@@ -24876,6 +24948,11 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # and C (ColorMap) are handled here.
         if e.key() == Qt.Key.Key_Escape and self._lv_pick_escape():
             return                               # MV+Apex / AoV Auto cancelled
+        if self._coro_bg_view_only():            # 背景心臓 hidden: Z/S/R/V only
+            tool = _TOOL_KEYS.get(e.key())
+            if tool in self._CORO_BG_TOOLS:
+                self._set_tool_by_key(tool)
+            return
         if (e.key() == Qt.Key.Key_V
                 and (e.modifiers() & Qt.KeyboardModifier.ControlModifier)):
             self._paste_measure()                 # paste a copied measure (new #)

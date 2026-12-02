@@ -3686,6 +3686,19 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         x, y = ev["x"], ev["y"]
         self._last = (x, y)
         self._spin_prev = None
+        # 背景心臓 hidden (CoronaryTreeモード): only the view tools — no
+        # picks, clicks, menus or edits (user 2026-12-02)
+        if self._coro_bg_view_only():
+            if self._vr_on.get(key):
+                if self._drag_btn != 1:
+                    self._reset_pointer_state()
+                    return
+                self._vr_drag = key               # rotate only (no picks)
+                self._vr_press = None
+                return
+            else:
+                self._bgv_drag = True
+                return
         # Ao 基部点 asked for (CoronaryTreeモード): a left-click sets it (Alt =
         # the view tools, to find it)
         if (self._drag_btn == 1 and "Alt" not in (ev.get("modifiers") or ())
@@ -4095,6 +4108,13 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
 
     def _on_move(self, key, ev):
         x, y = ev["x"], ev["y"]
+        if self._coro_bg_view_only() and not self._vr_on.get(key):
+            if (getattr(self, "_bgv_drag", False) and self._last is not None
+                    and ev.get("buttons")):
+                dx, dy = x - self._last[0], y - self._last[1]
+                self._last = (x, y)
+                self._drag(key, dx, dy, False, x, y)
+            return
         if _input_debug.ENABLED and ev.get("buttons"):
             n = getattr(self, "_dbg_moves", 0)
             if n < 3:                       # first few moves of each drag only
@@ -4269,6 +4289,11 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._drag(key, dx, dy, shift, x, y, ctrl=ctrl)
 
     def _on_up(self, key, ev):
+        if self._coro_bg_view_only() and (not self._vr_on.get(key)
+                                          or ev.get("button") != 1):
+            self._bgv_drag = False
+            self._reset_pointer_state()
+            return
         if _input_debug.ENABLED:
             _input_debug.log(f"up {key} btn={ev.get('button')} | "
                              f"{self._input_state()}")
@@ -4444,6 +4469,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             pass
 
     def _on_dblclick(self, key, ev):
+        if self._coro_bg_view_only():
+            return                        # 背景心臓 hidden: view only
         # Right double-click is the high-res ("force crisp") gesture, detected
         # from consecutive right-downs in _on_down — never recenter on it.
         if ev.get("button") == 2:
@@ -4496,6 +4523,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._recenter(key, ev["x"], ev["y"])
 
     def _on_wheel(self, key, ev):
+        if self._coro_bg_view_only() and not self._vr_on.get(key):
+            return                        # 背景心臓 hidden: no paging
         # rendercanvas: wheel-up gives dy<0; page forward (+1) on wheel-up.
         step = 1 if ev["dy"] < 0 else -1
         # Short-axis: the wheel scrolls the cross-section along the vessel —
@@ -5158,6 +5187,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         if (self._lv_axis_locked() or self._lv_sax_active()) \
                 and name in _LV_LOCK_DISABLED:
             return
+        if self._coro_bg_view_only() and name not in self._CORO_BG_TOOLS:
+            return                        # 背景心臓 hidden: view tools only
         self._tool = name
         for n, b in self._tool_btns.items():
             b.setChecked(n == name)
@@ -5189,7 +5220,11 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         active = getattr(self, "_active_pane", "A")
         active_is_vr = bool(self._vr_on.get(active, False)) if vr_mode else False
 
+        bgv = self._coro_bg_view_only()          # 背景心臓 hidden
+
         def _disabled(n):
+            if bgv and n not in self._CORO_BG_TOOLS:
+                return True
             if vr_mode:
                 # VR review owns the tool set outright (3-D, no 2-D/epi/lv-lock
                 # fall-through, so those can't wrongly disable the VR pane's
@@ -5251,6 +5286,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         if getattr(self, "_slab_spin", None) is not None:
             self._slab_spin.setEnabled(
                 (not is2d) and not epi_edit and not vr_mode)
+        if bgv:
+            self._coro_bg_controls()     # 背景心臓 hidden: kept greyed
 
     # ----------------------------------------------------- active pane
     def _set_active(self, which):
@@ -5292,6 +5329,19 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                   % (bw, colr, 6 - bw))
             if f.styleSheet() != ss:           # a re-style per click costs a repolish
                 f.setStyleSheet(ss)
+
+    def _coro_bg_show_image(self, show: bool) -> None:
+        """背景心臓: the MPR panes' CT image on / off (the next redraw
+        rebuilds the slab image of a thick pane)."""
+        for k in ("A", "B"):
+            if self._vr_on.get(k):
+                continue
+            try:
+                self.pane[k].mesh.visible = bool(show) and self._thick[k] <= 0
+                if not show:
+                    self._mip_img[k] = None
+            except Exception:                            # noqa: BLE001
+                pass
 
     def _set_tool_by_key(self, name):
         """Tool hotkey: select the tool and, only if it really became the
@@ -5674,6 +5724,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         work whatever has the focus). True = handled."""
         tools = {"Z": "ZOOM", "V": "MOVE", "R": "ROTATE", "G": "PAGING",
                  "T": "THICK", "W": "WL"}
+        if self._coro_bg_view_only() and ch in ("C", "D"):
+            return True                   # 背景心臓 hidden: view tools only
         if ch in tools:
             self._set_tool_by_key(tools[ch])
         elif ch == "S":
@@ -5913,6 +5965,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
 
     def _page_step(self, step):
         """One paging notch: a native slice in 2-D, a wheel step in 3-D."""
+        if self._coro_bg_view_only():
+            return                        # 背景心臓 hidden: view only
         if self._mode == "2D":
             self._page2d(step)
         else:
@@ -7799,6 +7853,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._slab_gen += 1
         if self._cpr_vr_active():
             self._cpr_vr_line_update()   # VR: the crossing "+" follows pane B
+        self._coro_bg_check()
+        bgv = self._coro_bg_view_only()          # 背景心臓 hidden
         for key in ("A", "B"):
             if only is not None and key != only:
                 continue
@@ -7844,6 +7900,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 p.mesh.visible = True
                 self._mip_img[key] = None
                 self._gpu_slab_coarse.discard(key)
+            if bgv:                              # 背景心臓: the tree over black
+                p.mesh.visible = False
+                self._mip_img[key] = None
             # LV Vol voxel tints follow the plane on any view change (recentre /
             # move / rotate / spin / page), so rebuild them whenever the pane is
             # refreshed while in LV Vol mode — OR while the contour-LV measured
@@ -8197,7 +8256,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 "sx": sx, "sy": sy, "ctrl": ctrl, "tool": t})
 
     def _wheel(self, which, delta):
-        if self._vol is None:
+        if self._vol is None or self._coro_bg_view_only():
             return
         if self._lv_pick_locked():          # MV+Apex Auto: keep the same image
             return
@@ -9798,6 +9857,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         pane, offset slightly. Its result shows as the on-image overlay and is
         filed to Measure History (in the Blood/Endo limited view the number is
         seen in the history)."""
+        if self._coro_bg_view_only():
+            return                        # 背景心臓 hidden: view only
         import copy as _copy
         clip = getattr(self, "_meas_clipboard", None)
         if not clip or self._vol is None:
@@ -11010,6 +11071,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         reverses the vertex order first (the geometry is identical; CPR handles
         direction). The stale Measure-History entry is dropped here and re-added
         when the trace is committed again, keeping the same result id."""
+        self._coro_bg_restore()           # 背景心臓: shown for editing
         if not (0 <= mi < len(self._measures[which])):
             return
         m = self._measures[which][mi]
@@ -19030,6 +19092,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
     def _undo_last(self) -> None:
         """Ctrl+Z: while tracing drop the last point; else step one command
         back. A command whose undo() returns False (cancelled confirm) is kept."""
+        if self._coro_bg_view_only():
+            return                        # 背景心臓 hidden: view only
         if self._cpr_branch_undo():       # 側枝候補: its own steps only
             return
         if self._draft is not None and self._draft.get("pts"):
@@ -19049,6 +19113,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
 
     def _redo_last(self) -> None:
         """Ctrl+Y: while tracing re-place a dropped point; else step forward."""
+        if self._coro_bg_view_only():
+            return                        # 背景心臓 hidden: view only
         if self._cpr_branch_redo():       # 側枝候補: its own steps only
             return
         if self._draft is not None and getattr(self, "_draft_redo", None):
@@ -20791,6 +20857,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
     def _coronary_draw(self):
         """Draw button on the coronary row — arm (or disarm) Measure + Polyline
         so a left-drag traces the vessel centreline."""
+        self._coro_bg_restore()           # 背景心臓: shown for editing
         if self._cpr_lasso_restore():
             return                                   # back from a Polygon lasso
         if self._vol is None or self._mode != "3D":
@@ -20891,6 +20958,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         *keep_view* (the right-click ▸ 編集 resume) does NOT re-fit the map camera
         on entry, so the LAO/CRA angle the user adjusted is kept instead of
         jumping back to a default (LAO0/CRA0) MPR."""
+        self._coro_bg_restore()           # 背景心臓: shown for editing
         # The VR始点 VR on pane A ends here: A becomes the cross-section.
         self._cpr_vr_stop()
         # Remember the MPR view we're tracing on so re-Draw returns to THIS image.
@@ -21152,6 +21220,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
 
         *keep_view* True (the right-click ▸ 編集 resume) does NOT re-fit the
         cameras, so the image the user adjusted is kept instead of jumping."""
+        self._coro_bg_restore()           # 背景心臓: shown for editing
         if self._vol is None:
             return False
         if self._mode != "3D" and hasattr(self, "_set_mode"):
@@ -21711,5 +21780,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
 
     def _key_toggle_color(self):
         """C shortcut → toggle the HU colormap (keep the toolbar button synced)."""
+        if self._coro_bg_view_only():
+            return                        # 背景心臓 hidden: view only
         self._cmap_btn.setChecked(not self._cmap_btn.isChecked())
         self._toggle_color()

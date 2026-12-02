@@ -1273,6 +1273,15 @@ class MainWindow(QMainWindow):
         # find) — tab, then its panel, as in a browser.
         self.setTabPosition(Qt.DockWidgetArea.LeftDockWidgetArea,
                             QTabWidget.TabPosition.North)
+        # 「LV/Coronary/Territory」 (6.1.0, user 2026-12-02): the active
+        # pane's CT analysis — files, LV, Coronary, Territory — as the 2nd
+        # tab (Studies / LV/Coronary/Territory / CoronaryTree).
+        from multi_dicomviewer.ui.analysis_panel import AnalysisPanel
+        self._analysis_panel = AnalysisPanel(self)
+        self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea,
+                           self._analysis_panel)
+        self.tabifyDockWidget(dock, self._analysis_panel)
+        dock.raise_()                            # Studies in front at start
 
         # Dock separator (the drag handle between the Studies dock and the
         # central viewer grid). Qt's default 4 px is hard to grab; 8 px is a
@@ -2570,10 +2579,14 @@ class MainWindow(QMainWindow):
             w = CoronaryTreeWindow(self)
             self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, w)
             if getattr(self, "_studies_dock", None) is not None:
-                self.tabifyDockWidget(self._studies_dock, w)
+                # after LV/Coronary/Territory (the group's last tab)
+                self.tabifyDockWidget(
+                    getattr(self, "_analysis_panel", None)
+                    or self._studies_dock, w)
             self._corotree_win = w
             w.resize(360, 520)
             w.treeChanged.connect(self.refresh_ct_mode_bars)
+            self.analysis_panel_refresh()        # its Territory part → the tab
         if not w.isVisible():
             w.show()
         if w.isFloating():
@@ -5103,6 +5116,16 @@ class MainWindow(QMainWindow):
                 for v in p.all_viewers():
                     if hasattr(v, "refresh_ct_mode_bar"):
                         v.refresh_ct_mode_bar()
+            except Exception:                            # noqa: BLE001
+                pass
+        self.analysis_panel_refresh()
+
+    def analysis_panel_refresh(self) -> None:
+        """Re-read the LV/Coronary/Territory tab (the active pane's CT)."""
+        ap = getattr(self, "_analysis_panel", None)
+        if ap is not None:
+            try:
+                ap.refresh()
             except Exception:                            # noqa: BLE001
                 pass
 

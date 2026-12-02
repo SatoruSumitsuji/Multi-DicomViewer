@@ -342,9 +342,13 @@ class CTModeBarMixin:
                  and getattr(self, "_lvv_blood_comp", None) is not None)
         return avail, g("_lvv_mask_on") or g("_lvv_hl_on")
 
-    def _ctlv_show_toggle(self, key) -> None:
+    def _ctlv_show_toggle(self, key, want=None) -> None:
+        """Show / hide one LV overlay: *want* given (the info tab), else the
+        bar button's checked state."""
         btn = (getattr(self, "_ctlv_show_btns", None) or {}).get(key)
-        want = bool(btn.isChecked()) if btn is not None else True
+        if want is None:
+            want = bool(btn.isChecked()) if btn is not None else True
+        want = bool(want)
         try:
             if key == "epi":
                 if getattr(self, "_lvv", None) is not None \
@@ -731,6 +735,8 @@ class CTModeBarMixin:
         self._full_lv_saved_path = ""     # this CT's last saved .FullLv.json
         self._full_lv_sig_base = None     # 変更あり baseline (loaded / saved)
         self._ct_lv_unloaded = False      # FullLv ⊗ Unload: LV kept, not shown
+        if getattr(self, "_coro_bg_hidden", False):
+            self._coro_bg_check()         # 背景心臓 back for the new CT
 
     def _ct_lv_data(self) -> bool:
         """Any LV analysis on this CT — measured in this session or loaded
@@ -1000,6 +1006,8 @@ class CTModeBarMixin:
     def _ct_switch_inplace(self, key: str, auto: bool = False) -> None:
         if getattr(self, "_ct_switching", False):
             return
+        if key != "coronary":
+            self._coro_bg_restore()       # 背景心臓: back when the mode is left
         cur = self._ct_current_mode()
         if (not auto and key != "lv" and hasattr(self, "_lv_mode_active")
                 and self._lv_mode_active()):
@@ -1187,6 +1195,121 @@ class CTModeBarMixin:
                 t("LV の編集中です。編集を終了してから切り替えてください。"))
         except Exception:                                # noqa: BLE001
             pass
+
+    # ---- 背景心臓 (user 2026-12-02): CoronaryTreeモード, the tree alone ----
+    # The CT image of the MPR panes is hidden (black) so only the coloured
+    # tree / CPR lines, the markers, the crosshair and the text remain. Only
+    # after editing; while hidden only Zoom / Spin / Rotate / Move work.
+    # Leaving CoronaryTreeモード or starting an edit shows the heart again.
+    _CORO_BG_TOOLS = ("ZOOM", "SPIN", "ROTATE", "MOVE")
+    _CORO_BG_GREY = ("_meas_btn", "_cmap_btn", "_undo_btn", "_redo_btn",
+                     "_slab_spin", "_preset", "_cpr_wrap")
+
+    def _coro_bg_view_only(self) -> bool:
+        """The heart is hidden right now (CoronaryTreeモード, view only)."""
+        return (bool(getattr(self, "_coro_bg_hidden", False))
+                and self._ct_current_mode() == "coronary")
+
+    def coro_bg_busy(self) -> str:
+        """Why the heart cannot be hidden now ("" = it can)."""
+        if self._ct_current_mode() != "coronary":
+            return t("CoronaryTreeモードで使えます")
+        if getattr(self, "_mode", "3D") != "3D":
+            return t("3D表示で使えます")
+        edit = t("編集中は非表示にできません（編集を終了してから）")
+        if (getattr(self, "_cpr", None) is not None
+                or getattr(self, "_cpr_headless", None) is not None
+                or getattr(self, "_draft", None) is not None
+                or getattr(self, "_coronary_mpr_pending", False)
+                or getattr(self, "_coro_edit_vid", "")):
+            return edit
+        f = getattr(self, "_cpr_parked_target", None)
+        if callable(f):
+            try:
+                if f() is not None:
+                    return edit
+            except Exception:                            # noqa: BLE001
+                pass
+        shell = self._ct_mode_shell()
+        if shell is not None and hasattr(shell, "ct_tree_overlay_on"):
+            try:
+                if not shell.ct_tree_overlay_on(self):
+                    return t("ツリー非表示中は背景心臓を非表示にできません")
+            except Exception:                            # noqa: BLE001
+                pass
+        return ""
+
+    def coro_bg_set(self, hide: bool) -> bool:
+        """Hide (True) / show (False) the heart behind the tree. Hiding is
+        refused while something is being edited (False returned)."""
+        hide = bool(hide)
+        if hide == bool(getattr(self, "_coro_bg_hidden", False)):
+            return True
+        if hide and self.coro_bg_busy():
+            return False
+        if hide and getattr(self, "_tool", None) not in self._CORO_BG_TOOLS:
+            try:
+                self._set_tool("MOVE")
+            except Exception:                            # noqa: BLE001
+                pass
+        self._coro_bg_hidden = hide
+        self._coro_bg_controls()
+        try:
+            self._refresh_tool_availability()
+        except Exception:                                # noqa: BLE001
+            pass
+        try:
+            self._coro_bg_show_image(not hide)
+            self._refresh()
+        except Exception:                                # noqa: BLE001
+            import traceback
+            traceback.print_exc()
+        shell = self._ct_mode_shell()
+        f = getattr(shell, "analysis_panel_refresh", None)
+        if callable(f):
+            try:
+                f()
+            except Exception:                            # noqa: BLE001
+                pass
+        return True
+
+    def _coro_bg_restore(self) -> None:
+        """Show the heart again (an edit starts / the mode is left)."""
+        if getattr(self, "_coro_bg_hidden", False):
+            self.coro_bg_set(False)
+
+    def _coro_bg_check(self) -> None:
+        """Called on every redraw: the mode was left some other way → the
+        heart comes back (never stuck hidden outside CoronaryTreeモード)."""
+        if (getattr(self, "_coro_bg_hidden", False)
+                and not self._coro_bg_view_only()):
+            self._coro_bg_hidden = False
+            self._coro_bg_controls()
+            try:
+                self._coro_bg_show_image(True)
+                self._refresh_tool_availability()
+            except Exception:                            # noqa: BLE001
+                pass
+
+    def _coro_bg_controls(self) -> None:
+        """Grey the toolbar controls other than the view tools while the
+        heart is hidden; give them back (as they were) afterwards."""
+        off = self._coro_bg_view_only()
+        saved = self.__dict__.setdefault("_coro_bg_saved_en", {})
+        for nm in self._CORO_BG_GREY:
+            w = getattr(self, nm, None)
+            if w is None:
+                continue
+            try:
+                if off:
+                    if nm not in saved:
+                        saved[nm] = w.isEnabled()
+                    if w.isEnabled():
+                        w.setEnabled(False)
+                elif nm in saved:
+                    w.setEnabled(saved.pop(nm))
+            except RuntimeError:
+                saved.pop(nm, None)
 
     # ------------------------------------------------- Territory (in place)
     def _ct_territory_manage(self) -> None:

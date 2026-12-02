@@ -68,18 +68,35 @@ class TerritoryManagerDialog(QDialog):
         tip.setStyleSheet("color:#555;")
         tip.setWordWrap(True)
         lay.addWidget(tip)
+        # show / hide (each row's checkbox; all), delete (selected / last /
+        # all) and 元に戻す for the deletes — every target detail is handled
+        # here (user 2026-12-02; 元に戻す is this button, not Ctrl+Z)
         row = QHBoxLayout()
         self._all_btn = QPushButton("")
         self._all_btn.clicked.connect(self._toggle_all)
         row.addWidget(self._all_btn)
+        row.addStretch(1)
+        self._undo_btn = QPushButton(t("元に戻す"))
+        self._undo_btn.setToolTip(t("最後に削除したターゲットを元に戻します"
+                                    "（名称・表示状態も戻ります）"))
+        self._undo_btn.clicked.connect(self._undo)
+        row.addWidget(self._undo_btn)
+        lay.addLayout(row)
+        row2 = QHBoxLayout()
         self._del_btn = QPushButton(t("選択したターゲットを削除"))
         self._del_btn.clicked.connect(self._delete_selected)
-        row.addWidget(self._del_btn)
-        row.addStretch(1)
+        row2.addWidget(self._del_btn)
+        self._del_last_btn = QPushButton(t("最後の1つを削除"))
+        self._del_last_btn.clicked.connect(self._delete_last)
+        row2.addWidget(self._del_last_btn)
+        self._del_all_btn = QPushButton(t("全て削除"))
+        self._del_all_btn.clicked.connect(self._delete_all)
+        row2.addWidget(self._del_all_btn)
+        row2.addStretch(1)
         close = QPushButton(t("閉じる"))
         close.clicked.connect(self.close)
-        row.addWidget(close)
-        lay.addLayout(row)
+        row2.addWidget(close)
+        lay.addLayout(row2)
         self.refresh()
 
     # ------------------------------------------------------------- content
@@ -170,6 +187,10 @@ class TerritoryManagerDialog(QDialog):
                               else t("全ターゲットを表示"))
         self._all_btn.setEnabled(bool(targets))
         self._del_btn.setEnabled(bool(targets))
+        self._del_last_btn.setEnabled(bool(targets))
+        self._del_all_btn.setEnabled(bool(targets))
+        f = getattr(o, "target_undo_available", None)
+        self._undo_btn.setEnabled(bool(f()) if callable(f) else False)
 
     # ------------------------------------------------------------- edits
     def _item_changed(self, it) -> None:
@@ -197,3 +218,18 @@ class TerritoryManagerDialog(QDialog):
         r = self._tbl.currentRow()
         if r >= 0:
             self._owner.delete_target_n(r + 1)
+        self.refresh()
+
+    def _delete_last(self) -> None:
+        self._owner._delete_last_target()
+        self.refresh()
+
+    def _delete_all(self) -> None:
+        self._owner._clear_targets()
+        self.refresh()
+
+    def _undo(self) -> None:
+        f = getattr(self._owner, "target_undo", None)
+        if callable(f):
+            f()
+        self.refresh()

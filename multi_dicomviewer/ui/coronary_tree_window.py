@@ -577,13 +577,12 @@ class CoronaryTreeWindow(SnapDock):
             outer.addLayout(row)
             return made
 
-        # CPR row: build the tree from per-vessel .cpr.json files — just
-        # 読込 / フォルダ更新 / 接続 (user 2026-11-19: 消去 → the list's
-        # right-click 削除, which takes a Ctrl / Shift multi-selection;
-        # ファイル名更新 / 一括AutoTrace / 取消 were not used).
+        # CPR row: フォルダ更新 / 接続 / 全消去 above the vessel list (user
+        # 2026-12-02, 6.1.0: the tab is the vessel list; 読込 = drag & drop,
+        # ツリー表示 / 保存 and the Territory parts are in the
+        # LV/Coronary/Territory tab). 消去 of single lines = the list's
+        # right-click 削除 (Ctrl / Shift multi-selection).
         cpr_btns = _row(t("CPR："), [
-            (t("読込"), t("枝ごとの .cpr.json を複数選択で読込（未接続で追加）"),
-             self._load_cpr, False),
             (t("フォルダ更新"),
              t("CPRフォルダと同期：役割・接続は保持したまま、フォルダの .cpr.json で"
                "中心線を更新／フォルダに無い血管を一覧から削除／新しい .cpr.json を"
@@ -592,8 +591,10 @@ class CoronaryTreeWindow(SnapDock):
              self._folder_update, False),
             (t("接続"), t("読み込んだ枝を最近接端点で接続 (5mm以内)"),
              self._connect, False),
+            (t("全消去"), t("全ての血管を消去 (.cpr.json は残る)"),
+             self._clear_all, False),
         ])
-        self._connect_btn = cpr_btns[2]
+        self._connect_btn = cpr_btns[1]
         self._connect_btn.setStyleSheet(_CONNECT_OUTLINE_CSS)   # stands out
         self._rename_btn = self._bulk_auto_btn = self._bulk_undo_btn = None
         # FixName row: ONE FixName for the whole tree (e.g. @030) — the files
@@ -621,50 +622,30 @@ class CoronaryTreeWindow(SnapDock):
         fix_row.addStretch(1)
         outer.addLayout(fix_row)
         self._last_batch = None              # undo record of the last 一括AutoTrace
-        # Tree row: overlay toggle / save / load / clear.
-        tree_btns = _row(t("ツリー："), [
-            # Default state is OFF (overlay hidden), so the button shows the ACTION
-            # it performs: 表示 (= click to show). _set_overlay flips it to 非表示.
-            (t("表示"),
-             t("冠動脈ツリーを3DCTに重畳 (再クリックで非表示)。未読込なら自動読込"),
-             self._toggle_overlay, False),
-            (t("保存"), t("冠動脈ツリーを .corotree.json に保存"),
-             self._save_as, False),
-            (t("読込み"), t("保存した .corotree.json を読込"), self._load, False),
-            (t("全消去"), t("全ての血管を消去 (.cpr.json は残る)"),
-             self._clear_all, False),
-        ])
-        self._overlay_btn = tree_btns[0]     # relabelled 表示/非表示
-        self._tree_save_btn = tree_btns[1]
-        self._tree_save_btn.setStyleSheet(_SAVE_OUTLINE_CSS)    # stands out
+        # ツリー表示 / 保存: in the LV/Coronary/Territory tab now (6.1.0);
+        # 読込み = drag & drop of a .corotree.json.
+        self._overlay_btn = None
+        self._tree_save_btn = None
         # 「Territory VR」 row REMOVED (2026-11-16): the Territory review's right
         # pane is a VR by itself (Territoryモード), and the VR aid while building a
         # tree is the CPR 「Open VR」 — one VR button, no mix-up. _vr_shown stays
         # as the tab's record of the Territory VR (領域色 ON → VR ON).
         self._vr_shown = True                # matches apply_full_lv's auto-on VR
-        # Target row: set / show-hide / delete-last / delete-all.
-        tgt_btns = _row(t("ターゲット："), [
-            (t("設定"),
-             t("ON中、CT (VR/短軸) 上の血管をクリックで Target 設定。遠位の"
-               "灌流域 (mL・心筋%) を表と画像に表示"),
-             self._toggle_target_mode, True),
-            (t("表示/非表示"), t("設定した Target/灌流域の表示を切替",),
-             self._toggle_targets_shown, False),
-            (t("最後の1つ削除"), t("最後に設定した Target を削除"),
-             self._delete_last_target, False),
-            (t("全削除"), t("設定した Target を全て削除"),
-             self._clear_targets, False),
-        ])
-        self._target_btn = tgt_btns[0]
-        self._targets_vis_btn = tgt_btns[1]      # relabelled 表示/非表示
-        self._targets_vis_btn.setText(
+        # Targets: set by the VR right-click 「ここにターゲット設定」; shown /
+        # hidden from the LV/Coronary/Territory tab (this button is placed
+        # there), deleted / undone in Territory Manage (6.1.0).
+        self._targets_vis_btn = QPushButton(
             t("非表示") if self._targets_shown else t("表示"))
+        self._targets_vis_btn.setToolTip(t("設定した Target/灌流域の表示を切替"))
+        self._targets_vis_btn.setStyleSheet(_BTN_CSS)
+        self._targets_vis_btn.clicked.connect(self._toggle_targets_shown)
 
         # 領域色 row: show/hide the perfusion-territory tint + an opacity (透過度)
-        # spin so the colour can be made vivid without opening Settings. The 境界線
-        # toggle was removed (it had no visible effect in coronary/territory review
-        # — the Epi/Endo traces only draw in LV edit mode).
-        lv_row = QHBoxLayout()
+        # list. Built here, placed in the LV/Coronary/Territory tab (the
+        # shell's analysis panel adopts _terr_ctrl_w / _terr_res_w).
+        self._terr_ctrl_w = QWidget()
+        lv_row = QHBoxLayout(self._terr_ctrl_w)
+        lv_row.setContentsMargins(0, 0, 0, 0)
         lv_row.setSpacing(3)
         terr_lbl = QLabel(t("領域色："))
         terr_lbl.setStyleSheet("font-weight:bold;")
@@ -701,7 +682,6 @@ class CoronaryTreeWindow(SnapDock):
         self._terr_alpha_combo.activated.connect(self._on_terr_alpha_combo)
         lv_row.addWidget(self._terr_alpha_combo)
         lv_row.addStretch(1)
-        outer.addLayout(lv_row)
         self._lv_border_vis_btn = None       # 境界線 removed (guarded elsewhere)
 
         split = QSplitter(Qt.Orientation.Vertical)
@@ -781,7 +761,9 @@ class CoronaryTreeWindow(SnapDock):
         split.addWidget(self._tree_w)
 
         # ---- Territory results (populated when a FullLv is loaded) ----
+        # Placed in the LV/Coronary/Territory tab (6.1.0), not here.
         terr = QWidget()
+        self._terr_res_w = terr
         tv = QVBoxLayout(terr)
         tv.setContentsMargins(0, 0, 0, 0)
         tv.setSpacing(2)
@@ -814,7 +796,6 @@ class CoronaryTreeWindow(SnapDock):
         self._terr_out.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         self._terr_out.setMaximumHeight(150)
         tv.addWidget(self._terr_out)
-        split.addWidget(terr)
 
         # The hint / result text (側枝抽出 lists every line): in the splitter
         # too, scrollable, so the dividers can be dragged right down (a long
@@ -835,7 +816,7 @@ class CoronaryTreeWindow(SnapDock):
         split.addWidget(self._hint_area)
         for i in range(split.count()):
             split.setCollapsible(i, True)
-        split.setSizes([320, 260, 60])
+        split.setSizes([480, 80])
         self._split = split
         self._refresh_hint()
 
@@ -3279,9 +3260,51 @@ class CoronaryTreeWindow(SnapDock):
 
     def _delete_last_target(self):
         if self._targets:
+            self._target_undo_push()
             self._targets.pop()
             self._refresh_targets_table()
             self._push_target_view()
+
+    # ---- 元に戻す for target deletes (Territory Manage; not Ctrl+Z) ------
+    def _target_undo_stack(self) -> list:
+        """The active CT's undo stack of target lists (before each delete)."""
+        by = self.__dict__.setdefault("_tgt_undo_by", {})
+        return by.setdefault(self._active_uid or "", [])
+
+    def _target_undo_push(self) -> None:
+        import copy
+        st = self._target_undo_stack()
+        st.append(copy.deepcopy(list(self._targets)))
+        del st[:-50]                             # bounded
+
+    def target_undo_available(self) -> bool:
+        return bool(self._target_undo_stack())
+
+    def target_undo(self) -> bool:
+        """Bring back the targets as they were before the last delete (names
+        and the hidden state too). True = something was restored."""
+        st = self._target_undo_stack()
+        if not st:
+            return False
+        prev = st.pop()
+        keep = []
+        for tg in prev:
+            vid = tg.get("vid")
+            if vid not in self._tree.vessels:
+                continue                         # its vessel is gone
+            if self._territory is not None:
+                try:
+                    _m, ml = self._eng_territory(vid, int(tg.get("idx", 0)))
+                    tg["ml"] = ml
+                    tg["pct"] = ((100.0 * ml / self._myo_ml)
+                                 if self._myo_ml else 0.0)
+                except Exception:                        # noqa: BLE001
+                    pass
+            keep.append(tg)
+        self._targets = keep
+        self._refresh_targets_table()
+        self._push_target_view()
+        return True
 
     def _eng_territory(self, vid, idx):
         """eng.territory(vid, idx) cached per engine — a target's mask is
@@ -3522,6 +3545,8 @@ class CoronaryTreeWindow(SnapDock):
                 pass
 
     def _toggle_target_mode(self):
+        if self._target_btn is None:         # (no 設定 button since 6.1.0)
+            return
         self._target_mode = self._target_btn.isChecked()
         if self._target_mode and self._territory is None:
             self._warn(t("先に FullLv を読み込んでください（Territory 未計算）。"))
@@ -3536,6 +3561,8 @@ class CoronaryTreeWindow(SnapDock):
         self._push_target_view()      # re-highlight / re-tint (draw only)
 
     def _clear_targets(self):
+        if self._targets:
+            self._target_undo_push()
         self._targets = []
         self._refresh_targets_table()
         self._push_target_view()
@@ -3554,6 +3581,7 @@ class CoronaryTreeWindow(SnapDock):
         a target marker."""
         i = int(n) - 1
         if 0 <= i < len(self._targets):
+            self._target_undo_push()
             del self._targets[i]
             self._refresh_targets_table()
             self._push_target_view()

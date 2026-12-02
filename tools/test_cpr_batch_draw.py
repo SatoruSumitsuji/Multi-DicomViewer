@@ -288,15 +288,15 @@ w.show()
 app.processEvents()
 sp = w._split
 tot = sum(sp.sizes())
-sp.setSizes([tot, 0, 0])
+sp.setSizes([tot, 0])
 app.processEvents()
 check("the list can be dragged down to the bottom (result text scrolls)",
-      sp.indexOf(w._hint_area) == 2 and sp.sizes()[0] >= tot - 4
+      sp.indexOf(w._hint_area) == 1 and sp.sizes()[0] >= tot - 4
       and w._hint.wordWrap(), (sp.sizes(), tot))
-sp.setSizes([tot // 3, tot // 3, tot - 2 * (tot // 3)])
+sp.setSizes([tot // 2, tot - tot // 2])
 app.processEvents()
 check("… and the result pane opened again shows the text (scrollable)",
-      sp.sizes()[2] > 50 and w._hint_area.widgetResizable())
+      sp.sizes()[1] > 50 and w._hint_area.widgetResizable())
 w.hide()
 
 # ---- the button between Draw and Auto, on both viewers ---------------------
