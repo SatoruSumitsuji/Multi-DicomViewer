@@ -3409,6 +3409,10 @@ class MainWindow(QMainWindow):
                     except Exception:                    # noqa: BLE001
                         import traceback
                         traceback.print_exc()
+                # 編集 shows the CPR rows (panes resized): drawn now, before
+                # the next click (user 2026-12-02: clicks landed off)
+                if hasattr(v, "_settle_after_layout"):
+                    v._settle_after_layout()
         except Exception:                                # noqa: BLE001
             import traceback
             traceback.print_exc()

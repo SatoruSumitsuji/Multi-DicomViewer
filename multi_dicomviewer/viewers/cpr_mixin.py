@@ -5521,6 +5521,31 @@ class CPRMixin:
         except Exception:                                # noqa: BLE001
             pass
 
+    def _settle_after_layout(self) -> None:
+        """Finish the layout change (the CPR rows shown / hidden resize the
+        image panes) and redraw both panes NOW, before the next click is
+        taken (user 2026-12-02: right after トレース再開 / 編集 a click on the
+        not-yet-redrawn picture was mapped with the NEW pane size and camera
+        → the yellow point landed off the clicked spot). Clicks already
+        queued wait (user input is excluded here)."""
+        from PyQt6.QtCore import QEventLoop
+        from PyQt6.QtWidgets import QApplication
+        ex = QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents
+        try:
+            QApplication.processEvents(ex)       # layout → pane resize
+            panes = getattr(self, "pane", None) or {}
+            for k in ("A", "B"):
+                p = panes.get(k) if hasattr(panes, "get") else None
+                if p is not None and hasattr(p, "render"):
+                    p.render()                   # VTK: the frame drawn now
+            if not any(hasattr(panes.get(k), "render") for k in ("A", "B")
+                       if hasattr(panes, "get")):
+                self._refresh()                  # pygfx: repaint request
+            QApplication.processEvents(ex)       # its paint
+        except Exception:                                # noqa: BLE001
+            import traceback
+            traceback.print_exc()
+
     _AO_BTN_PICK = "QPushButton:checked{background:#c0392b;color:white;}"
     _AO_BTN_SET = ("QPushButton{background:#2e8b57;color:white;}"
                    "QPushButton:checked{background:#c0392b;color:white;}")

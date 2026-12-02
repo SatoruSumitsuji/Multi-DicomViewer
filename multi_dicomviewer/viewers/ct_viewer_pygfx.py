@@ -11044,6 +11044,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             self._cpr_resume_auto_off()   # keep the hand corrections (no re-trace)
             self._coronary_sync_ui()
         self._redraw_meas(which)
+        # the rows changed → panes resized: drawn now, before the next click
+        self._settle_after_layout()
 
     def _cpr_src_under(self, which, sx, sy) -> bool:
         """True if a CONFIRMED CPR centreline (a _cpr_src trace) is under the
