@@ -1970,6 +1970,7 @@
   "変換：新しい長軸（Apex点 → MV-AoV点）の断面で Epi の線を作り直し、両端を MV-AoV点に集めます。ファイルはまだ保存されません。": "Convertir: las líneas Epi se rehacen en los planos del nuevo eje largo (punto Apex → punto MV-AoV) y ambos extremos se unen en el punto MV-AoV. Todavía no se guarda ningún archivo.",
   "変更あり・未保存": "modificado, sin guardar",
   "変更しない": "No cambiar",
+  "大動脈に到達（内腔中心から半径10mm以上が内腔）": "Se alcanzó la aorta (luz de radio ≥ 10 mm alrededor del centro)",
   "大動脈弁のすぐ上、大動脈基部の中を 1 回クリックしてください（MV-AoV移行点と心尖部を自動で求めます）。": "Haga un clic dentro de la raíz aórtica, justo por encima de la válvula aórtica (el punto de transición MV-AoV y el ápex se calculan automáticamente).",
   "失敗 {e} 件。": "Fallos {e}.",
   "失敗：{n} 本（{names}）": "Fallidas: {n} ({names})",

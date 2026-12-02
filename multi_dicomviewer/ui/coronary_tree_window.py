@@ -4493,6 +4493,7 @@ class CoronaryTreeWindow(SnapDock):
     _STOP_TEXT = {
         "lumen": "内腔が途切れた", "thin": "細くなった",
         "widening": "急に太くなった（心腔・大動脈など）",
+        "aorta": "大動脈に到達（内腔中心から半径10mm以上が内腔）",
         "turn": "急に曲がった", "revisit": "追跡済みの線に当たった",
         "bifurcation": "分岐で太さ・向きが同程度（幹を決めない）",
         "edge": "画像の端", "length": "長さの上限", "contrast": "造影が弱い",

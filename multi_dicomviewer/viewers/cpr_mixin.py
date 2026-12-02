@@ -4147,8 +4147,18 @@ class CPRMixin:
                 try:
                     # new edit points 自動CPR編集点距離 apart (user
                     # 2026-11-30: 5 mm)
+                    # toward the Ao 基部点: stops at the aorta (a 20 mm
+                    # lumen round the centre, user 2026-12-02)
+                    _ao = None
+                    try:
+                        _a = self._coro_ao_root()
+                        _ao = (None if _a is None
+                               else tuple(map(float, _a)))
+                    except Exception:            # noqa: BLE001
+                        _ao = None
                     res = extend_vessel(self._vol, self._dims, p3,
-                                        prm=manual_params(ctrl_mm=_sp),
+                                        prm=manual_params(ctrl_mm=_sp,
+                                                          ao_root=_ao),
                                         cancel=pg.cancelled,
                                         progress=pg.update,
                                         on_step=on_step, guided=guided,
@@ -4224,7 +4234,7 @@ class CPRMixin:
         # went on — so that is tried once by itself first
         if (prev is None and not list(getattr(res, "fork", []) or [])
                 and res.stop not in ("cancel", "existing", "reached",
-                                     "length")
+                                     "length", "aorta")
                 and self._cpr_probe_ok(which, mi, m, out, res.stop)):
             before_retry = self._meas_pane_snap(which)
             keep0 = self._cpr_autotrack_probe(which, mi, m,
@@ -4435,7 +4445,8 @@ class CPRMixin:
     def _cpr_probe_ok(self, which, mi, m, out, stop) -> bool:
         """The stop section can be shown (see _cpr_autotrack_probe)."""
         q = (out.get("detail") or {}).get("q")
-        return bool(q is not None and stop not in ("cancel", "existing")
+        return bool(q is not None
+                    and stop not in ("cancel", "existing", "aorta")
                     and self._cpr is not None
                     and self._cpr_is_src(which, mi)
                     and len(m.get("pts3d") or []) >= 2)

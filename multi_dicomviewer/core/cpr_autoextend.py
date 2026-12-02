@@ -176,6 +176,13 @@ class ExtendParams:
     calc_min_area_mm2: float = 0.3
     calc_rim_mm: float = 0.5       # blooming rim left out round the calcium
     calc_near_mm: float = 0.25     # only a centre ON (this near) the calcium
+    # 大動脈で止める (user 2026-12-02): tracing TOWARD the Ao 基部点 (world
+    # mm; None = not checked), a step whose lumen holds a circle of radius
+    # aorta_radius_mm (diameter 20 mm) round its centre = the aorta → stop
+    ao_root: tuple | None = None
+    aorta_radius_mm: float = 10.0
+    aorta_check_mm: float = 24.0   # ball radius round the centre (check)
+    aorta_near_mm: float = 60.0    # checked only this near the Ao 基部点
 
 
 def manual_params(**kw) -> ExtendParams:
@@ -360,6 +367,29 @@ def _regions(V, Q, d, thr, R=5.0, h=0.25, lo=None, cap=None, hi=None,
             out.append({"c": Q + ca * u + cb * v, "r": e + 0.5 * h, "hu": hu,
                         "big": big, "area": area})
     return out
+
+
+def lumen_inscribed_radius(V, C, thr, R=24.0, h=1.0,
+                           near_mm=1.5) -> float:
+    """Radius (mm) of the largest SPHERE inside the lumen region (above
+    *thr*) at centre *C*, within the ball of radius *R* round it (3-D: a
+    section ⟂ the course cuts the aorta tangentially at the ostium). The
+    region is the one at (within *near_mm* of) *C*; none → 0."""
+    g = np.arange(-R, R + 1e-6, h)
+    A, B, Cz = np.meshgrid(g, g, g, indexing="ij")
+    img = V.sample(np.asarray(C, float)
+                   + np.stack([A, B, Cz], axis=-1))
+    rr = np.sqrt(A * A + B * B + Cz * Cz)
+    lab, n = ndimage.label((img > thr) & (rr <= R))
+    if n == 0:
+        return 0.0
+    near = lab[(rr <= near_mm) & (lab > 0)]
+    if near.size == 0:
+        return 0.0
+    comp = lab == int(np.bincount(near).argmax())
+    edt = ndimage.distance_transform_edt(
+        np.pad(comp, 1))[1:-1, 1:-1, 1:-1] * h
+    return float(edt.max())
 
 
 def _wide_centre(img, A, B, rr, R, ij, e, lo, cap, hi):
@@ -680,6 +710,25 @@ class _Tracer:
             out.append({"c": c, "w": w, "r": g["r"], "hu": g["hu"],
                         "ang": ang, "s": s, "how": "disc"})
         return out, chamber, n_tr
+
+    def _at_aorta(self, P, C, thr):
+        """Tracing toward the Ao 基部点 and *C*'s lumen holds a circle of
+        radius aorta_radius_mm (the aorta, user 2026-12-02): its radius,
+        else None."""
+        prm = self.p
+        if prm.ao_root is None or C is None:
+            return None
+        A = np.asarray(prm.ao_root, float).reshape(3)
+        C = np.asarray(C, float)
+        dC = float(np.linalg.norm(C - A))
+        if dC >= np.linalg.norm(np.asarray(P) - A):
+            return None                  # not heading for the aorta
+        if dC > prm.aorta_near_mm:
+            return None                  # far from the aortic root
+        rad = lumen_inscribed_radius(self.V, C, thr,
+                                     R=max(prm.aorta_check_mm,
+                                           prm.aorta_radius_mm + 2.0))
+        return rad if rad >= prm.aorta_radius_mm else None
 
     def _through_calcium(self, P, c, lumen) -> bool:
         """The straight way P → c crosses a calcification (its blooming
@@ -1022,6 +1071,12 @@ class _Tracer:
             if chamber and not cands:
                 stop = "widening"
                 rec["event"] = "chamber ahead"
+                ao_r = self._at_aorta(P, self.last_Q, thr)
+                if ao_r is not None:
+                    stop = "aorta"
+                    rec["event"] = "aorta"
+                    rec["aorta_r"] = round(ao_r, 1)
+                    rec["limit"] = prm.aorta_radius_mm
                 self.log.append(rec)
                 break
             if not cands and not chamber and prm.peak_rescue:
@@ -1062,6 +1117,14 @@ class _Tracer:
                 if br is None:
                     stop = "revisit" if n_tr else "lumen"
                     rec["event"] = "nothing found"
+                    # the section ahead in the aorta (its wide region was
+                    # left out as "big"): stopped by the aorta
+                    ao_r = self._at_aorta(P, self.last_Q, thr)
+                    if ao_r is not None:
+                        stop = "aorta"
+                        rec["event"] = "aorta"
+                        rec["aorta_r"] = round(ao_r, 1)
+                        rec["limit"] = prm.aorta_radius_mm
                     self.log.append(rec)
                     break
                 cands = [br]
@@ -1130,6 +1193,16 @@ class _Tracer:
             if not self.V.inside(C):
                 stop = "edge"
                 rec["event"] = "volume edge"
+                self.log.append(rec)
+                break
+            ao_r = self._at_aorta(P, C, thr)
+            if ao_r is not None:
+                # the aorta reached (a 20 mm lumen round the centre): stop
+                # before it, the line ends at the ostium side
+                stop = "aorta"
+                rec["event"] = "aorta"
+                rec["aorta_r"] = round(ao_r, 1)
+                rec["limit"] = prm.aorta_radius_mm
                 self.log.append(rec)
                 break
             if rn > prm.max_radius_mm or rn > prm.radius_jump * max(r, 0.8):

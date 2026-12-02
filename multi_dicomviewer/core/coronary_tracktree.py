@@ -775,7 +775,7 @@ def _run(vol, dims, ostia, epi, epi_origin_mm, apex, axis_dir, prm,
                 guided, fails = True, 0
                 continue
             if stop in ("widening", "edge", "contrast", "short", "revisit",
-                        "cancel"):
+                        "cancel", "aorta"):
                 break
             if added >= 3.0:
                 fails = 0
