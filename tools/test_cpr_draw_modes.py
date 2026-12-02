@@ -180,15 +180,17 @@ class FakePC:
 
 BG._PC = FakePC()
 v._vol = np.zeros((4, 4, 4), np.float32)
+v._cpr_confirm_save_edit = lambda m: None   # (its SaveEdit: test_draw_confirm_save_edit)
 v._cpr_finish_trace("A", mp)
 check("… its line queued for the background worker (側枝抽出 takes it)",
       len(FakePC.jobs) == 1 and FakePC.jobs[0][2][0] == [10.0, 10.0, 10.0],
       FakePC.jobs)
 check("finished Draw(範囲内) line: no auto trace, no short-axis built",
       not built and not traced, (built, traced))
-check("… confirmed (a CPR line, parked for SaveNext), Draw armed again",
+check("… confirmed (a CPR line, parked; the right-click = SaveEdit next, "
+      "user 2026-12-02)",
       mp.get("_cpr_src") and mp.get("_cpr_pending")
-      and v._cpr_parked_target() == ("A", 0) and v._coronary_mpr_pending)
+      and v._cpr_parked_target() == ("A", 0))
 v._dims = (0.5, 0.5, 0.5)
 ok = v._cpr_ensure_built(("A", 0))
 check("SaveNext: saved WITHOUT building its short-axis (headless)",

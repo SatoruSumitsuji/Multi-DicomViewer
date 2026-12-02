@@ -20405,9 +20405,10 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._cpr_draw_btn = FitButton(t("Draw"))
         self._cpr_draw_btn.setCheckable(True)
         self._cpr_draw_btn.setHelpToolTip(t(
-            "Draw：始点・（任意の中点）・終点をクリックして右クリックで確定。"
-            "最初の点が始点、最後の点が終点（点の右クリックで変更可）。SaveNext で"
-            "保存し、自動延長で点と点の間を描いて終点から延長します。短軸を開いて"
+            "Draw：始点・（任意の中点）・終点をクリックして右クリックで確定すると、"
+            "SaveEdit と同じく保存して Coronary Tree に登録し、その線を編集状態"
+            "（短軸を表示）にします。最初の点が始点、最後の点が終点（点の右クリック"
+            "で変更可）。自動延長で点と点の間を描いて終点から延長します。短軸を開いて"
             "いるときは側枝候補（短軸で側枝の点をクリック）になります。Alt/Option "
             "を押しながらドラッグで選択中の表示ツールを使えます"))
         self._cpr_draw_btn.clicked.connect(
@@ -21461,9 +21462,10 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         from PyQt6.QtWidgets import QMenu
         from PyQt6.QtGui import QCursor
         menu = QMenu(self)
-        # On the DISTAL edit point (CoronaryTree work): Auto-Track goes on
-        # from that point AS IT IS (user 2026-11-25: right-click = resume
-        # only; its position is adjusted with a left-click beforehand).
+        # On an END edit point — either end (user 2026-12-02) — (CoronaryTree
+        # work): Auto-Track goes on from that point AS IT IS (user 2026-11-25:
+        # right-click = resume only; its position is adjusted with a
+        # left-click beforehand).
         a_at = None
         if self._cpr_autotrack_center_ok():
             a_at = menu.addAction(t("Auto-Track 開始"))

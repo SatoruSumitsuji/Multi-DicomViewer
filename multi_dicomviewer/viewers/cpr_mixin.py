@@ -156,7 +156,25 @@ class CPRMixin:
             self._coronary_sync_ui()
             if self._cpr_vr_active() and hasattr(self, "_cpr_vr_line_update"):
                 self._cpr_vr_line_update()
+            if fin and rearm:
+                self._coro_deselect_all()        # SaveNext: no line selected
         return ok
+
+    def _coro_deselect_all(self) -> None:
+        """SaveNext / Save&Exit done (user 2026-12-02): the line just saved
+        is no longer selected — 「選択CPR線なし」 (the list and the image)."""
+        self._cpr_sel = set()
+        cb = getattr(self, "_coro_select_cb", None)
+        if cb is not None:
+            try:
+                cb("")
+            except Exception:                            # noqa: BLE001
+                pass
+        for k in ("A", "B"):
+            try:
+                self._redraw_meas(k)
+            except Exception:                            # noqa: BLE001
+                pass
 
     def _cpr_mark_fin(self, m, vid="") -> None:
         """The line just saved by SaveNext / Save&Exit → 状況 ◯: in the
@@ -559,6 +577,7 @@ class CPRMixin:
         if self._cpr_register_to_tree(rearm=False, fin=True):   # 状況 ◯
             self._cpr_resume_auto_restore()      # Auto back on after a Resume
             self._coronary_exit()
+            self._coro_deselect_all()            # no line selected (12-02)
 
     # ---- a set CPR line stays saveable after its short-axis is left ----------
     def _cpr_park(self) -> None:
@@ -802,12 +821,39 @@ class CPRMixin:
         m["_cpr_src"] = True                     # a CPR line (Exit removes it)
         self._cpr_parked = {"m": m, "data": {}, "vid": "", "sug": ""}
         self._cpr_plan_precompute(m)
-        if not getattr(self, "_coronary_mpr_pending", False):
+        # the right-click confirm = SaveEdit (user 2026-12-02): saved +
+        # registered, then the line opened for editing (short axis, selected)
+        # — after this click is done. VR表示 open: confirmed only, as before
+        # (the VR stays; Save stores it).
+        save_edit = not self._cpr_vr_active()
+        if not save_edit and not getattr(self, "_coronary_mpr_pending", False):
             self._coronary_draw()                # re-arm Draw for the next one
         self._redraw_meas(pane)
         self._coronary_sync_ui()
         if self._cpr_vr_active() and hasattr(self, "_cpr_vr_line_update"):
             self._cpr_vr_line_update()
+        if save_edit:
+            from PyQt6.QtCore import QTimer
+            QTimer.singleShot(0, lambda: self._cpr_confirm_save_edit(m))
+
+    def _cpr_confirm_save_edit(self, m) -> None:
+        """SaveEdit of the line just confirmed by its right-click, when it is
+        still the one waiting (not deleted / Exited meanwhile)."""
+        try:
+            if self._cpr_find_measure(m) is None:
+                return
+            pk = getattr(self, "_cpr_parked", None) or {}
+            if pk.get("m") is not m:
+                return
+            ok = self._cpr_save_edit()
+        except Exception:                                # noqa: BLE001
+            import traceback
+            traceback.print_exc()
+            ok = False
+        if not ok and getattr(self, "_cpr", None) is None                 and not getattr(self, "_coronary_mpr_pending", False):
+            # not saved (folder not chosen …): the line stays confirmed
+            # (SaveNext stores it) and Draw is armed for the next one
+            self._coronary_draw()
 
     def _cpr_plan_precompute(self, m) -> None:
         """Queue the line through the confirmed points for 側枝抽出 in the
@@ -4358,8 +4404,10 @@ class CPRMixin:
             pass
 
     def _cpr_autotrack_center_ok(self) -> bool:
-        """The short-axis sits on the line's DISTAL edit point and Auto-Track
-        is available → 「Auto-Track 開始」 in the left pane menu."""
+        """The short-axis sits on an END edit point of the line — either end
+        (user 2026-12-02: after Auto-Track from one end, the other end too,
+        before SaveNext / SaveEdit) — and Auto-Track is available →
+        「Auto-Track 開始」 in the left pane menu."""
         c = self._cpr
         if c is None or getattr(self, "_vol", None) is None:
             return False
@@ -4369,7 +4417,7 @@ class CPRMixin:
         if m is None or len(m.get("pts3d") or []) < 2:
             return False
         k = self._cpr_at_ctrl()
-        return k is not None and k == len(m["pts3d"]) - 1
+        return k is not None and k in (0, len(m["pts3d"]) - 1)
 
     def _cpr_autotrack_end_ok(self) -> bool:
         """「中心を指定して続ける」 is waiting (the stop-section point is the
@@ -4413,10 +4461,17 @@ class CPRMixin:
     def _cpr_autotrack_resume(self) -> dict | None:
         """Right-click ▸ 「Auto-Track 開始」: Auto-Track goes on from the
         line's distal edit point where it is now (set beforehand with a
-        left-click) — the right-click no longer moves it (user 2026-11-25)."""
+        left-click) — the right-click no longer moves it (user 2026-11-25).
+        On the FIRST edit point it runs from that end (the line turned round
+        first, as the handle menu's Auto-Track there — user 2026-12-02)."""
         c = self._cpr
-        if c is None or self._cpr_src_measure() is None:
+        m = self._cpr_src_measure() if c is not None else None
+        if m is None:
             return None
+        if (self._cpr_at_ctrl() == 0 and len(m.get("pts3d") or []) >= 2
+                and getattr(self, "_cpr_at_pending", None) is None):
+            return self._cpr_autotrack(c.get("src"), c.get("src_mi"),
+                                       from_start=True)
         return self._cpr_autotrack(c.get("src"), c.get("src_mi"), guided=True)
 
     def _cpr_autotrack_from_section(self, P) -> dict | None:

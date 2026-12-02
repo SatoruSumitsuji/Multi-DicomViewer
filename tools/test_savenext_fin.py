@@ -78,6 +78,7 @@ def fake_impl(save_as=False):
 
 
 v._cpr_register_to_tree_impl = fake_impl
+v._coro_select_cb = w.select_vessel          # (as the shell wires it)
 
 
 def open_line(y0):
@@ -107,6 +108,9 @@ check("SaveNext: the line registered", ves1 is not None, p1)
 check("… 状況 ◯ in the list", ves1 is not None and ves1.fin_traced)
 check("… and in its .cpr.json", file_fin(p1))
 check("… 自動延長 leaves it", vid1 not in w.batch_targets_to_tree())
+check("… and no line stays selected (選択CPR線なし, user 2026-12-02)",
+      w._selected_vids() == [], w._selected_vids())
+w.select_row(vid1)                           # a line selected again
 
 # a save not from the buttons (自動延長's SaveNext, the line menu): ×
 open_line(30.0)
@@ -125,6 +129,18 @@ p3 = v._cpr_last_path
 vid3, ves3 = vessel_of(p3)
 check("Save&Exit: 状況 ◯ (list + file)",
       ves3 is not None and ves3.fin_traced and file_fin(p3))
+check("… and no line stays selected (選択CPR線なし)",
+      w._selected_vids() == [], w._selected_vids())
+
+# SaveNext with a line selected in the list
+w.select_row(vid1)
+open_line(50.0)
+v._coronary_sync_ui()
+check("(setup) a line selected before SaveNext", w._selected_vids() == [vid1])
+v._cpr_register_btn.click()
+app.processEvents()
+check("SaveNext: the selection is cleared (選択CPR線なし)",
+      w._selected_vids() == [], w._selected_vids())
 
 src = (ROOT / "multi_dicomviewer/viewers/ct_viewer_pygfx.py").read_text(
     encoding="utf-8")
