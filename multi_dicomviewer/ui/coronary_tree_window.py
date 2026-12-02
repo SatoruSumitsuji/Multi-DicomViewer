@@ -1848,6 +1848,13 @@ class CoronaryTreeWindow(SnapDock):
         return out
 
     def _populate(self):
+        # trunks proximal→distal by the Ao 基部点 (a role set to LM / LAD /
+        # LCX / RCA, a line registered or re-saved, a tree loaded)
+        for _b in self._by_uid.values():
+            try:
+                _b["tree"].orient_roots()
+            except Exception:                            # noqa: BLE001
+                pass
         self._building = True
         self._tree_w.blockSignals(True)
         # the selection (the line edited last stays marked, user 2026-11-30)
@@ -2536,6 +2543,31 @@ class CoronaryTreeWindow(SnapDock):
         self._push_overlay()
         return True
 
+    # ---- Ao 基部点 (user 2026-12-02) ------------------------------------
+    def ao_root_for_series(self, series_uid: str):
+        """The Ao 基部点 (world mm) of the CT showing *series_uid*, or None."""
+        u = self.uid_for_series(series_uid)
+        b = self._by_uid.get(u) if u else None
+        ao = getattr(b["tree"], "ao_root", None) if b else None
+        return None if ao is None else np.asarray(ao, float).copy()
+
+    def set_ao_root(self, series_uid: str, P, ct_dir=None,
+                    series=None) -> list:
+        """Set the Ao 基部点 of *series_uid*'s CT (its bundle made if new) —
+        every trunk then runs proximal→distal from it. Saved with the
+        .corotree.json. Returns the vids reversed."""
+        u = self.uid_for_series(series_uid) or series_uid
+        keep = self._active_uid
+        b = self._use_uid(u, ct_dir=ct_dir, series=series)
+        flipped = b["tree"].set_ao_root(P)
+        if keep and keep in self._by_uid:
+            self._active_uid = keep
+        if flipped:
+            self._populate()
+            self.treeChanged.emit()
+            self._push_overlay()
+        return flipped
+
     def uid_for_series(self, series_uid: str) -> str:
         """Which loaded-CT bundle a pane's shown SeriesUID belongs to (base match,
         tolerating the "#…" suffix); "" if none. Lets the shell push each pane the
@@ -2890,7 +2922,10 @@ class CoronaryTreeWindow(SnapDock):
         self._use_uid(match or uid, ct_dir=(territory_file_mod.src_dir(data)
                                             or full_lv_mod.src_dir(full)),
                       series=ser)
+        _ao0 = getattr(self._tree, "ao_root", None)
         self._tree = CoronaryTree.from_json(coro)
+        if self._tree.ao_root is None and _ao0 is not None:
+            self._tree.ao_root = _ao0            # set before this file: kept
         self._dedupe_tree()
         self._hidden.clear()
         self._last_path = coro_path or territory_file_mod.corotree_path(data)
@@ -4123,7 +4158,9 @@ class CoronaryTreeWindow(SnapDock):
                 self, t("全消去"),
                 t("全ての血管を消去しますか?")) == QMessageBox.StandardButton.Yes:
             for b in self._by_uid.values():
+                _ao = getattr(b["tree"], "ao_root", None)
                 b["tree"] = CoronaryTree()
+                b["tree"].ao_root = _ao          # the Ao 基部点 stays
                 b["hidden"] = set()
             self._populate()
             self.treeChanged.emit()
@@ -4612,7 +4649,9 @@ class CoronaryTreeWindow(SnapDock):
         if src_dir and not b.get("ct_dir"):
             b["ct_dir"] = src_dir
         if replace:
+            _ao = getattr(self._tree, "ao_root", None)
             self._tree = CoronaryTree()
+            self._tree.ao_root = _ao             # the Ao 基部点 stays
             b["tree"] = self._tree
             b["paths"].clear()
             b["hidden"].clear()
@@ -6282,7 +6321,10 @@ class CoronaryTreeWindow(SnapDock):
         ser = data.get("series") or {}
         uid = ser.get("series_uid", "") or ""
         self._use_uid(uid, ct_dir=ser.get("src_dir", "") or "", series=ser)
+        _ao0 = getattr(self._tree, "ao_root", None)
         self._tree = CoronaryTree.from_json(data)
+        if self._tree.ao_root is None and _ao0 is not None:
+            self._tree.ao_root = _ao0            # set before this file: kept
         # each line's recorded .cpr.json (saved with the tree), resolved
         # against the tree file's folder
         base = os.path.dirname(os.path.abspath(path))

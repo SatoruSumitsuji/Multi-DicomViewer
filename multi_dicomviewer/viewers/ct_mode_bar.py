@@ -1052,6 +1052,10 @@ class CTModeBarMixin:
         self.refresh_ct_mode_bar()
         self._ct_render()
         self._diag_b(f"switch_inplace -> {key}")   # diag (MDV_DIAG_BLOOD)
+        if key == "coronary" and hasattr(self, "_coro_ao_require"):
+            # CoronaryTreeモード: the Ao 基部点 must be set (user 2026-12-02)
+            from PyQt6.QtCore import QTimer
+            QTimer.singleShot(0, self._coro_ao_require)
 
     def _ct_tree_apply(self) -> None:
         """Re-apply the tree lines from the last requested spec (hidden while

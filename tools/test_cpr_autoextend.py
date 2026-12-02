@@ -256,8 +256,10 @@ class Host(QWidget, CPRMixin):
 
 
 h = Host()
-check("自動追跡 offered on the distal edit point only",
-      h._cpr_autotrack_ok("B", 0, 2) and not h._cpr_autotrack_ok("B", 0, 0))
+check("自動追跡 offered on either END edit point (user 2026-12-02), "
+      "not a middle one",
+      h._cpr_autotrack_ok("B", 0, 2) and h._cpr_autotrack_ok("B", 0, 0)
+      and not h._cpr_autotrack_ok("B", 0, 1))
 res = h._cpr_autotrack("B", 0)
 m = h._measures["B"][0]
 check("viewer: the line is extended in place (one undo step)",
@@ -610,7 +612,7 @@ for nm in ("ct_viewer.py", "ct_viewer_pygfx.py"):
     s = (ROOT / "multi_dicomviewer/viewers" / nm).read_text(encoding="utf-8")
     check(f"{nm}: handle menu offers 自動追跡",
           "self._cpr_autotrack_ok(which, mi, vi)" in s
-          and "self._cpr_autotrack(which, mi)" in s
+          and "self._cpr_autotrack(which, mi, from_start=(vi == 0))" in s
           and 't("Auto-Track")' in s)
 s = (ROOT / "multi_dicomviewer/ui/main_window.py").read_text(encoding="utf-8")
 check("shell: auto-extend entry points",

@@ -115,6 +115,41 @@ class CoronaryTree:
         #: ONE FixName for the whole tree (e.g. "@030"): ファイル名更新 names each
         #: line's .cpr.json <vessel name> + FixName.
         self.fix_name: str = ""
+        #: Ao 基部点 (user 2026-12-02): world mm of the aortic root, set on
+        #: entering CoronaryTreeモード. A trunk's end nearer it is PROXIMAL
+        #: (orient_roots), whatever order its points were placed in.
+        self.ao_root = None
+
+    # ------------------------------------------------------- Ao 基部点
+    def set_ao_root(self, P) -> list:
+        """Set the Ao 基部点 and put every trunk proximal→distal by it.
+        Returns the vids reversed."""
+        self.ao_root = (None if P is None
+                        else np.asarray(P, float).reshape(3).copy())
+        return self.orient_roots()
+
+    def _ao_far_first(self, v) -> bool:
+        """True when vessel *v*'s LAST point is nearer the Ao 基部点 than its
+        first (= it runs distal→proximal)."""
+        if self.ao_root is None or v is None or v.n < 2:
+            return False
+        A = np.asarray(self.ao_root, float)
+        d0 = float(np.linalg.norm(np.asarray(v.points[0], float) - A))
+        d1 = float(np.linalg.norm(np.asarray(v.points[-1], float) - A))
+        return d1 < d0
+
+    def orient_roots(self) -> list:
+        """Every trunk (LM / LAD / LCX / RCA) proximal→distal: the end nearer
+        the Ao 基部点 first (reversed when needed — its branches' junctions
+        follow). No Ao 基部点: nothing changes. Returns the vids reversed."""
+        flipped = []
+        if self.ao_root is None:
+            return flipped
+        for vid, v in list(self.vessels.items()):
+            if normalize_role(v.role) in ROOT_ROLES and self._ao_far_first(v):
+                self.reverse_vessel(vid)
+                flipped.append(vid)
+        return flipped
 
     # ------------------------------------------------------------ build
     def add_root(self, vid: str, name: str, role: str, points) -> Vessel:
@@ -479,10 +514,16 @@ class CoronaryTree:
         point on the parent; an unattached branch: reversed (drawn from the
         distal end)."""
         v = self.vessels.get(vid)
-        if v is None or v.n < 2 or normalize_role(v.role) in ROOT_ROLES:
+        if v is None or v.n < 2:
             return False
+        if normalize_role(v.role) in ROOT_ROLES:
+            # a trunk: the end nearer the Ao 基部点 is proximal (user
+            # 2026-12-02: an RCA stored distal→proximal); none set → as stored
+            return self._ao_far_first(v)
         p = self.vessels.get(v.parent) if v.parent else None
         if p is None or p.n < 1:
+            if self.ao_root is not None:
+                return self._ao_far_first(v)     # unattached: by the Ao point
             return True
         J = self.anchor(vid)                     # the connection point (3-D)
         if J is None:
@@ -580,6 +621,8 @@ class CoronaryTree:
                "vessels": vessels}
         if self.fix_name:
             out["fix_name"] = self.fix_name
+        if self.ao_root is not None:
+            out["ao_root"] = np.asarray(self.ao_root, float).round(4).tolist()
         if series is not None:
             out["series"] = series
         return out
@@ -618,6 +661,12 @@ class CoronaryTree:
             fx = next((v.fix_name for v in tree.vessels.values()
                        if v.fix_name), "")
         tree.fix_name = (fx or "").strip()
+        ao = (data or {}).get("ao_root")
+        if isinstance(ao, (list, tuple)) and len(ao) == 3:
+            try:
+                tree.ao_root = np.asarray(ao, float).reshape(3)
+            except (TypeError, ValueError):
+                tree.ao_root = None
         return tree
 
 

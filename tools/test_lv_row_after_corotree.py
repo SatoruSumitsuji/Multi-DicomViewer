@@ -22,6 +22,10 @@ import numpy as np  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
+# no real dialogs (CoronaryTreeモード asks for the Ao 基部点 with a message)
+from PyQt6.QtWidgets import QMessageBox as _QMB  # noqa: E402
+for _nm in ("information", "warning", "critical"):
+    setattr(_QMB, _nm, staticmethod(lambda *a, **k: _QMB.StandardButton.Ok))
 from multi_dicomviewer.core import settings  # noqa: E402
 
 assert str(settings.SETTINGS_DIR).startswith(HOME), settings.SETTINGS_DIR

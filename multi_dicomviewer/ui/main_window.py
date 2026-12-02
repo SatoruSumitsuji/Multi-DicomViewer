@@ -4137,6 +4137,35 @@ class MainWindow(QMainWindow):
                 except Exception:                        # noqa: BLE001
                     pass
 
+    # ---- Ao 基部点 (user 2026-12-02): kept with the CT's tree --------------
+    def _viewer_series_uid(self, viewer) -> str:
+        pane = self._pane_of_viewer(viewer)
+        return (pane.shown_series_uid() or "") if pane is not None else ""
+
+    def coronary_ao_root(self, viewer):
+        """The Ao 基部点 (world mm) of *viewer*'s CT, or None."""
+        w = getattr(self, "_corotree_win", None)
+        uid = self._viewer_series_uid(viewer)
+        if w is None or not uid or not hasattr(w, "ao_root_for_series"):
+            return None
+        return w.ao_root_for_series(uid)
+
+    def coronary_set_ao_root(self, viewer, P) -> list | None:
+        """Set *viewer*'s CT's Ao 基部点 (the Coronary Tree panel opened if
+        needed); the trunks follow (proximal = the end nearer it). Returns
+        the vids reversed, None when it could not be kept."""
+        uid = self._viewer_series_uid(viewer)
+        if not uid:
+            return None
+        if getattr(self, "_corotree_win", None) is None:
+            self._open_coronary_tree()
+        w = getattr(self, "_corotree_win", None)
+        if w is None or not hasattr(w, "set_ao_root"):
+            return None
+        meta = self.coronary_series_meta(uid) or {}
+        return w.set_ao_root(uid, P, ct_dir=meta.get("src_dir") or None,
+                             series=meta or None)
+
     def ct_tree_overlay_on(self, viewer):
         """ツリー表示 state of the dock for *viewer*'s CT (None: no tree)."""
         w, _uid = self._ct_tree_dock_for(viewer)

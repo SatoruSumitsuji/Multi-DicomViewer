@@ -1058,6 +1058,16 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
     def mousePressEvent(self, e):
         self._owner._set_active(self._which)
         o = self._owner
+        # Ao 基部点 asked for (CoronaryTreeモード): a left-click sets it (Alt =
+        # the view tools, to find it)
+        if (e.button() == Qt.MouseButton.LeftButton
+                and not (e.modifiers() & Qt.KeyboardModifier.AltModifier)
+                and o._coro_ao_pick_click(self._which, e.position().x(),
+                                          e.position().y())):
+            self._last = None
+            self._cross = False
+            self._meas_drag = False
+            return
         # MV+Apex / AoV Auto: remember a left press — its release without a drag
         # is the pick (see mouseReleaseEvent); drags still run the tool.
         if (e.button() == Qt.MouseButton.LeftButton
@@ -16688,7 +16698,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             self._enter_cpr(which, mi)           # re-enter the short-axis to edit
             return                               # _enter_cpr redraws itself
         elif auto_act is not None and chosen is auto_act:
-            self._cpr_autotrack(which, mi)       # records its own undo step
+            # either end (user 2026-12-02): from the first point the line
+            # is turned round first (_cpr_autotrack from_start)
+            self._cpr_autotrack(which, mi, from_start=(vi == 0))
             return
         elif resume_act is not None and chosen is resume_act:
             # If this line IS the active CPR short-axis, leave it first so self._cpr
@@ -21297,6 +21309,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._coronary_mode = True
         self._coronary_mpr_pending = False
         self._ct_mode_auto("coronary")      # CPR setting → CoronaryTreeモード
+        self._coro_ao_require()             # the Ao 基部点 first (2026-12-02)
         # Freeze the view so showing the coronary/measure rows (which shrink the
         # image area) doesn't re-fit and shift the image on entry.
         self._view_initial = False

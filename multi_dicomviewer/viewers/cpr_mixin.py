@@ -3998,7 +3998,9 @@ class CPRMixin:
         return dlg
 
     def _cpr_autotrack_ok(self, which, mi, vi) -> bool:
-        """Auto-Track on the distal edit point of a CPR line."""
+        """Auto-Track on an END edit point of a CPR line — either end (user
+        2026-12-02: the order the points were placed in no longer decides;
+        Auto-Track stops at another line anyway)."""
         if getattr(self, "_mode", "3D") != "3D" or not self._coro_work_on():
             return False
         if getattr(self, "_vol", None) is None:
@@ -4008,9 +4010,10 @@ class CPRMixin:
         return (m.get("type") == "polyline" and m.get("_lv") is None
                 and bool(p3) and len(p3) >= 2
                 and len(p3) == len(m.get("pts") or [])
-                and vi == len(p3) - 1)
+                and vi in (0, len(p3) - 1))
 
-    def _cpr_autotrack(self, which, mi, guided=False) -> dict | None:
+    def _cpr_autotrack(self, which, mi, guided=False,
+                       from_start=False) -> dict | None:
         """Auto-Track: extend the line from its distal edit point through the
         lumen (one undo step). Shown LIVE, one step at a time (user
         2026-11-18): each new edit point is appended, the right (long-axis)
@@ -4032,6 +4035,11 @@ class CPRMixin:
             AutoTrackProgress, show_result)
         if getattr(self, "_cpr_fork_marks", None):
             return None                  # a fork choice is still open
+        if from_start and not guided:
+            # from the FIRST point: the line's order is turned round (its own
+            # Ctrl+Z step) so that end is the one tracked from — the trunks'
+            # proximal end is the one nearer the Ao 基部点 anyway
+            self._cpr_reverse_line(which, mi)
         self._cpr_search_ring = None
         self._cpr_at_pending = None      # (resumed: no 「Auto-Track 終了」)
         m = self._measures[which][mi]
@@ -5413,6 +5421,106 @@ class CPRMixin:
         self._cpr_vr_line_update()
         self._cpr_vr_sync_btn()
 
+    # ---- Ao 基部点 (user 2026-12-02) ------------------------------------
+    # Entering CoronaryTreeモード asks for ONE point on the aortic root; a
+    # trunk's (LM / LAD / LCX / RCA) end nearer it is proximal — the order
+    # the points were placed in no longer matters (an RCA stored distal →
+    # proximal gave a wrong territory). Kept with the CT's tree (.corotree).
+
+    def _coro_ao_root(self):
+        """The Ao 基部点 of this CT (world mm) or None."""
+        shell = (self._ct_mode_shell() if hasattr(self, "_ct_mode_shell")
+                 else None)
+        if shell is not None and hasattr(shell, "coronary_ao_root"):
+            try:
+                ao = shell.coronary_ao_root(self)
+            except Exception:                            # noqa: BLE001
+                ao = None
+            if ao is not None:
+                return np.asarray(ao, float)
+        ao = getattr(self, "_coro_ao_local", None)
+        return None if ao is None else np.asarray(ao, float)
+
+    def _coro_ao_require(self, force: bool = False) -> bool:
+        """CoronaryTreeモード: the Ao 基部点 must be set — when it is not (or
+        *force*: the 「Ao基部点」 button, to set it again) the next left-click
+        on an image pane sets it (Alt+drag still runs the view tools to find
+        it). True when it is set already."""
+        if getattr(self, "_mode", "3D") != "3D":
+            return self._coro_ao_root() is not None
+        if not force and self._coro_ao_root() is not None:
+            return True
+        first = not getattr(self, "_coro_ao_pick", False)
+        self._coro_ao_pick = True
+        self._coro_ao_sync_btn()
+        msg = t("Ao基部点を1点設定してください：大動脈基部（冠動脈入口部の"
+                "高さの大動脈の中心）を画像上でクリックします（Alt+ドラッグで"
+                "画像を動かせます）。幹（LM / LAD / LCX / RCA）は、この点に近い"
+                "端を近位とします。")
+        try:
+            self._cpr_autotrack_hint(msg)
+        except Exception:                                # noqa: BLE001
+            pass
+        if first:
+            from PyQt6.QtWidgets import QMessageBox
+            QMessageBox.information(self.window(), t("Ao基部点"), msg)
+        return False
+
+    def _coro_ao_pick_click(self, which, sx, sy) -> bool:
+        """A left-click while the Ao 基部点 is asked for: it is set at the
+        clicked spot of the image (the MPR plane). True when consumed."""
+        if not getattr(self, "_coro_ao_pick", False):
+            return False
+        if (getattr(self, "_vr_on", {}) or {}).get(which):
+            return False                 # VR: no plane to click on
+        if getattr(self, "_cpr", None) is not None and which == "A":
+            return False                 # the short-axis: not a plane of the CT
+        try:
+            wx, wy = self._disp_to_world(which, sx, sy)
+            P = np.asarray(self._out_to_world3d(which, wx, wy), float)
+        except Exception:                                # noqa: BLE001
+            return False
+        self._coro_ao_set(P)
+        return True
+
+    def _coro_ao_set(self, P) -> None:
+        P = np.asarray(P, float).reshape(3)
+        self._coro_ao_local = P.copy()
+        self._coro_ao_pick = False
+        flipped = None
+        shell = (self._ct_mode_shell() if hasattr(self, "_ct_mode_shell")
+                 else None)
+        if shell is not None and hasattr(shell, "coronary_set_ao_root"):
+            try:
+                flipped = shell.coronary_set_ao_root(self, P)
+            except Exception:                            # noqa: BLE001
+                import traceback
+                traceback.print_exc()
+        self._coro_ao_sync_btn()
+        msg = t("Ao基部点を設定しました。幹はこの点に近い端を近位とします。")
+        if flipped:
+            msg += " " + t("（{n} 本の幹の向きを近位→遠位に揃えました）",
+                           n=len(flipped))
+        try:
+            self._cpr_autotrack_hint(msg)
+        except Exception:                                # noqa: BLE001
+            pass
+        try:
+            self._refresh()
+        except Exception:                                # noqa: BLE001
+            pass
+
+    def _coro_ao_sync_btn(self) -> None:
+        b = getattr(self, "_coro_ao_btn", None)
+        if b is None:
+            return
+        picking = bool(getattr(self, "_coro_ao_pick", False))
+        have = self._coro_ao_root() is not None
+        b.blockSignals(True)
+        b.setChecked(picking)
+        b.blockSignals(False)
+        b.setText(t("Ao基部点") + ("" if have else " ⚠"))
+
     def _cpr_vr_build_group(self, row) -> None:
         """[Open VR] <Epi in use> [回転連動] — CoronaryTree support
         tools placed in the CoronaryTree: row right of CPR (no caption of their
@@ -5448,7 +5556,20 @@ class CPRMixin:
         self._cpr_vr_rot_btn.setChecked(on)
         self._cpr_vr_rot_btn.toggled.connect(self._cpr_vr_rot_toggled)
         row.addWidget(self._cpr_vr_rot_btn)
-        self._cpr_vr_group = [self._cpr_vr_btn, self._cpr_vr_rot_btn]
+        # Ao 基部点 (user 2026-12-02): set again / see whether it is set
+        self._coro_ao_btn = FitButton(t("Ao基部点") + " ⚠")
+        self._coro_ao_btn.setCheckable(True)
+        self._coro_ao_btn.setStyleSheet(
+            "QPushButton:checked{background:#c0392b;color:white;}")
+        self._coro_ao_btn.setHelpToolTip(t(
+            "Ao基部点（大動脈基部）を設定し直します。押してから画像上の大動脈"
+            "基部をクリックします。幹（LM / LAD / LCX / RCA）は、この点に近い"
+            "端を近位とします（⚠ = 未設定）。"))
+        self._coro_ao_btn.clicked.connect(
+            lambda _=False: self._coro_ao_require(force=True))
+        row.addWidget(self._coro_ao_btn)
+        self._cpr_vr_group = [self._cpr_vr_btn, self._cpr_vr_rot_btn,
+                              self._coro_ao_btn]
         for w in self._cpr_vr_group:
             w.setVisible(False)
 
@@ -5580,6 +5701,7 @@ class CPRMixin:
         for w in ws:
             w.setVisible(show)
         self._cpr_vr_sync_btn()
+        self._coro_ao_sync_btn()
 
     def _cpr_vr_stop(self) -> None:
         """Leave the start VR (CPR built / Draw disarmed / Exit / button)."""
