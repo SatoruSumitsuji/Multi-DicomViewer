@@ -125,8 +125,11 @@ def spy(text):
         if lk.get("moved_to") is None:
             looks.append((v._cpr["idx"], a2))
         else:                       # 「中心へ移動しました」: the point moved
-            drawn = dict(getattr(v, "_cpr_marker_pts", []) or [])
-            glides.append((lk["ci"], drawn.get(lk["ci"]),
+            # the yellow point drawn on this section (keyed by the edit
+            # point _cpr_at_ctrl names — the first of two on one section)
+            drawn = [p_ for _k, p_ in (getattr(v, "_cpr_marker_pts", [])
+                                        or [])]
+            glides.append((lk["ci"], drawn[0] if len(drawn) == 1 else None,
                            a2["pick"][0] if a2 and a2["pick"] else None,
                            a2.get("cross") if a2 else None))
     _hint(text)
@@ -244,6 +247,24 @@ check("shell: 自動延長 runs one line and opens it at its end",
       and "self._batch_open_at_end(viewer, w, vid1)" in mw[i:j]
       and 'c["idx"] = int(c["cl"].n) - 1' in mw[i:j])
 
+
+# the last two points on one section (close together): the last point's
+# yellow point still put on its + (user 2026-12-02: the last section did
+# not show it)
+v._exit_cpr(keep_view=True)
+dup = [[10.0, 31.0, 30.6], [25.0, 29.2, 29.5], [40.0, 30.9, 30.4],
+       [40.05, 30.9, 30.4]]
+v._cpr_apply_saved([list(q) for q in dup], None, {}, keep_view=True)
+app.processEvents()
+glides.clear()
+v._cpr_autotrack_hint = spy
+v._coro_recentre()
+v._cpr_autotrack_hint = _hint
+last = [g for g in glides if g[0] == 3]
+check("last two points on one section: the last one's yellow point on its +",
+      len(last) == 1 and last[0][1] is not None and last[0][2] is not None
+      and abs(last[0][1][0] - last[0][2][0]) < 0.05
+      and abs(last[0][1][1] - last[0][2][1]) < 0.05, glides)
 print("ALL PASS" if not fails else f"{len(fails)} FAILED")
 sys.stdout.flush()
 os._exit(1 if fails else 0)

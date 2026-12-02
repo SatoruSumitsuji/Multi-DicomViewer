@@ -3815,12 +3815,12 @@ class CPRMixin:
 
     #: 中心点補正: each point's search shown this long (s) — the yellow point
     #: and the cyan + apart — before it is put on the lumen centre (user
-    #: 2026-12-02: 0.3 + 0.3 s a point)
-    RECENTRE_STEP_S = 0.3
+    #: 2026-12-02: 0.2 + 0.2 s a point)
+    RECENTRE_STEP_S = 0.2
 
     #: 中心点補正: seconds the yellow point is shown on the lumen centre
     #: (user 2026-12-02: no glide — it is put there and held, then the next)
-    RECENTRE_HOLD_S = 0.3
+    RECENTRE_HOLD_S = 0.2
 
     def _cpr_marker_P(self, k, P):
         """Where the short-axis draws edit point *k* (world *P*): during
@@ -3828,10 +3828,19 @@ class CPRMixin:
         cyan +, then hidden under it) before the line is changed (user
         2026-12-02: so it is seen that the correction was applied)."""
         lk = getattr(self, "_cpr_at_look", None)
-        if (lk and lk.get("moved_to") is not None
-                and lk.get("ci") is not None and int(lk["ci"]) == int(k)):
+        c = getattr(self, "_cpr", None)
+        if not lk or lk.get("ci") is None or c is None:
+            return P
+        # the marker of the SECTION being corrected is the point being
+        # corrected — also when two points share that section (the last two
+        # close together: _cpr_at_ctrl names the first, user 2026-12-02 the
+        # last one's point did not move)
+        if int(k) != int(lk["ci"]) and int(c.get("idx", -1)) != int(
+                lk.get("idx", -2)):
+            return P
+        if lk.get("moved_to") is not None:
             return np.asarray(lk["moved_to"], float)
-        return P
+        return np.asarray(lk["Q"], float) if lk.get("Q") is not None else P
 
     def _cpr_recentre_open(self):
         """中心点補正 of the short-axis open now (user 2026-12-01): for each
