@@ -875,6 +875,7 @@ class _Overlay(QWidget):
         self._paint_coronary(p, key, w, h)
         self._paint_measures(p, key, w, h)
         self._paint_cpr_forks(p, key)
+        self._paint_coro_ao(p, key)      # the AoRoute点: a green +
         if v._lv is not None:
             self._paint_lv(p, key, w, h)
         if v._lvv is not None:
@@ -1276,6 +1277,21 @@ class _Overlay(QWidget):
         p.drawText(QRectF(6, h - 28, w - 12, 24),
                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                    f"WW {_ww:.0f}  WL {_wl:.0f}")
+
+    def _paint_coro_ao(self, p, key) -> None:
+        """The AoRoute点 as a green + (CoronaryTreeモード, user 2026-12-02),
+        projected onto the shown plane on every paint."""
+        v = self._v
+        pt = v._coro_ao_mark_pt(key)
+        if pt is None:
+            return
+        sx, sy = v._world_to_screen(key, pt[0], pt[1])
+        s = 10.0
+        for col, wd in ((QColor(0, 0, 0, 200), 5.0),
+                        (QColor(*v._AO_MARK_RGB), 2.5)):
+            p.setPen(QPen(col, wd))
+            p.drawLine(QPointF(sx - s, sy), QPointF(sx + s, sy))
+            p.drawLine(QPointF(sx, sy - s), QPointF(sx, sy + s))
 
     def _paint_cpr_forks(self, p, key) -> None:
         """Auto-Track waiting at a fork: a ring + the number 1, 2, … beside
@@ -5327,6 +5343,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         if self._cpr is not None or getattr(self, "_coronary_mode", False):
             self._cpr_drop_source()
             self._cpr = None
+            self._coro_edit_end()        # the tree line's edit ends with it
             self._cpr_drag = None
             self._cpr_rot_prev = None
             self._cpr_marker_pts = []
@@ -20822,6 +20839,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             self._cpr_prev_view = self._view_snapshot()
             self._exit_cpr(keep_view=True)
         else:
+            # no short-axis open: the tree line's edit ends here too (user
+            # 2026-12-02: 21 stayed 「編集中」 with nothing to exit from)
+            self._coro_edit_end()
             for k in ("A", "B"):
                 self._redraw_meas(k)
             self._coronary_sync_ui()

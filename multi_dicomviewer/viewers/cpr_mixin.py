@@ -5546,6 +5546,32 @@ class CPRMixin:
             import traceback
             traceback.print_exc()
 
+    #: the AoRoute点 mark on the image: a green + (user 2026-12-02)
+    _AO_MARK_RGB = (40, 220, 70)
+
+    def _coro_ao_mark_pt(self, key):
+        """Where the green + of the AoRoute点 goes on pane *key* — (x, y) in
+        that pane's 2-D (output-plane) coords, projected onto the shown
+        plane — or None: not set, not CoronaryTreeモード, a VR pane, the
+        short-axis pane."""
+        try:
+            cur = getattr(self, "_ct_current_mode", None)
+            if callable(cur) and cur() != "coronary":
+                return None
+            if (getattr(self, "_vr_on", None) or {}).get(key):
+                return None
+            if getattr(self, "_cpr", None) is not None and key == "A":
+                return None
+            if getattr(self, "_mode", "3D") != "3D":
+                return None
+            P = self._coro_ao_root()
+            if P is None:
+                return None
+            x, y = self._world3d_to_out(key, np.asarray(P, float))
+            return float(x), float(y)
+        except Exception:                                # noqa: BLE001
+            return None
+
     _AO_BTN_PICK = "QPushButton:checked{background:#c0392b;color:white;}"
     _AO_BTN_SET = ("QPushButton{background:#2e8b57;color:white;}"
                    "QPushButton:checked{background:#c0392b;color:white;}")

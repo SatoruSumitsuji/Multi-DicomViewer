@@ -232,6 +232,7 @@ class TW2:
     selected_vid = ctw.CoronaryTreeWindow.selected_vid
     _item_for_vid = ctw.CoronaryTreeWindow._item_for_vid
     editing_vid = ctw.CoronaryTreeWindow.editing_vid
+    _edit_alive = staticmethod(ctw.CoronaryTreeWindow._edit_alive)
     edit_row = ctw.CoronaryTreeWindow.edit_row
     edit_end = ctw.CoronaryTreeWindow.edit_end
     can_edit_vid = ctw.CoronaryTreeWindow.can_edit_vid
@@ -256,6 +257,9 @@ class TW2:
 
         class _V:                                # the source viewer
             _coro_edit_vid = ""
+
+            def _cpr_parked_target(self):        # the edited line is open
+                return ("B", 0) if self._coro_edit_vid else None
 
             def _ct_mode_auto(self, mode):
                 tw.calls.append(("mode", mode))

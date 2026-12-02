@@ -21376,6 +21376,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             self._cpr_prev_view = self._view_snapshot()
             self._exit_cpr(keep_view=True)           # clears _cpr, hides scrub
         else:
+            # no short-axis open: the tree line's edit ends here too (user
+            # 2026-12-02: 21 stayed 「編集中」 with nothing to exit from)
+            self._coro_edit_end()
             for k in ("A", "B"):
                 self._redraw_meas(k)
             self._coronary_sync_ui()
@@ -22164,6 +22167,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         if getattr(self, "_cpr_fork_marks", None) or any(
                 getattr(self.pane[k], "fork_lbls", None) for k in ("A", "B")):
             self._draw_cpr_fork_labels()
+        self._draw_coro_ao_mark()        # the AoRoute点: a green +
 
     def _fit_pane(self, key):
         """Fit the actual volume content (projected onto the pane plane)
@@ -22200,6 +22204,35 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             ps = max(hv, hu * ph / pw)
             cam.SetParallelScale(max(1e-3, ps))
         p.render()
+
+    def _draw_coro_ao_mark(self) -> None:
+        """The AoRoute点 as a green + on the MPR panes (CoronaryTreeモード,
+        user 2026-12-02) — re-placed from 3-D on every refresh."""
+        r, g, b = (x / 255.0 for x in self._AO_MARK_RGB)
+        for key in ("A", "B"):
+            p = self.pane[key]
+            a = getattr(p, "ao_mark", None)
+            pt = self._coro_ao_mark_pt(key)
+            if pt is None:
+                if a is not None and a.GetVisibility():
+                    a.SetVisibility(False)
+                    p.render()
+                continue
+            if a is None:
+                a = vtkBillboardTextActor3D()
+                a.SetInput("+")
+                tp = a.GetTextProperty()
+                tp.SetColor(r, g, b)
+                tp.SetBold(True)
+                tp.SetShadow(True)
+                tp.SetFontSize(34)
+                tp.SetJustificationToCentered()
+                tp.SetVerticalJustificationToCentered()
+                p.ren.AddActor(a)
+                p.ao_mark = a
+            a.SetPosition(pt[0], pt[1], 0.8)
+            a.SetVisibility(True)
+            p.render()
 
     def _draw_cpr_fork_labels(self) -> None:
         """Fork candidate numbers 1, 2, … (Auto-Track waiting at a fork) as
@@ -22942,6 +22975,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         if self._cpr is not None or getattr(self, "_coronary_mode", False):
             self._cpr_drop_source()
             self._cpr = None
+            self._coro_edit_end()        # the tree line's edit ends with it
             self._coronary_mode = False
             self._coronary_mpr_pending = False
             self._coronary_sync_ui()

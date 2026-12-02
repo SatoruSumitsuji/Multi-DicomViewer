@@ -155,8 +155,29 @@ check("set: both buttons green (background) + ✓",
       all("background:#2e8b57" in b.styleSheet().split(":checked")[0]
           and "✓" in b.text() for b in v._coro_ao_btns),
       [(b.text(), b.styleSheet()) for b in v._coro_ao_btns])
+QTest.qWait(100)
+# the AoRoute点 on the image: a green + where it was clicked
+pb = v.pane["B"]
+am = getattr(pb, "ao_mark", None)
+ok_pos, info = False, None
+if am is not None and am.GetVisibility():
+    ren = pb.ren
+    x, y, z = am.GetPosition()
+    ren.SetWorldPoint(x, y, z, 1.0)
+    ren.WorldToDisplay()
+    dx, dy, _ = ren.GetDisplayPoint()
+    dpr = cv.devicePixelRatioF()
+    ex, ey = p.x() * dpr, (cv.height() - p.y()) * dpr
+    info = (dx, dy, ex, ey)
+    ok_pos = abs(dx - ex) < 4 * dpr and abs(dy - ey) < 4 * dpr
+check("set: a green + on the image, on the clicked spot", ok_pos
+      and am.GetTextProperty().GetColor()[1] > 0.8, info)
+check("… none on the other pane's VR / not shown twice",
+      v._coro_ao_mark_pt("B") is not None)
 v._ct_switch_inplace("standard")
-QTest.qWait(50)
+QTest.qWait(100)
+check("outside CoronaryTreeモード: no +",
+      v._coro_ao_mark_pt("B") is None and not am.GetVisibility())
 boxes.clear()
 v._ct_switch_inplace("coronary")
 QTest.qWait(100)

@@ -52,6 +52,11 @@ def check(name, ok, info=""):
 class Viewer:
     _coro_edit_vid = ""
 
+    # the edited line is open (a left-over edit with nothing open is no
+    # edit — CoronaryTreeWindow._edit_alive, user 2026-12-02)
+    def _cpr_parked_target(self):
+        return ("B", 0) if self._coro_edit_vid else None
+
 
 class Shell:
     def __init__(self):

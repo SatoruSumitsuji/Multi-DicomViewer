@@ -1050,6 +1050,8 @@ class CTModeBarMixin:
             except Exception:                            # noqa: BLE001
                 pass
         self.refresh_ct_mode_bar()
+        if hasattr(self, "_draw_coro_ao_mark"):
+            self._draw_coro_ao_mark()    # the AoRoute点 + : CoronaryTree only
         self._ct_render()
         self._diag_b(f"switch_inplace -> {key}")   # diag (MDV_DIAG_BLOOD)
         if key == "coronary" and hasattr(self, "_coro_ao_require"):

@@ -2237,7 +2237,29 @@ class CoronaryTreeWindow(SnapDock):
         none)."""
         v = self._source_viewer()
         ev = (getattr(v, "_coro_edit_vid", "") or "") if v is not None else ""
+        if ev and not self._edit_alive(v):
+            # left over (the short-axis closed without ending the edit —
+            # user 2026-12-02: 21 could not be ended nor another line
+            # edited): it is no edit any more
+            try:
+                v._coro_edit_end()
+            except Exception:                            # noqa: BLE001
+                v._coro_edit_vid = ""
+            return ""
         return ev if ev in self._tree.vessels else ""
+
+    @staticmethod
+    def _edit_alive(v) -> bool:
+        """The viewer really has the line open: its short-axis, a parked
+        line Save rebuilds, or a line saved with the VR open."""
+        if getattr(v, "_cpr", None) is not None:
+            return True
+        if getattr(v, "_cpr_headless", None) is not None:
+            return True
+        try:
+            return v._cpr_parked_target() is not None
+        except Exception:                                # noqa: BLE001
+            return False
 
     def edit_row(self, vid: str) -> None:
         """The tree's right-click ▸ 編集 (user 2026-11-30): the row selected
@@ -2281,6 +2303,21 @@ class CoronaryTreeWindow(SnapDock):
             return
         if hasattr(v, "_cpr_save_and_exit"):
             v._cpr_save_and_exit()
+        if getattr(v, "_coro_edit_vid", "") and getattr(v, "_cpr", None) is None:
+            # not saved (its short-axis could not be built): asked, then
+            # the edit ends anyway — never stuck (user 2026-12-02)
+            r = QMessageBox.question(
+                self, t("編集終了"),
+                t("短軸を作れないため保存できませんでした。保存せずに編集を"
+                  "終了しますか？（ファイルとツリーの線は前回保存のまま）"))
+            if r == QMessageBox.StandardButton.Yes:
+                try:
+                    v._coronary_exit()
+                except Exception:                        # noqa: BLE001
+                    pass
+                v._coro_edit_end()
+                self._push_overlay()
+                self._tell(t("編集を終了しました（保存はしていません）。"))
 
     def select_vessel(self, vid: str) -> None:
         """Public (shell): select + highlight the tree row for *vid* — driven by a
