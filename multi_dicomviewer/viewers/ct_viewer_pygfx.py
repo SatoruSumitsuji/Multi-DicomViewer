@@ -3757,7 +3757,10 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # (Shift+click toggles one); a plain click drops the selection and goes
         # on as usual. A right-click with a selection → its bulk-edit menu
         # (deferred out of the pointer handler — modal-in-press safety).
-        if self._cpr_map_edit_ok(key):
+        # Alt held = the view tools (Alt+Shift = both panes): no lasso then,
+        # the selection is kept (user 2026-12-02).
+        _alt_v = "Alt" in (ev.get("modifiers") or ())
+        if self._cpr_map_edit_ok(key) and not _alt_v:
             if self._drag_btn == 1:
                 if "Shift" in (ev.get("modifiers") or ()):
                     self._cpr_band_start(key, x, y)
@@ -3771,7 +3774,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # Tree line ENDS (connect): Shift+click toggles an end, Shift+drag a lasso
         # polygon; a right-click with ends selected → 「connect」 (deferred).
         if (self._coro_end_sel_ok(key) and self._draft is None
-                and not self._cpr_map_edit_ok(key)):
+                and not self._cpr_map_edit_ok(key) and not _alt_v):
             if self._drag_btn == 1:
                 if "Shift" in (ev.get("modifiers") or ()):
                     self._cpr_band_start(key, x, y, ends=True)

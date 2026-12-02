@@ -1138,7 +1138,11 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
         # CPR MAP pane (edit mode): Shift+drag = lasso (polygon) select edit points
         # (Shift+click toggles one); a plain click drops the selection and goes
         # on as usual. A right-click with a selection → its bulk-edit menu.
-        if o._cpr_map_edit_ok(self._which):
+        # Alt held = the view tools (計測中は Alt; Alt+Shift = both panes) —
+        # no lasso then, the selection is kept (user 2026-12-02: Alt+Shift+
+        # Zoom drew a lasso instead of zooming).
+        _alt_v = bool(e.modifiers() & Qt.KeyboardModifier.AltModifier)
+        if o._cpr_map_edit_ok(self._which) and not _alt_v:
             _px, _py = e.position().x(), e.position().y()
             if e.button() == Qt.MouseButton.LeftButton:
                 if e.modifiers() & Qt.KeyboardModifier.ShiftModifier:
@@ -1158,7 +1162,7 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
         # Tree line ENDS (connect): Shift+click toggles an end, Shift+drag a lasso
         # polygon; a right-click with ends selected → 「connect」.
         if (o._coro_end_sel_ok(self._which) and o._draft is None
-                and not o._cpr_map_edit_ok(self._which)):
+                and not o._cpr_map_edit_ok(self._which) and not _alt_v):
             _px, _py = e.position().x(), e.position().y()
             if e.button() == Qt.MouseButton.LeftButton:
                 if e.modifiers() & Qt.KeyboardModifier.ShiftModifier:
