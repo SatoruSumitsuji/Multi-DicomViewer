@@ -3991,6 +3991,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # Draw button. The finished polyline auto-builds the short-axis.
         # ONE Draw (user 2026-11-30: 種類 範囲内 / 延長 removed, the two
         # Draw buttons made one); with a short axis open it is 側枝候補
+        # AoRoute点 first (user 2026-12-02): green once set
+        self._coro_ao_btn2 = self._coro_ao_make_btn(row)
         self._cpr_draw_btn = FitButton(t("Draw"))
         self._cpr_draw_btn.setCheckable(True)
         self._cpr_draw_btn.setHelpToolTip(t(

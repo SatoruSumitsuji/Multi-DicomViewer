@@ -148,6 +148,13 @@ check("a left-click on the image sets it (kept with the CT's tree)",
       ao is not None and not v._coro_ao_pick, (ao, v._coro_ao_pick))
 check("… the button: not pressed, no ⚠",
       not v._coro_ao_btn.isChecked() and "⚠" not in v._coro_ao_btn.text())
+check("an 「AoRoute点」 button heads the CPR row too (Draw's left)",
+      getattr(v, "_coro_ao_btn2", None) is not None
+      and v._coro_ao_btn2 in v._coro_ao_btns)
+check("set: both buttons green (background) + ✓",
+      all("background:#2e8b57" in b.styleSheet().split(":checked")[0]
+          and "✓" in b.text() for b in v._coro_ao_btns),
+      [(b.text(), b.styleSheet()) for b in v._coro_ao_btns])
 v._ct_switch_inplace("standard")
 QTest.qWait(50)
 boxes.clear()
@@ -158,6 +165,12 @@ check("entering again: not asked (it is set)",
 v._coro_ao_btn.click()
 app.processEvents()
 check("the button: set it again (armed)", v._coro_ao_pick)
+v._coro_ao_btn2.click()
+app.processEvents()
+check("pressed again: cancelled, the point kept (still green)",
+      not v._coro_ao_pick and not v._coro_ao_btn2.isChecked()
+      and w.ao_root_for_series(uid) is not None
+      and "✓" in v._coro_ao_btn2.text())
 
 print("ALL PASS" if not fails else f"{len(fails)} FAILED")
 sys.stdout.flush()

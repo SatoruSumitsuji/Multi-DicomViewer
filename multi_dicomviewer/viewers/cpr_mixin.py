@@ -5464,7 +5464,7 @@ class CPRMixin:
         first = not getattr(self, "_coro_ao_pick", False)
         self._coro_ao_pick = True
         self._coro_ao_sync_btn()
-        msg = t("Ao基部点を1点設定してください：大動脈基部（冠動脈入口部の"
+        msg = t("AoRoute点を1点設定してください：大動脈基部（冠動脈入口部の"
                 "高さの大動脈の中心）を画像上でクリックします（Alt+ドラッグで"
                 "画像を動かせます）。幹（LM / LAD / LCX / RCA）は、この点に近い"
                 "端を近位とします。")
@@ -5474,7 +5474,7 @@ class CPRMixin:
             pass
         if first:
             from PyQt6.QtWidgets import QMessageBox
-            QMessageBox.information(self.window(), t("Ao基部点"), msg)
+            QMessageBox.information(self.window(), t("AoRoute点"), msg)
         return False
 
     def _coro_ao_pick_click(self, which, sx, sy) -> bool:
@@ -5508,7 +5508,7 @@ class CPRMixin:
                 import traceback
                 traceback.print_exc()
         self._coro_ao_sync_btn()
-        msg = t("Ao基部点を設定しました。幹はこの点に近い端を近位とします。")
+        msg = t("AoRoute点を設定しました。幹はこの点に近い端を近位とします。")
         if flipped:
             msg += " " + t("（{n} 本の幹の向きを近位→遠位に揃えました）",
                            n=len(flipped))
@@ -5521,16 +5521,54 @@ class CPRMixin:
         except Exception:                                # noqa: BLE001
             pass
 
-    def _coro_ao_sync_btn(self) -> None:
-        b = getattr(self, "_coro_ao_btn", None)
-        if b is None:
+    _AO_BTN_PICK = "QPushButton:checked{background:#c0392b;color:white;}"
+    _AO_BTN_SET = ("QPushButton{background:#2e8b57;color:white;}"
+                   "QPushButton:checked{background:#c0392b;color:white;}")
+
+    def _coro_ao_make_btn(self, row):
+        """The 「AoRoute点」 button (user 2026-12-02): press, then click the
+        aortic root on the image. Green = set, ⚠ = not set, red = waiting
+        for the click (pressed again: cancelled, when one is set)."""
+        from multi_dicomviewer.ui.study_browser import FitButton
+        b = FitButton(t("AoRoute点") + " ⚠")
+        b.setCheckable(True)
+        b.setStyleSheet(self._AO_BTN_PICK)
+        b.setHelpToolTip(t(
+            "AoRoute点（大動脈基部）を設定します。押してから画像上の大動脈"
+            "基部をクリックします（Alt+ドラッグで画像を動かせます）。幹（LM / "
+            "LAD / LCX / RCA）は、この点に近い端を近位とします。緑 = 設定済み"
+            "・⚠ = 未設定・赤 = クリック待ち（もう一度押すと取り消し）。"))
+        b.clicked.connect(lambda _=False: self._coro_ao_btn_clicked())
+        row.addWidget(b)
+        btns = list(getattr(self, "_coro_ao_btns", []) or [])
+        btns.append(b)
+        self._coro_ao_btns = btns
+        return b
+
+    def _coro_ao_btn_clicked(self) -> None:
+        if (getattr(self, "_coro_ao_pick", False)
+                and self._coro_ao_root() is not None):
+            self._coro_ao_pick = False           # cancelled: the old one stays
+            self._coro_ao_sync_btn()
+            try:
+                self._cpr_autotrack_hint("")
+            except Exception:                            # noqa: BLE001
+                pass
             return
+        self._coro_ao_require(force=True)
+
+    def _coro_ao_sync_btn(self) -> None:
         picking = bool(getattr(self, "_coro_ao_pick", False))
         have = self._coro_ao_root() is not None
-        b.blockSignals(True)
-        b.setChecked(picking)
-        b.blockSignals(False)
-        b.setText(t("Ao基部点") + ("" if have else " ⚠"))
+        for b in getattr(self, "_coro_ao_btns", []) or []:
+            if b is None:
+                continue
+            b.blockSignals(True)
+            b.setChecked(picking)
+            b.blockSignals(False)
+            b.setText(t("AoRoute点") + (" ✓" if have and not picking
+                                         else "" if have else " ⚠"))
+            b.setStyleSheet(self._AO_BTN_SET if have else self._AO_BTN_PICK)
 
     def _cpr_vr_build_group(self, row) -> None:
         """[Open VR] <Epi in use> [回転連動] — CoronaryTree support
@@ -5567,18 +5605,9 @@ class CPRMixin:
         self._cpr_vr_rot_btn.setChecked(on)
         self._cpr_vr_rot_btn.toggled.connect(self._cpr_vr_rot_toggled)
         row.addWidget(self._cpr_vr_rot_btn)
-        # Ao 基部点 (user 2026-12-02): set again / see whether it is set
-        self._coro_ao_btn = FitButton(t("Ao基部点") + " ⚠")
-        self._coro_ao_btn.setCheckable(True)
-        self._coro_ao_btn.setStyleSheet(
-            "QPushButton:checked{background:#c0392b;color:white;}")
-        self._coro_ao_btn.setHelpToolTip(t(
-            "Ao基部点（大動脈基部）を設定し直します。押してから画像上の大動脈"
-            "基部をクリックします。幹（LM / LAD / LCX / RCA）は、この点に近い"
-            "端を近位とします（⚠ = 未設定）。"))
-        self._coro_ao_btn.clicked.connect(
-            lambda _=False: self._coro_ao_require(force=True))
-        row.addWidget(self._coro_ao_btn)
+        # AoRoute点 (user 2026-12-02) — here while the CPR detail row is
+        # closed; the same button heads the CPR detail row (Draw's left)
+        self._coro_ao_btn = self._coro_ao_make_btn(row)
         self._cpr_vr_group = [self._cpr_vr_btn, self._cpr_vr_rot_btn,
                               self._coro_ao_btn]
         for w in self._cpr_vr_group:
