@@ -134,6 +134,31 @@ check("SaveNext + Yes: original file now holds the new line, no new file",
 check("SaveNext + Yes: registered under the original file (vessel updated)",
       reg == [ORIG], reg)
 
+# SaveEdit (user 2026-12-02: fewer clicks): no question — the original's
+# file is replaced at once (as Yes), no new file
+asked.clear()
+reg.clear()
+new = resume_and_recommit({"_cpr_file": ORIG})
+new["pts"].append((12.0, 12.0))
+v._cpr_build_data = lambda: {"format": "MDV-CPR",
+                             "ctrl": [[0, 0, 0], [1, 1, 1], [2, 2, 2],
+                                      [3, 3, 3]]}
+answer["a"] = QMessageBox.StandardButton.No      # (would keep it if asked)
+before = sorted(os.listdir(DIR))
+v._cpr = None
+v._cpr_state_dict = lambda: None
+ok_se = v._cpr_save_edit()
+with open(ORIG, encoding="utf-8") as f:
+    now = json.load(f)
+check("SaveEdit on a resumed line: not asked",
+      ok_se and asked == [], (ok_se, asked))
+check("… the original file now holds the new line, no new file",
+      len(now["ctrl"]) == 4 and sorted(os.listdir(DIR)) == before,
+      os.listdir(DIR))
+check("… registered under the original file", reg == [ORIG], reg)
+check("… SaveNext asks again afterwards (only SaveEdit skips it)",
+      not getattr(v, "_cpr_save_edit_busy", False))
+
 # A line never saved: no question
 asked.clear()
 resume_and_recommit()

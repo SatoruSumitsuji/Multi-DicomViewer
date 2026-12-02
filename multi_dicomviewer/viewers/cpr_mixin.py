@@ -397,6 +397,10 @@ class CPRMixin:
         path = org.get("path") or ""
         if not os.path.isfile(path):
             return None
+        if getattr(self, "_cpr_save_edit_busy", False):
+            # SaveEdit (user 2026-12-02: fewer clicks): not asked — Yes, the
+            # original's file and tree vessel now hold the new line
+            return path
         ans = QMessageBox.question(
             self.window(), t("Resume trace"),
             t("元のCPR線とそのファイル {name} を削除していいですか？\n\n"
@@ -551,7 +555,12 @@ class CPRMixin:
         position) — so more can be changed and saved. A cancelled / failed
         save changes nothing."""
         evid = getattr(self, "_coro_edit_vid", "") or ""
-        if not self._cpr_register_to_tree(rearm=False):
+        self._cpr_save_edit_busy = True          # a resumed line: no question
+        try:
+            ok = self._cpr_register_to_tree(rearm=False)
+        finally:
+            self._cpr_save_edit_busy = False
+        if not ok:
             return False
         try:
             st = self._cpr_state_dict()
