@@ -2731,6 +2731,7 @@ class MainWindow(QMainWindow):
             # and draw the overlay; refresh again after the volume decodes.
             if series_uid and self._coronary_display_uid(series_uid):
                 located.discard(latch_key)      # resolved → allow a future re-find
+                self._coro_drop_cancel_forget(series_uid)
                 for ms in (0, 700, 1600):
                     QTimer.singleShot(ms, self.coronary_overlay_refresh)
                 return
@@ -2765,25 +2766,31 @@ class MainWindow(QMainWindow):
                     QTimer.singleShot(ms, self.coronary_overlay_refresh)
                 return
             self._coro_ct_prompting = True
+            folder = ""
             try:
-                start = ""
-                for cand in (cpr_dir, src_dir):
-                    if cand and os.path.isdir(cand):
-                        start = cand
-                        break
-                folder = QFileDialog.getExistingDirectory(
-                    self,
-                    t("元の3DCTデータが見つかりません。元の3DCTフォルダを選択してください"),
-                    start)
+                # said first, then the choice (user 2026-12-02): search for
+                # the CT by hand, or cancel loading the analysis data
+                if self._coro_ct_missing_ask():
+                    start = ""
+                    for cand in (cpr_dir, src_dir):
+                        if cand and os.path.isdir(cand):
+                            start = cand
+                            break
+                    folder = QFileDialog.getExistingDirectory(
+                        self, t("元の3DCTデータのフォルダを選択してください"),
+                        start)
             finally:
                 self._coro_ct_prompting = False
             if folder:
                 located.add(latch_key)          # don't ask again for this source
                 self.case_open_folders([folder], dicom_only=True)
                 QTimer.singleShot(300, lambda: _poll_show(0, None))  # no re-prompt
+            else:
+                self._coro_drop_cancel_run(series_uid)
 
         if series_uid and self.case_series_loaded(series_uid):
             located.discard(latch_key)          # loaded → clear any stale latch
+            self._coro_drop_cancel_forget(series_uid)
             ok = self._coronary_display_uid(series_uid)
             for ms in (0, 700, 1600):
                 QTimer.singleShot(ms, self.coronary_overlay_refresh)
@@ -2806,6 +2813,79 @@ class MainWindow(QMainWindow):
         # No folder context at all → ask straight away.
         _ask_ct_folder()
         return t("3DCTを読込中…")
+
+    def _coro_ct_missing_ask(self) -> bool:
+        """The source CT of a corotree / FullLv was not found: say so, and
+        let the user search for it by hand (True) or cancel loading the
+        analysis data (False)."""
+        box = QMessageBox(self)
+        box.setWindowTitle(t("Coronary Tree"))
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setText(t("元3DCTデータが見当たりません。手動で3DCTデータを探すか"
+                      "解析データのロードをキャンセルしてください"))
+        b_find = box.addButton(t("3DCTデータを探す"),
+                               QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(b_find)
+        box.exec()
+        return box.clickedButton() is b_find
+
+    def _coro_drop_cancel_add(self, series_uid: str, fn) -> None:
+        """What cancels a dropped corotree / FullLv of *series_uid* when its
+        CT can't be found (_coro_ct_missing_ask → キャンセル)."""
+        base = (series_uid or "").split("#", 1)[0]
+        if not base:
+            return
+        d = getattr(self, "_coro_drop_cancel", None)
+        if d is None:
+            d = self._coro_drop_cancel = {}
+        d.setdefault(base, []).append(fn)
+
+    def _coro_drop_cancel_forget(self, series_uid: str) -> None:
+        d = getattr(self, "_coro_drop_cancel", None)
+        if d:
+            d.pop((series_uid or "").split("#", 1)[0], None)
+
+    def _coro_drop_cancel_run(self, series_uid: str) -> None:
+        """キャンセル (or no folder chosen): the dropped data of this CT is
+        taken out of the panel again; nothing else dropped → just a note."""
+        d = getattr(self, "_coro_drop_cancel", None) or {}
+        fns = d.pop((series_uid or "").split("#", 1)[0], None) or []
+        for fn in reversed(fns):
+            try:
+                fn()
+            except Exception:                            # noqa: BLE001
+                import traceback
+                traceback.print_exc()
+        try:
+            self.coronary_overlay_refresh()
+            self.refresh_ct_mode_bars()
+        except Exception:                                # noqa: BLE001
+            pass
+        try:
+            self.statusBar().showMessage(
+                t("解析データのロードをキャンセルしました。") if fns
+                else t("元の3DCTデータを表示できませんでした。"), 8000)
+        except Exception:                                # noqa: BLE001
+            pass
+
+    def _coro_drop_snapshot(self, w) -> dict:
+        """Before a drop loads a corotree / FullLv: the panel's CTs and the
+        active one (to take the drop back on キャンセル)."""
+        return {"keys": set(getattr(w, "_by_uid", {}) or {}),
+                "active": getattr(w, "_active_uid", "") or ""}
+
+    def _coro_drop_register(self, w, snap: dict, uid: str, kind: str) -> None:
+        """After the drop loaded *kind* ("tree" / "full") for *uid*: what
+        キャンセル does if its CT is not found."""
+        if not uid or not hasattr(w, "discard_load"):
+            return
+        base = uid.split("#", 1)[0]
+        created = not any(k and k.split("#", 1)[0] == base
+                          for k in snap.get("keys", ()))
+        prev = snap.get("active", "")
+        self._coro_drop_cancel_add(
+            uid, lambda: w.discard_load(uid, kind, created, prev))
 
     def _coronary_display_uid(self, series_uid: str) -> bool:
         """Show the series with this UID (base-vs-'#' tolerant) in a pane —
@@ -5286,9 +5366,12 @@ class MainWindow(QMainWindow):
                     pre_full_path[str(_u).split("#", 1)[0]] =                         _b.get("full_lv_path", "") or ""
         except Exception:                                # noqa: BLE001
             pass
+        snap = self._coro_drop_snapshot(w) if drop else None
         if not w.load_file(path):
             return
         uid = w.active_uid() if hasattr(w, "active_uid") else ""
+        if drop:
+            self._coro_drop_register(w, snap, uid, "tree")
         # MODE SWITCH (Territory → CoronaryTreeモード, to_territory=False): the fresh
         # CT must NOT bounce back into the VR territory review while it re-opens. That
         # is now handled by the UID-independent self._territory_mode_switching flag set
@@ -5684,6 +5767,7 @@ class MainWindow(QMainWindow):
             return
         data = None
         uid = src_dir = drop_dir = ""
+        snap = self._coro_drop_snapshot(w) if drop else None
         for p in paths:
             try:
                 with open(p, encoding="utf-8") as f:
@@ -5704,6 +5788,8 @@ class MainWindow(QMainWindow):
                 break                                    # one FullLv per case
         if data is None:
             return
+        if drop:
+            self._coro_drop_register(w, snap, uid, "full")
         # Bring up the source CT (by UID / folder / prompt), turning the coronary
         # overlay ON when a tree is present, then apply the LV overlays.
         try:

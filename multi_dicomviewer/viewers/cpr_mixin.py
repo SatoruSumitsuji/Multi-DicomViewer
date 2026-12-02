@@ -383,50 +383,32 @@ class CPRMixin:
                                        "id": int(m["id"])}
 
     def _cpr_resume_origin_ask(self, m):
-        """Saving a resumed line whose original file exists → ask. Returns the
-        original path (Yes: replace it — same file name / tree vessel, the old
-        shape is gone), "" (No: keep the original, save the new line as a new
-        file) or None (not a resumed line)."""
+        """Saving a resumed line whose original file exists: the original is
+        replaced — same file name / tree vessel, the old shape is gone — with
+        no question (user 2026-12-02: SaveNext / Save&Exit / SaveEdit alike,
+        fewer clicks). Returns the original path, or None (not a resumed
+        line)."""
         import os
-        from PyQt6.QtWidgets import QMessageBox
         org = getattr(self, "_cpr_resume_origin", None)
         if (not org or m is None or m.get("id") is None
                 or int(m["id"]) != org.get("id")):
             return None
-        self._cpr_resume_origin = None           # asked once per Resume
+        self._cpr_resume_origin = None           # once per Resume
         path = org.get("path") or ""
         if not os.path.isfile(path):
             return None
-        if getattr(self, "_cpr_save_edit_busy", False):
-            # SaveEdit (user 2026-12-02: fewer clicks): not asked — Yes, the
-            # original's file and tree vessel now hold the new line
-            return path
-        ans = QMessageBox.question(
-            self.window(), t("Resume trace"),
-            t("元のCPR線とそのファイル {name} を削除していいですか？\n\n"
-              "Yes：新しい線だけを残します（ファイル名とツリーの血管名は"
-              "そのまま、中身を新しい線に置き換え）。\n"
-              "No：元の線とファイルも残し、新しい線は別のファイルに保存します。",
-              name=os.path.basename(path)),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.Yes)
-        return path if ans == QMessageBox.StandardButton.Yes else ""
+        return path
 
     def _cpr_next_target(self):
         """(path, is_new) Next writes the current line to: the line's own file
         when it has one (loaded / resumed / saved before), else the next serial
         name in the Next folder (asked for the first time). None = cancelled.
-        A resumed line asks first (_cpr_resume_origin_ask)."""
+        A resumed line replaces its original (_cpr_resume_origin_ask)."""
         import os
         m = self._cpr_source_measure()
         org = self._cpr_resume_origin_ask(m)
         if org:
-            return org, False                    # Yes: replace the original
-        if org == "":                            # No: keep it, new serial file
-            d = self._cpr_next_dir() or self._cpr_next_pick_dir()
-            if not d:
-                return None
-            return os.path.join(d, self._cpr_next_serial(d) + ".cpr.json"), True
+            return org, False                    # replace the original
         for key in ("_cpr_file", "_cpr_saved"):
             p = m.get(key) if m is not None else None
             if isinstance(p, str) and p and os.path.isdir(os.path.dirname(p)):
@@ -555,12 +537,7 @@ class CPRMixin:
         position) — so more can be changed and saved. A cancelled / failed
         save changes nothing."""
         evid = getattr(self, "_coro_edit_vid", "") or ""
-        self._cpr_save_edit_busy = True          # a resumed line: no question
-        try:
-            ok = self._cpr_register_to_tree(rearm=False)
-        finally:
-            self._cpr_save_edit_busy = False
-        if not ok:
+        if not self._cpr_register_to_tree(rearm=False):
             return False
         try:
             st = self._cpr_state_dict()

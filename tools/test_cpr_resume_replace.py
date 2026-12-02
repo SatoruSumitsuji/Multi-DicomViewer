@@ -1,9 +1,9 @@
 """Resume trace of a saved CPR line (2026-11-16): the re-committed line used to
 lose its .cpr.json → SaveNext wrote a 2nd serial file and registered a 2nd
-tree vessel ("二重保存"). Now its save asks 「元のCPR線とそのファイル … を削除して
-いいですか？」: Yes = the original file is replaced (same file / tree vessel,
-only the new line remains), No = the original stays, the new line goes to a
-new serial file. Asked once, at save time.
+tree vessel ("二重保存"). Now its save replaces the original file (same file /
+tree vessel, only the new line remains) — with no question (user 2026-12-02:
+SaveNext / Save&Exit / SaveEdit alike; it used to ask Yes / No). Once per
+Resume: a later save of a new line goes to a new serial file.
 
     python tools/test_cpr_resume_replace.py
 """
@@ -75,24 +75,19 @@ def resume_and_recommit(extra=None):
     return new
 
 
-# Yes → the original file is the target (replaced in place)
+# the original file is the target (replaced in place) — not asked
+answer["a"] = QMessageBox.StandardButton.No      # (would keep it if asked)
 resume_and_recommit({"_cpr_file": ORIG})
-answer["a"] = QMessageBox.StandardButton.Yes
 tgt = v._cpr_next_target()
-check("resumed line: asked once, naming the file",
-      len(asked) == 1 and "01.cpr.json" in asked[0], asked)
-check("Yes: the save replaces the original file", tgt == (ORIG, False), tgt)
-asked.clear()
+check("resumed line: not asked (user 2026-12-02)", asked == [], asked)
+check("… the save replaces the original file", tgt == (ORIG, False), tgt)
 tgt2 = v._cpr_next_target()
-check("asked only once per Resume", asked == [] and tgt2[1] is True, tgt2)
-
-# No → original kept, a new serial file
+check("once per Resume (then a new line → new serial)",
+      asked == [] and tgt2[1] is True, tgt2)
 resume_and_recommit({"_cpr_saved": ORIG})
-answer["a"] = QMessageBox.StandardButton.No
 tgt = v._cpr_next_target()
-check("No: new serial file, original kept",
-      tgt == (os.path.join(DIR, "02.cpr.json"), True)
-      and os.path.isfile(ORIG), tgt)
+check("a saved line (no own file key): its original replaced too",
+      asked == [] and tgt == (ORIG, False), tgt)
 
 # Through SaveNext: Yes → registered with the ORIGINAL path (tree dedupes by
 # path → that vessel is updated in place, no 2nd vessel)
@@ -123,16 +118,26 @@ def fake_write(path, data, quiet=False):
 v._cpr_write = fake_write
 v._cpr_hide_all_results = lambda: None
 resume_and_recommit({"_cpr_file": ORIG})
-answer["a"] = QMessageBox.StandardButton.Yes
 before = sorted(os.listdir(DIR))
 v._cpr = None
 v._cpr_register_to_tree()
 with open(ORIG, encoding="utf-8") as f:
     now = json.load(f)
-check("SaveNext + Yes: original file now holds the new line, no new file",
-      len(now["ctrl"]) == 3 and sorted(os.listdir(DIR)) == before, os.listdir(DIR))
-check("SaveNext + Yes: registered under the original file (vessel updated)",
+check("SaveNext: not asked; the original file now holds the new line, "
+      "no new file", asked == [] and len(now["ctrl"]) == 3
+      and sorted(os.listdir(DIR)) == before, (asked, os.listdir(DIR)))
+check("SaveNext: registered under the original file (vessel updated)",
       reg == [ORIG], reg)
+
+# Save&Exit: the same, not asked
+reg.clear()
+resume_and_recommit({"_cpr_file": ORIG})
+v._cpr = None
+v._coronary_exit = lambda: None
+v._cpr_save_and_exit()
+check("Save&Exit: not asked, the original replaced (registered under it)",
+      asked == [] and reg == [ORIG] and sorted(os.listdir(DIR)) == before,
+      (asked, reg, os.listdir(DIR)))
 
 # SaveEdit (user 2026-12-02: fewer clicks): no question — the original's
 # file is replaced at once (as Yes), no new file
@@ -156,8 +161,6 @@ check("… the original file now holds the new line, no new file",
       len(now["ctrl"]) == 4 and sorted(os.listdir(DIR)) == before,
       os.listdir(DIR))
 check("… registered under the original file", reg == [ORIG], reg)
-check("… SaveNext asks again afterwards (only SaveEdit skips it)",
-      not getattr(v, "_cpr_save_edit_busy", False))
 
 # A line never saved: no question
 asked.clear()

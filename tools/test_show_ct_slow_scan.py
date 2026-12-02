@@ -50,8 +50,12 @@ SRC = tempfile.mkdtemp(dir=HOME)
 def shell(scan_s, found):
     """A fake shell whose folder scan takes *scan_s* seconds; the CT is
     there afterwards when *found*."""
-    mw = type("FakeShell", (),
-              {"coronary_show_ct": MainWindow.coronary_show_ct})()
+    mw = type("FakeShell", (), {
+        "coronary_show_ct": MainWindow.coronary_show_ct,
+        # the CT not found: said first, then 探す (user 2026-12-02)
+        "_coro_ct_missing_ask": lambda self: True,
+        "_coro_drop_cancel_forget": MainWindow._coro_drop_cancel_forget,
+        "_coro_drop_cancel_run": MainWindow._coro_drop_cancel_run})()
     st = {"t0": None, "shown": False}
     mw._scans = {}
 

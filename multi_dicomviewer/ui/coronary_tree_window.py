@@ -2566,6 +2566,33 @@ class CoronaryTreeWindow(SnapDock):
             return None
         return os.path.basename(path) if path else "*"
 
+    def discard_load(self, series_uid: str, kind: str, created: bool,
+                     prev_active: str = "") -> bool:
+        """A dropped corotree / FullLv whose source CT was not found and the
+        user cancelled (user 2026-12-02): its data leaves the panel — the CT's
+        bundle is removed when this drop made it (*created*), else that file is
+        Unloaded (kept) — and the CT shown before (*prev_active*) is active
+        again."""
+        key = self.uid_for_series(series_uid) if series_uid else ""
+        if not key:
+            base = (series_uid or "").split("#", 1)[0]
+            key = next((u for u in self._by_uid
+                        if u and u.split("#", 1)[0] == base), "")
+        if not key or key not in self._by_uid:
+            return False
+        if created:
+            del self._by_uid[key]
+        else:
+            self.unload_for_series(key, kind)
+        if created or self._active_uid == key:
+            self._active_uid = (prev_active if prev_active in self._by_uid
+                                else next(iter(self._by_uid), ""))
+            self._bundle()
+        self._populate()
+        self._push_overlay()
+        self._push_territory()
+        return True
+
     def reload_for_series(self, series_uid: str, kind: str) -> bool:
         """↻ next to an Unloaded file: it is loaded (shown) again from the
         kept data at once. The Territory brings its corotree + FullLv back."""
@@ -2822,23 +2849,10 @@ class CoronaryTreeWindow(SnapDock):
         # If that CT is loaded, switch to it FIRST so territory lands on the right
         # tree; otherwise keep the active CT and warn on a UID mismatch.
         match_uid = self.uid_for_series(fser) if fser else ""
-        # A GENUINE "別症例" conflict only exists when the ACTIVE bundle still holds a
-        # REAL coronary tree (≥1 vessel) for a DIFFERENT CT. After ツリー：全消去 the
-        # tree is emptied (the bundle + _active_uid linger), so there is nothing to
-        # mismatch — the old check on `_active_uid` alone warned spuriously (user:
-        # "全消去したのに警告が出る = どこかにツリーが残っている"). Gate on real vessels.
-        if (not match_uid and self._active_uid and fser
-                and self._active_uid.split("#", 1)[0] != fser.split("#", 1)[0]
-                and self._tree.vessels):
-            if QMessageBox.warning(
-                    self, t("Coronary Tree"),
-                    t("冠動脈ツリーと FullLv の元CT(SeriesUID)が一致しません。"
-                      "結果が正しくない可能性があります。続行しますか？"),
-                    QMessageBox.StandardButton.Yes
-                    | QMessageBox.StandardButton.No,
-                    QMessageBox.StandardButton.No) \
-                    != QMessageBox.StandardButton.Yes:
-                return False
+        # No question when another CT's tree is active (user 2026-12-02): the
+        # FullLv goes to ITS OWN CT's bundle below, and that CT is looked for
+        # next — only when it can't be found is the user asked
+        # (MainWindow.coronary_show_ct).
         # Attach the FullLv to ITS OWN series bundle (a loaded match, else a bundle
         # keyed by its own UID) — NEVER to a stale/empty active bundle from another
         # case. This keeps each case's LV in its own bundle (fixes case-2 FullLv

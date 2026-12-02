@@ -111,6 +111,11 @@ class Shell:
     def _poll_full_lv_edit(self, uid, files, fname, n):
         self.calls.append(("lv_edit", fname))
 
+    # a drop can be taken back if its CT is not found (user 2026-12-02)
+    _coro_drop_snapshot = MainWindow._coro_drop_snapshot
+    _coro_drop_register = MainWindow._coro_drop_register
+    _coro_drop_cancel_add = MainWindow._coro_drop_cancel_add
+
 
 open_coro = MainWindow._open_coronary_tree_file
 open_full = MainWindow._open_full_lv_files
