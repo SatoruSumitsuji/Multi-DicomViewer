@@ -557,6 +557,7 @@
   "中心点が不足しています。": "Not enough centre points.",
   "中心点補正": "Centre correction",
   "中心点補正 {k} / {n}：「{nm}」を内腔の中心へ補正中…": "Centre correction {k} / {n}: moving “{nm}” to its lumen centre…",
+  "中心点補正 {k} / {n}：内腔の中心へ移動しました（{mv:.1f} mm）": "Recentre {k} / {n}: moved to the lumen centre ({mv:.1f} mm)",
   "中心点補正 {k} / {n}：探索円（半径 {r:.0f} mm）の内腔候補 {c} 個から、点のある内腔の中心へ（{mv:.1f} mm 移動）": "Recentre {k} / {n}: of {c} lumen candidate(s) in the search circle (radius {r:.0f} mm), to the centre of the lumen the point is in ({mv:.1f} mm moved)",
   "中心点補正でエラーが発生しました: {e}": "Centre correction failed: {e}",
   "中心点補正：Draw で線を右クリック確定するか、線を「編集」で開いてから押してください（短軸で開いている線を補正します）。": "Recentre: confirm a Draw line with a right-click or open a line with Edit first (the line open in the short axis is corrected).",

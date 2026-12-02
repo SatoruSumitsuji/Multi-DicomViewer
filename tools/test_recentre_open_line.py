@@ -101,6 +101,7 @@ v._set_mode("3D")
 app.processEvents()
 v._coronary_mode = True
 v.RECENTRE_STEP_S = 0.01
+v.RECENTRE_GLIDE_S = 0.01
 v._cpr_recentre_open.__func__  # noqa: B018 (exists)
 v._coronary_sync_ui()
 check("no short-axis open: 中心点補正 greyed", not v._cpr_recentre_btn.isEnabled())
@@ -113,12 +114,20 @@ v._coronary_sync_ui()
 check("a line open in the short-axis (Draw confirmed): usable",
       v._cpr is not None and v._cpr_recentre_btn.isEnabled())
 looks = []
+glides = []          # (ci, drawn yellow point (du, dv), the cyan + (du, dv))
 _hint = v._cpr_autotrack_hint
 
 
 def spy(text):
-    if v._cpr_at_look is not None:
-        looks.append((v._cpr["idx"], v._cpr_at_look_2d()))
+    lk = v._cpr_at_look
+    if lk is not None:
+        a2 = v._cpr_at_look_2d()
+        if lk.get("moved_to") is None:
+            looks.append((v._cpr["idx"], a2))
+        else:                       # 「中心へ移動しました」: the point moved
+            drawn = dict(getattr(v, "_cpr_marker_pts", []) or [])
+            glides.append((lk["ci"], drawn.get(lk["ci"]),
+                           a2["pick"][0] if a2 and a2["pick"] else None))
     _hint(text)
 
 
@@ -135,6 +144,12 @@ check("… paged to it, with the 5 mm search circle and the lumen taken",
       [a and (a["search"], a["pick"]) for _i, a in looks])
 check("… the other lumen shown as a candidate",
       all(len(a["cands"]) >= 1 for _i, a in looks))
+check("the yellow point glides onto the cyan + (the lumen centre) "
+      "of each moved point (user 2026-12-02)",
+      len(glides) >= 3 and all(
+          d is not None and pk is not None
+          and abs(d[0] - pk[0]) < 0.05 and abs(d[1] - pk[1]) < 0.05
+          for _ci, d, pk in glides), glides)
 after = v._cpr_src_measure()["pts3d"]
 check("the points on the lumen centre, none added",
       res is not None and len(after) == 4

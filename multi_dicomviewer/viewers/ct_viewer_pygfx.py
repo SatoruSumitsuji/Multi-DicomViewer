@@ -21368,7 +21368,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         if k is None or not (0 <= k < len(p3)):
             return self._cpr_marker_pts
         o, u, vv, _n = self._cpr_frame()
-        P = np.asarray(p3[k], float)
+        P = self._cpr_marker_P(k, np.asarray(p3[k], float))
         du = float(np.dot(P - o, u))
         dv = float(np.dot(P - o, vv))
         self._cpr_marker_pts.append((k, (du, dv)))

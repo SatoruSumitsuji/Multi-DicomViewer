@@ -1760,6 +1760,7 @@
   "中心点が不足しています。": "Faltan puntos centrales.",
   "中心点補正": "Corrección del centro",
   "中心点補正 {k} / {n}：「{nm}」を内腔の中心へ補正中…": "Corrección del centro {k} / {n}: llevando «{nm}» al centro de su luz…",
+  "中心点補正 {k} / {n}：内腔の中心へ移動しました（{mv:.1f} mm）": "Recentrado {k} / {n}: movido al centro de la luz ({mv:.1f} mm)",
   "中心点補正 {k} / {n}：探索円（半径 {r:.0f} mm）の内腔候補 {c} 個から、点のある内腔の中心へ（{mv:.1f} mm 移動）": "Recentrar {k} / {n}: de {c} candidato(s) de luz en el círculo de búsqueda (radio {r:.0f} mm), al centro de la luz donde está el punto ({mv:.1f} mm)",
   "中心点補正でエラーが発生しました: {e}": "Error en la corrección del centro: {e}",
   "中心点補正：Draw で線を右クリック確定するか、線を「編集」で開いてから押してください（短軸で開いている線を補正します）。": "Recentrar: confirme una línea de Draw con clic derecho o abra una línea con Editar primero (se corrige la línea abierta en el eje corto).",

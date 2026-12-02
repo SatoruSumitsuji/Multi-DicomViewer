@@ -3814,6 +3814,21 @@ class CPRMixin:
     #: 中心点補正: each point's search shown this long (s) before the next
     RECENTRE_STEP_S = 0.6
 
+    #: 中心点補正: frames / seconds of the yellow point gliding to the centre
+    RECENTRE_GLIDE_N = 6
+    RECENTRE_GLIDE_S = 0.3
+
+    def _cpr_marker_P(self, k, P):
+        """Where the short-axis draws edit point *k* (world *P*): during
+        中心点補正 the point being corrected glides to its lumen centre (the
+        cyan +) before the line is changed (user 2026-12-02: so it is seen
+        that the correction was applied)."""
+        lk = getattr(self, "_cpr_at_look", None)
+        if (lk and lk.get("moved_to") is not None
+                and lk.get("ci") is not None and int(lk["ci"]) == int(k)):
+            return np.asarray(lk["moved_to"], float)
+        return P
+
     def _cpr_recentre_open(self):
         """中心点補正 of the short-axis open now (user 2026-12-01): for each
         hand-placed point in turn the short-axis is paged to it and shows
@@ -3860,19 +3875,39 @@ class CPRMixin:
                      if lu is None or float(np.linalg.norm(
                          np.asarray(q, float) - np.asarray(lu[0], float)))
                      > 0.3]
-            self._cpr_at_look = {
+            look = {
                 "Q": np.asarray(rec["P"], float), "R": float(rec["R"]),
-                "cands": cands, "rej": [], "idx": k,
+                "cands": cands, "rej": [], "idx": k, "ci": i,
                 "pick": ((np.asarray(lu[0], float), float(lu[1]))
                          if lu is not None else None)}
+            self._cpr_at_look = look
             self._cpr_autotrack_hint(t(
                 "中心点補正 {k} / {n}：探索円（半径 {r:.0f} mm）の内腔候補 {c} 個"
                 "から、点のある内腔の中心へ（{mv:.1f} mm 移動）",
                 k=i + 1, n=n, r=float(rec["R"]),
                 c=len(rec.get("cands") or []), mv=float(rec["moved"])))
             self._refresh()
+            wait(ms)
+            # the yellow point glides onto the lumen centre (the cyan +)
+            P0 = np.asarray(rec["P"], float)
+            out = rec.get("out")
+            if out is not None and float(rec.get("moved") or 0.0) > 0.05:
+                P1 = np.asarray(out, float)
+                gn = max(1, int(self.RECENTRE_GLIDE_N))
+                gms = max(1, int(round(
+                    float(self.RECENTRE_GLIDE_S) * 1000 / gn)))
+                for s in range(1, gn + 1):
+                    look["moved_to"] = P0 + (P1 - P0) * (s / gn)
+                    self._refresh()
+                    wait(gms)
+                self._cpr_autotrack_hint(t(
+                    "中心点補正 {k} / {n}：内腔の中心へ移動しました（{mv:.1f} mm）",
+                    k=i + 1, n=n, mv=float(rec["moved"])))
+                wait(ms)
+
+        def wait(t_ms):
             loop = QEventLoop()
-            QTimer.singleShot(ms, loop.quit)
+            QTimer.singleShot(int(t_ms), loop.quit)
             loop.exec()
             if self._cpr is not c:
                 raise _Gone()
