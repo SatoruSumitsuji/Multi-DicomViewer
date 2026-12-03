@@ -135,6 +135,9 @@ ctv._segs_pd_fast = _fast0
 check("fast path failing (another VTK): the dashes still drawn",
       pdb.GetNumberOfLines() > 0
       and pdb.GetCellData().GetScalars().GetNumberOfComponents() == 3)
+check("no lines (empty arrays): an empty polydata, no error",
+      ctv._segs_pd_np(np.zeros((0, 2, 2)), np.zeros((0, 4), np.uint8),
+                      0.6).GetNumberOfPoints() == 0)
 check("dashes: none → an empty polydata",
       ctv._colored_dashed_rgba_pd([], []).GetNumberOfPoints() == 0)
 

@@ -557,12 +557,12 @@ def _segs_pd_np(segs, cols, z) -> vtkPolyData:
     (user 2026-12-03 重い: the point-by-point VTK inserts of the Coronary
     Tree overlay took most of each redraw)."""
     segs = np.asarray(segs, float).reshape(-1, 2, 2)
-    cols = np.ascontiguousarray(cols, np.uint8).reshape(len(segs), -1)
     if len(segs) == 0:
         pd = vtkPolyData()
         pd.SetPoints(vtkPoints())
         pd.SetLines(vtkCellArray())
         return pd
+    cols = np.ascontiguousarray(cols, np.uint8).reshape(len(segs), -1)
     try:
         return _segs_pd_fast(segs, cols, z)
     except Exception:                                    # noqa: BLE001
