@@ -1113,13 +1113,64 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
         self._vr_tgt_moved = False        # did the grabbed Target actually move?
         style = vtkInteractorStyleUser()  # neutralise default VTK style
         self.SetInteractorStyle(style)
+        # the size of the frame on screen (user 2026-12-03: a button row came /
+        # went, the pane was resized but not redrawn → the 1st click after
+        # トレース再開 was mapped to the new size on the old picture: the
+        # point landed one button row off)
+        self._drawn_size = None
+        try:
+            self._RenderWindow.AddObserver("EndEvent", self._on_drawn)
+        except Exception:                                # noqa: BLE001
+            pass
         # Track motion with no button down so the crosshair can preview (vivid
         # highlight + rotate arrow) whether a press would grab the centreline.
         self.setMouseTracking(True)
 
+    def _on_drawn(self, *_a) -> None:
+        try:
+            self._drawn_size = tuple(self._RenderWindow.GetSize())
+        except Exception:                                # noqa: BLE001
+            pass
+
+    def _frame_stale(self) -> bool:
+        """The picture on screen was drawn at another size than the pane has
+        now (resized, not yet redrawn): a click on it would be mapped wrong."""
+        d = self.__dict__
+        rw = d.get("_RenderWindow")
+        drawn = d.get("_drawn_size")
+        if rw is None or drawn is None:
+            return False
+        try:
+            return tuple(rw.GetSize()) != drawn
+        except Exception:                                # noqa: BLE001
+            return False
+
+    def _render_now(self) -> None:
+        p = (getattr(self._owner, "pane", None) or {}).get(self._which)
+        if p is not None and getattr(p, "canvas", None) is self:
+            p.render()
+
     def mousePressEvent(self, e):
-        self._owner._set_active(self._which)
         o = self._owner
+        if self._frame_stale():
+            # the old picture is still shown: draw the real one first; a
+            # measuring left-click is NOT taken on the old picture (it would
+            # land off the clicked spot) — click again on the new one
+            self._render_now()
+            if self._frame_stale():          # not drawn (held): never stuck
+                self._on_drawn()
+            if (e.button() == Qt.MouseButton.LeftButton
+                    and getattr(o, "_meas_on", False)
+                    and not (getattr(o, "_vr_on", None) or {}).get(self._which)):
+                try:
+                    o.window().statusBar().showMessage(
+                        t("画像を更新しました。もう一度クリックしてください。"),
+                        4000)
+                except Exception:                        # noqa: BLE001
+                    pass
+                self._last = None
+                return
+        self._owner._set_active(self._which)
         # 背景心臓 hidden (CoronaryTreeモード): only the view tools — no
         # picks, clicks, menus or edits (user 2026-12-02)
         if o._coro_bg_view_only():
@@ -1968,6 +2019,13 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
             if (getattr(o, "_vr_on", {}) or {}).get(self._which) \
                     and hasattr(o, "_vr_update_summary"):
                 o._vr_update_summary(self._which)
+        except Exception:                                # noqa: BLE001
+            pass
+        # drawn at the new size NOW, not left to a later paint, which on
+        # Windows could leave the old picture up (user 2026-12-03: the 1st
+        # click after トレース再開 one button row off)
+        try:
+            self._render_now()
         except Exception:                                # noqa: BLE001
             pass
 

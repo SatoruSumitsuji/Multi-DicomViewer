@@ -2145,6 +2145,7 @@
   "現在の設定をすべて、このファイルの内容に置き換えます。よろしいですか？\n{p}": "Se reemplazarán todos los ajustes actuales por el contenido de este archivo. ¿Continuar?\n{p}",
   "画像の端": "el borde de la imagen",
   "画像を3×3のゾーンに分けてマウスだけで操作（シリーズ/フレーム/再生/シーク/Pan/Zoom/WL）。Measure中は自動で解除。配置は Settings で変更可。": "Divide la imagen en zonas de 3×3 y se opera solo con el ratón (serie/fotograma/reproducción/búsqueda/Pan/Zoom/WL). Se desactiva automáticamente durante Measure. La disposición se puede cambiar en Settings.",
+  "画像を更新しました。もう一度クリックしてください。": "La imagen se ha actualizado. Haga clic de nuevo.",
   "画像を調整してから、もう一度 Auto を押してください。選択画面で {p} を選ぶと点の設定に進みます。（Esc で中止）": "Ajuste la imagen y pulse Auto de nuevo. Elija {p} en el cuadro de diálogo para pasar a marcar los puntos. (Esc cancela)",
   "画像フォルダを再指定（配下を再帰的に探索）": "Reasignar carpeta de imágenes (búsqueda recursiva)",
   "画像フォルダを移動/改名して「見当たりません」になった時に、新しいフォルダを再指定して再スキャン。SeriesUIDで自動的に再結合します": "Si la carpeta de imágenes se movió o renombró y aparece 'no encontrada', reasigne la nueva carpeta y vuelva a escanear. Se reenlaza automáticamente por SeriesUID",
