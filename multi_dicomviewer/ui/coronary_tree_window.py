@@ -5142,6 +5142,15 @@ class CoronaryTreeWindow(SnapDock):
             if out["cancelled"]:
                 break
         self._ext_opts = {}
+        # 一括自動延長 ends with 接続 (user 2026-12-03): the lines extended
+        # this time are attached like the 接続 button does (nearest end,
+        # 5 mm; the line extended straight to its junction)
+        if mode == "all" and not out["cancelled"]:
+            try:
+                self._batch_connect(out)
+            except Exception:                            # noqa: BLE001
+                import traceback
+                traceback.print_exc()
         try:
             out["log_path"] = save_log(logs) if logs else ""
         except Exception:                                # noqa: BLE001
@@ -5151,6 +5160,25 @@ class CoronaryTreeWindow(SnapDock):
         self._push_overlay()
         self._hint.setText(self.batch_extend_text(out))
         return out
+
+    def _batch_connect(self, out) -> None:
+        """接続 inside 一括自動延長: connect_all + the bridge to the junction,
+        quietly (no warnings); the counts go to *out* ("connected",
+        "unconnected") for the result text; a rewritten file is listed in
+        out["changed"] like the extension's."""
+        tree = self._tree
+        if not tree.vessels or not tree.roots():
+            out["connected"], out["unconnected"] = [], []
+            out["connect_skipped"] = True
+            return
+        res = tree.connect_all(snap_tol_mm=_CONNECT_TOL_MM)
+        b = self._bundle()
+        for vid in res["connected"]:
+            path = b["paths"].get(vid, "") or ""
+            if self._bridge_to_parent(vid) > 0 and path:
+                out["changed"].setdefault(vid, path)
+        out["connected"] = list(res["connected"])
+        out["unconnected"] = list(res["unconnected"])
 
     #: a Draw(範囲内) / (延長) line whose start / end is this close (mm) to
     #: another line is connected there (a branch on its parent)
@@ -5783,7 +5811,16 @@ class CoronaryTreeWindow(SnapDock):
     @classmethod
     def batch_extend_text(cls, out) -> str:
         if out.get("mode") in ("one", "all"):
-            return cls.extend_text(out)
+            txt = cls.extend_text(out)
+            if out.get("mode") == "all":
+                if out.get("connect_skipped"):
+                    txt += "\n" + t("接続：ルート（LM / LAD / LCX / RCA）が"
+                                    "ないため行いませんでした。")
+                elif "connected" in out:
+                    txt += "\n" + t("接続：{c} 本を接続しました（未接続 {u} 本）。",
+                                     c=len(out["connected"]),
+                                     u=len(out.get("unconnected") or []))
+            return txt
         done = out.get("done") or []
         plans = [d for d in done if d.get("kind") in ("range", "extend")]
         done = [d for d in done if d.get("kind") not in ("range", "extend")]

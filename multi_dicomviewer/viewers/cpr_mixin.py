@@ -1824,9 +1824,30 @@ class CPRMixin:
             pass
         return path
 
+    def _cpr_scrub_sync(self, on, cpr) -> None:
+        """The seek row (slider, its label, ◀ ▶ …): visible with the CPR
+        rows (*on*), usable only with a short axis open (*cpr*)."""
+        for w in getattr(self, "_cpr_scrub_widgets", ()):
+            if w.isHidden() == bool(on):
+                w.setVisible(bool(on))
+            w.setEnabled(bool(cpr))
+        if not cpr:
+            lbl = getattr(self, "_cpr_lbl", None)
+            if lbl is not None and lbl.text():
+                lbl.setText("")
+            sl = getattr(self, "_cpr_slider", None)
+            if sl is not None:
+                sl.blockSignals(True)
+                sl.setMaximum(0)
+                sl.setValue(0)
+                sl.blockSignals(False)
+
     def _cpr_draw_btns_sync(self, pend, off_sty) -> None:
         """The one Draw button (user 2026-11-30): checked + red while Draw
-        is armed or 側枝候補 is on."""
+        is armed or 側枝候補 is on. Greyed while a line is open in the short
+        axis for editing (user 2026-12-03: a left-click there does not
+        draw — Save&Exit / Exit closes it first), except with 側枝候補 on
+        (Draw turns it off)."""
         self._cpr_branch_tidy()                  # its short-axis was left
         sty = getattr(self, "_LV_STY", None) or {}
         for b in (getattr(self, "_cpr_draw_btn", None),):
@@ -1837,6 +1858,9 @@ class CPRMixin:
             b.setChecked(on)
             b.blockSignals(False)
             b.setStyleSheet(sty.get("trace", "") if on else off_sty)
+            editing = (getattr(self, "_cpr", None) is not None
+                       and not self._cpr_branch_on())
+            b.setEnabled(not editing)
 
     def _cpr_plans_done(self, out) -> None:
         """側枝抽出 drew these Draw(範囲内) / (延長) lines: the session's

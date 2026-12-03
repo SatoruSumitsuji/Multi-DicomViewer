@@ -20772,8 +20772,11 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 self._apply_file_context()
             except Exception:                    # noqa: BLE001
                 pass
-        for w in getattr(self, "_cpr_scrub_widgets", ()):
-            w.setVisible(cpr)
+        # The seek row stays up the whole time the CPR rows are (user
+        # 2026-12-03: shown / hidden with each Draw / confirm / トレース再開
+        # it resized the panes — redraw work, and the 1st click after it
+        # landed one row off); greyed (and blank) with no short axis open.
+        self._cpr_scrub_sync(on, cpr)
         # While Draw is armed (tracing), grey out Load / Save / Exit so the trace
         # can't be interrupted; disarm Draw (press it again) to re-enable them.
         if getattr(self, "_cpr_load_btn", None) is not None:
