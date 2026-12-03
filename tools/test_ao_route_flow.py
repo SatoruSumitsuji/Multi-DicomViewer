@@ -106,6 +106,35 @@ pd3 = ctv._colored_dashed_pd(segs, [c[:3] for c in cols])
 check("dashes (RGB): same count, 3 components",
       pd3.GetNumberOfLines() == len(ref)
       and pd3.GetCellData().GetScalars().GetNumberOfComponents() == 3)
+# any VTK build (user 2026-12-03: VTK 9.6.1 lacked the private
+# numpy_support._vtk_np → every Epi click failed): public API only, and the
+# point-by-point fallback gives the same cells
+src = (ROOT / "multi_dicomviewer" / "viewers" / "ct_viewer.py").read_text(
+    encoding="utf-8")
+check("no private numpy_support API (_vtk_np)", "_vtk_np" not in src)
+sg = np.asarray([[[0, 0], [3, 4]], [[1, 1], [2, 5]]], float)
+cl = np.asarray([[10, 20, 30, 40], [50, 60, 70, 80]], np.uint8)
+fa, sl = ctv._segs_pd_fast(sg, cl, 0.6), ctv._segs_pd_slow(sg, cl, 0.6)
+check("fast and fallback builders give the same polydata",
+      np.allclose(vtk_to_numpy(fa.GetPoints().GetData()),
+                  vtk_to_numpy(sl.GetPoints().GetData()))
+      and np.array_equal(vtk_to_numpy(fa.GetCellData().GetScalars()),
+                         vtk_to_numpy(sl.GetCellData().GetScalars()))
+      and fa.GetNumberOfLines() == sl.GetNumberOfLines() == 2)
+_fast0 = ctv._segs_pd_fast
+
+
+def _broken(*a, **k):
+    raise AttributeError("no _vtk_np in this VTK")
+
+
+ctv._segs_pd_fast = _broken
+pdb = ctv._colored_dashed_pd([((0, 0), (5, 0)), ((0, 1), (0, 9))],
+                             [(46, 139, 87)] * 2)
+ctv._segs_pd_fast = _fast0
+check("fast path failing (another VTK): the dashes still drawn",
+      pdb.GetNumberOfLines() > 0
+      and pdb.GetCellData().GetScalars().GetNumberOfComponents() == 3)
 check("dashes: none → an empty polydata",
       ctv._colored_dashed_rgba_pd([], []).GetNumberOfPoints() == 0)
 

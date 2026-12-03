@@ -556,16 +556,32 @@ def _segs_pd_np(segs, cols, z) -> vtkPolyData:
     cell its own colour (*cols* (N, 3|4) uint8) — built from numpy in one go
     (user 2026-12-03 重い: the point-by-point VTK inserts of the Coronary
     Tree overlay took most of each redraw)."""
-    pd = vtkPolyData()
     segs = np.asarray(segs, float).reshape(-1, 2, 2)
-    n = len(segs)
-    if n == 0:
+    cols = np.ascontiguousarray(cols, np.uint8).reshape(len(segs), -1)
+    if len(segs) == 0:
+        pd = vtkPolyData()
         pd.SetPoints(vtkPoints())
         pd.SetLines(vtkCellArray())
         return pd
-    from vtkmodules.util import numpy_support as _ns
+    try:
+        return _segs_pd_fast(segs, cols, z)
+    except Exception:                                    # noqa: BLE001
+        # any VTK build (user 2026-12-03: VTK 9.6.1 had no
+        # private numpy_support table → every Epi click failed): the plain way
+        return _segs_pd_slow(segs, cols, z)
+
+
+def _vtk_id_dtype():
+    """The numpy dtype of vtkIdType in this VTK build (public API only)."""
+    from vtkmodules.vtkCommonCore import vtkIdTypeArray
+    return np.int64 if vtkIdTypeArray().GetDataTypeSize() == 8 else np.int32
+
+
+def _segs_pd_fast(segs, cols, z) -> vtkPolyData:
+    """_segs_pd_np from numpy arrays in one go."""
     from vtkmodules.util.numpy_support import numpy_to_vtkIdTypeArray
-    ID_TYPE_CODE = _ns._vtk_np[_ns.VTK_ID_TYPE]
+    n = len(segs)
+    idt = _vtk_id_dtype()
     P = np.empty((2 * n, 3), float)
     P[:, :2] = segs.reshape(-1, 2)
     P[:, 2] = z
@@ -573,12 +589,33 @@ def _segs_pd_np(segs, cols, z) -> vtkPolyData:
     pts.SetData(numpy_to_vtk(P, deep=True))
     lines = vtkCellArray()
     lines.SetData(
-        numpy_to_vtkIdTypeArray(np.arange(0, 2 * n + 1, 2,
-                                          dtype=ID_TYPE_CODE), deep=True),
-        numpy_to_vtkIdTypeArray(np.arange(2 * n, dtype=ID_TYPE_CODE),
-                                deep=True))
-    rgb = numpy_to_vtk(np.ascontiguousarray(cols, np.uint8), deep=True)
+        numpy_to_vtkIdTypeArray(np.arange(0, 2 * n + 1, 2, dtype=idt),
+                                deep=True),
+        numpy_to_vtkIdTypeArray(np.arange(2 * n, dtype=idt), deep=True))
+    rgb = numpy_to_vtk(cols, deep=True)
     rgb.SetName("Colors")
+    pd = vtkPolyData()
+    pd.SetPoints(pts)
+    pd.SetLines(lines)
+    pd.GetCellData().SetScalars(rgb)
+    return pd
+
+
+def _segs_pd_slow(segs, cols, z) -> vtkPolyData:
+    """_segs_pd_np point by point (the fallback)."""
+    pd = vtkPolyData()
+    pts = vtkPoints()
+    lines = vtkCellArray()
+    rgb = vtkUnsignedCharArray()
+    rgb.SetNumberOfComponents(int(cols.shape[1]))
+    rgb.SetName("Colors")
+    for i, (a, b) in enumerate(segs):
+        pts.InsertNextPoint(float(a[0]), float(a[1]), z)
+        pts.InsertNextPoint(float(b[0]), float(b[1]), z)
+        lines.InsertNextCell(2)
+        lines.InsertCellPoint(2 * i)
+        lines.InsertCellPoint(2 * i + 1)
+        rgb.InsertNextTypedTuple([int(c) for c in cols[i]])
     pd.SetPoints(pts)
     pd.SetLines(lines)
     pd.GetCellData().SetScalars(rgb)
