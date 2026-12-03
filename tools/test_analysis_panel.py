@@ -141,8 +141,8 @@ check("the list's splitter: the list + the hint text",
 m.analysis_panel_refresh()
 check("tab enabled for the active CT", ap._g_files.isEnabled()
       and ap._g_coro.isEnabled())
-check("no tree yet: Coronary 保存 / ツリー表示 disabled",
-      not ap._tree_save.isEnabled() and not ap._tree_btn.isEnabled())
+check("no tree yet: ツリー表示 disabled; 保存 not in the tab (→ CoronaryTree)",
+      not hasattr(ap, "_tree_save") and not ap._tree_btn.isEnabled())
 w._use_uid(uid)
 w._tree.add_root("rca", "RCA", "RCA", CenterLine.from_points(
     np.array([[0, 0, 0], [10, 0, 0], [20, 5, 0]], float), step_mm=0.5).points)
@@ -150,11 +150,9 @@ w._populate()
 m.ct_tree_show(v, True)
 QTest.qWait(200)
 m.refresh_ct_mode_bars()
-check("a tree: 保存 / ツリー表示 enabled, ツリー表示 checked",
-      ap._tree_save.isEnabled() and ap._tree_btn.isEnabled()
-      and ap._tree_btn.isChecked(),
-      (ap._tree_save.isEnabled(), ap._tree_btn.isEnabled(),
-       ap._tree_btn.isChecked()))
+check("a tree: ツリー表示 enabled + checked",
+      ap._tree_btn.isEnabled() and ap._tree_btn.isChecked(),
+      (ap._tree_btn.isEnabled(), ap._tree_btn.isChecked()))
 check("file row mirrors the bar's readout (corotree)",
       ap._file_rows["tree"][0].text() == v._ct_file_lbls["tree"].text()
       and ap._file_rows["tree"][0].text() != "")

@@ -193,8 +193,8 @@ check("one: 4 points added before the start, 6 after the end",
 check("one: the result has both stops",
       rec.get("prox_stop") == "aorta" and rec.get("stop") == "thin"
       and rec.get("prox_mm", 0) > 0, rec)
-check("one: 状況 unchanged (◯, not △)",
-      v_r.fin_traced and not v_r.auto_ext)
+check("one: 状況 △ (user 2026-12-03: 自動延長 too), ◯ no longer",
+      v_r.auto_ext and not v_r.fin_traced)
 txt = ctw.CoronaryTreeWindow.batch_extend_text(out)
 check("one: the text says where each end stopped + the distal message",
       "RCA" in txt and "8 mm" in txt and "12 mm" in txt
@@ -286,10 +286,15 @@ check("cpr.json: △ read back", v_t.auto_ext)
 from PyQt6.QtWidgets import QPushButton  # noqa: E402
 from multi_dicomviewer.i18n import t  # noqa: E402
 lay_btns = [bb.text() for bb in w.findChildren(QPushButton)]
-want = [t("フォルダ更新"), t("一括自動延長"), t("接続"), t("全消去")]
+want = [t("フォルダ更新"), t("一括自動延長"), t("接続"), t("保存"),
+        t("全消去")]
 i0 = lay_btns.index(want[0]) if want[0] in lay_btns else -1
-check("tab: フォルダ更新 / 一括自動延長 / 接続 / 全消去",
-      i0 >= 0 and lay_btns[i0:i0 + 4] == want, lay_btns)
+check("tab: フォルダ更新 / 一括自動延長 / 接続 / 保存 / 全消去",
+      i0 >= 0 and lay_btns[i0:i0 + 5] == want, lay_btns)
+check("tab: 保存 has the purple outline (#7b3fa0)",
+      "#7b3fa0" in w._corotree_save_btn.styleSheet())
+saved = []
+w._save_as_orig = w._save_as
 check("tab: 一括自動延長 outlined like 接続",
       w._batch_all_btn.styleSheet() == w._connect_btn.styleSheet()
       and "border:2px" in w._batch_all_btn.styleSheet())

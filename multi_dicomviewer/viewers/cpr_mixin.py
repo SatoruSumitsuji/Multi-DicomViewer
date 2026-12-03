@@ -120,7 +120,9 @@ class CPRMixin:
             ok = self._cpr_register_to_tree_impl(save_as=save_as)
             if ok:
                 m = self._cpr_source_measure()
-                if fin:
+                # SaveNext / SaveEdit leave 状況 as it is (user 2026-12-03:
+                # × stays ×); Save&Exit (rearm off) still sets ◯
+                if fin and not rearm:
                     self._cpr_mark_fin(m, evid0)
                 if m is not None:
                     m["_cpr_saved"] = getattr(self, "_cpr_last_path", "") or True

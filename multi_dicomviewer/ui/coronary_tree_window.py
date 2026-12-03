@@ -97,6 +97,12 @@ _BTN_CSS = "padding: 2px 6px; text-align: left;"
 #: app's Save colour (the CPR / LV Save buttons), 接続 in orange
 _SAVE_OUTLINE_CSS = ("QPushButton{border:2px solid #7b3fa0;border-radius:3px;"
                      "padding:1px 6px;text-align:left;}")
+#: 保存 (.corotree.json) — the purple outline of the LV/Coronary/Territory
+#: tab's save buttons (moved here, user 2026-12-03)
+_SAVE_OUTLINE_CSS = ("QPushButton{border:2px solid #7b3fa0;"
+                     "border-radius:3px;padding:1px 6px;text-align:left;}"
+                     "QPushButton:disabled{color:#a8a8a8;"
+                     "border-color:#d0c0dc;}")
 _CONNECT_OUTLINE_CSS = ("QPushButton{border:2px solid #e08a00;"
                         "border-radius:3px;padding:1px 6px;text-align:left;}")
 #: Clinical display order for root trunks — LM first (not alphabetical).
@@ -275,7 +281,7 @@ def _col_delegate_cls():
             from PyQt6.QtCore import QRect
             from PyQt6.QtWidgets import QStyle, QStyleOptionViewItem
             if not (option.state & QStyle.StateFlag.State_Selected):
-                super().paint(painter, option, index)
+                self._paint_cell(painter, option, index)
                 return
             r = option.rect
             painter.save()
@@ -291,7 +297,75 @@ def _col_delegate_cls():
             painter.restore()
             opt = QStyleOptionViewItem(option)
             opt.state &= ~QStyle.StateFlag.State_Selected   # (our colours)
-            super().paint(painter, opt, index)
+            self._paint_cell(painter, opt, index)
+
+        # 除外 / Excl.: the check box CENTRED in its cell, under the column
+        # title (user 2026-12-03: Qt puts it at the cell's left edge)
+        @staticmethod
+        def _check_rect(option):
+            from PyQt6.QtCore import QRect
+            from PyQt6.QtWidgets import QApplication, QStyle
+            wd = option.widget
+            st = wd.style() if wd is not None else QApplication.style()
+            cw = st.pixelMetric(QStyle.PixelMetric.PM_IndicatorWidth,
+                                option, wd)
+            ch = st.pixelMetric(QStyle.PixelMetric.PM_IndicatorHeight,
+                                option, wd)
+            r = option.rect
+            return QRect(r.x() + (r.width() - cw) // 2,
+                         r.y() + (r.height() - ch) // 2, cw, ch)
+
+        def _paint_cell(self, painter, option, index):
+            if index.column() != _C_EXCL:
+                super().paint(painter, option, index)
+                return
+            from PyQt6.QtWidgets import (QApplication, QStyle,
+                                         QStyleOptionViewItem)
+            o = QStyleOptionViewItem(option)
+            self.initStyleOption(o, index)
+            on = o.checkState == Qt.CheckState.Checked
+            has = bool(o.features & QStyleOptionViewItem.ViewItemFeature
+                       .HasCheckIndicator)
+            o.features &= ~QStyleOptionViewItem.ViewItemFeature \
+                .HasCheckIndicator
+            wd = option.widget
+            st = wd.style() if wd is not None else QApplication.style()
+            st.drawControl(QStyle.ControlElement.CE_ItemViewItem, o, painter,
+                           wd)
+            if not has:
+                return
+            c = QStyleOptionViewItem(option)
+            c.rect = self._check_rect(option)
+            c.state = (c.state & ~QStyle.StateFlag.State_HasFocus) | (
+                QStyle.StateFlag.State_On if on
+                else QStyle.StateFlag.State_Off)
+            st.drawPrimitive(QStyle.PrimitiveElement
+                             .PE_IndicatorItemViewItemCheck, c, painter, wd)
+
+        def editorEvent(self, event, model, option, index):
+            if index.column() != _C_EXCL:
+                return super().editorEvent(event, model, option, index)
+            from PyQt6.QtCore import QEvent
+            et = event.type()
+            if et not in (QEvent.Type.MouseButtonPress,
+                          QEvent.Type.MouseButtonRelease,
+                          QEvent.Type.MouseButtonDblClick):
+                return super().editorEvent(event, model, option, index)
+            if event.button() != Qt.MouseButton.LeftButton:
+                return False
+            if not (index.flags() & Qt.ItemFlag.ItemIsUserCheckable) \
+                    or not (index.flags() & Qt.ItemFlag.ItemIsEnabled):
+                return False
+            if not self._check_rect(option).contains(
+                    event.position().toPoint()):
+                return False                     # (the old left-edge spot)
+            if et == QEvent.Type.MouseButtonRelease:
+                cur = index.data(Qt.ItemDataRole.CheckStateRole)
+                cur = int(getattr(cur, "value", cur) or 0)
+                new = (Qt.CheckState.Unchecked if cur == 2
+                       else Qt.CheckState.Checked)
+                model.setData(index, new, Qt.ItemDataRole.CheckStateRole)
+            return True
     return _ColDelegate
 
 
@@ -606,10 +680,12 @@ class CoronaryTreeWindow(SnapDock):
              t("一括自動延長：状況が × の CPR 線すべてに自動延長（近位端から、"
                "続けて遠位端から Auto-Track）を順に行います。途中の確認・警告は"
                "出しません。終わった線の状況は △（自動延長済み・未確認）になります。"
-               "1本ずつ確認・修正して SaveNext（◯）にしてください"),
+               "1本ずつ確認・修正し、状況を ◯ にしてください（ダブルクリック）"),
              self._batch_all_clicked, False),
             (t("接続"), t("読み込んだ枝を最近接端点で接続 (5mm以内)"),
              self._connect, False),
+            (t("保存"), t("冠動脈ツリーを .corotree.json に保存"),
+             self._save_as, False),
             (t("全消去"), t("全ての血管を消去 (.cpr.json は残る)"),
              self._clear_all, False),
         ])
@@ -617,6 +693,8 @@ class CoronaryTreeWindow(SnapDock):
         self._batch_all_btn.setStyleSheet(_CONNECT_OUTLINE_CSS)  # stands out
         self._connect_btn = cpr_btns[2]
         self._connect_btn.setStyleSheet(_CONNECT_OUTLINE_CSS)   # stands out
+        self._corotree_save_btn = cpr_btns[3]
+        self._corotree_save_btn.setStyleSheet(_SAVE_OUTLINE_CSS)
         self._rename_btn = self._bulk_auto_btn = self._bulk_undo_btn = None
         # FixName row: ONE FixName for the whole tree (e.g. @030) — the files
         # become <vessel name> + FixName on ファイル名更新.
@@ -1815,12 +1893,14 @@ class CoronaryTreeWindow(SnapDock):
         it.setCheckState(0, Qt.CheckState.Unchecked
                          if vid in self._hidden else Qt.CheckState.Checked)
         it.setForeground(0, QColor(self._root_color(self._root_role(vid))))
+        # 役割 under its column title (user 2026-12-03)
+        it.setTextAlignment(_C_ROLE, int(Qt.AlignmentFlag.AlignCenter))
         for c, on in ((_C_FIN, getattr(v, "fin_traced", False)),):
             it.setTextAlignment(c, int(Qt.AlignmentFlag.AlignCenter))
             it.setForeground(c, QColor(
                 "#1a7f37" if on else ("#c26a00" if getattr(
                     v, "auto_ext", False) else "#b00000")))
-        it.setToolTip(_C_FIN, t("状況：◯ = 完了、△ = 一括自動延長済み・未確認、× = 未完了（一括自動延長・中心点補正の対象は × だけ）。手で切り替えます：ダブルクリック（△ / × → ◯、◯ → ×）、複数行は Shift/Ctrl で選んで右クリック"))
+        it.setToolTip(_C_FIN, t("状況：◯ = 完了、△ = 自動延長済み・未確認、× = 未完了（一括自動延長・中心点補正の対象は × だけ）。手で切り替えます：ダブルクリック（△ / × → ◯、◯ → ×）、複数行は Shift/Ctrl で選んで右クリック（SaveNext / SaveEdit では変わりません）"))
         it.setToolTip(_C_NAME, self._junction_text(vid))   # where it hangs
         it.setCheckState(_C_EXCL, Qt.CheckState.Checked
                          if getattr(v, "excluded", False)
@@ -4960,7 +5040,9 @@ class CoronaryTreeWindow(SnapDock):
                     if x in tree.vessels and tree.vessels[x].n >= 1]
         elif only is not None:               # 自動延長: one line (2026-12-01)
             todo = [j for j in todo if j[1] in set(only)]
-        self._ext_opts = ({"proximal": True, "mark": mode == "all",
+        # 状況 △ after 自動延長 too (user 2026-12-03), not only 一括
+        self._ext_opts = ({"proximal": True,
+                           "mark": mode in ("one", "all"),
                            "ao": (None if ao_root is None
                                   else tuple(map(float, ao_root)))}
                           if mode in ("one", "all") else {})
@@ -5234,6 +5316,7 @@ class CoronaryTreeWindow(SnapDock):
         if opts.get("mark") and not out["cancelled"] \
                 and rec["stop"] not in ("error", "timeout"):
             v.auto_ext = True
+            v.fin_traced = False                 # (△ shows only when not ◯)
             rec["auto_ext"] = True
         if old_ctrl is not None and not getattr(v, "auto_traced", False) \
                 and v.ctrl_manual is None:
@@ -5663,7 +5746,7 @@ class CoronaryTreeWindow(SnapDock):
         L = []
         if mode == "all":
             L.append(t("一括自動延長：状況 × の {n} 本を近位端・遠位端から延長しました。"
-                       "終わった線の状況は △ です（確認・修正して SaveNext で ◯）。",
+                       "終わった線の状況は △ です（確認・修正後、ダブルクリックで ◯）。",
                        n=len(done)))
         if out.get("cancelled"):
             L.append(t("（停止しました。残りの線は未処理です）"))

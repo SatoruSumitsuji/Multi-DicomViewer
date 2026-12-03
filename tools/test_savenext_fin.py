@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""SaveNext / Save&Exit mark the line saved 状況 ◯ (user 2026-12-01) — in
-the Coronary Tree and in its .cpr.json; 自動延長 then leaves it. A save not
-from those buttons (自動延長's own SaveNext, the line menu …) keeps ×.
+"""Save&Exit marks the line saved 状況 ◯ (user 2026-12-01) — in the
+Coronary Tree and in its .cpr.json. SaveNext / SaveEdit leave 状況 as it is
+(user 2026-12-03: × stays ×), like any other save.
 Real VTK CTViewer + real CoronaryTreeWindow; the file save itself stubbed
 to a temp .cpr.json; fake HOME; no dialogs.
 
@@ -105,9 +105,10 @@ app.processEvents()
 p1 = v._cpr_last_path
 vid1, ves1 = vessel_of(p1)
 check("SaveNext: the line registered", ves1 is not None, p1)
-check("… 状況 ◯ in the list", ves1 is not None and ves1.fin_traced)
-check("… and in its .cpr.json", file_fin(p1))
-check("… 自動延長 leaves it", vid1 not in w.batch_targets_to_tree())
+check("… 状況 stays × in the list (user 2026-12-03)",
+      ves1 is not None and not ves1.fin_traced)
+check("… and in its .cpr.json", not file_fin(p1))
+check("… 一括自動延長 still takes it", vid1 in w.batch_targets_to_tree())
 check("… and no line stays selected (選択CPR線なし, user 2026-12-02)",
       w._selected_vids() == [], w._selected_vids())
 w.select_row(vid1)                           # a line selected again
@@ -144,8 +145,13 @@ check("SaveNext: the selection is cleared (選択CPR線なし)",
 
 src = (ROOT / "multi_dicomviewer/viewers/ct_viewer_pygfx.py").read_text(
     encoding="utf-8")
-check("pygfx: SaveNext marks ◯ too",
+check("pygfx: SaveNext the same button call",
       "self._cpr_register_to_tree(fin=True)" in src)
+mx = (ROOT / "multi_dicomviewer/viewers/cpr_mixin.py").read_text(
+    encoding="utf-8")
+check("◯ only from Save&Exit (rearm off)",
+      "if fin and not rearm:\n                    self._cpr_mark_fin(m, evid0)"
+      in mx.replace("\r\n", "\n"))
 
 print("ALL PASS" if not fails else f"{len(fails)} FAILED")
 sys.stdout.flush()

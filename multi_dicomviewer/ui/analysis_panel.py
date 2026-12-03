@@ -7,7 +7,8 @@ the bar under the images (which stays as it is):
 - 読込ファイル: FullLv ＋ corotree ▶ territory, each with ⊗ Unload / ↻ reload
   and 保存済み / 未保存 (loading = drag & drop);
 - LV: Epi境界 / Endo境界, 血液 None / All / LV, 壁厚 短軸 / 3D, FullLV保存;
-- Coronary: ツリー表示, 背景心臓 (never both off), 保存 (.corotree.json);
+- Coronary: ツリー表示, 背景心臓 (never both off) — its 保存 is in the
+  CoronaryTree tab's CPR row (user 2026-12-03);
 - Territory: Territory Calc, 領域色 + 透過度, ターゲット 表示/非表示,
   Territory Manage, 保存 (.territory.json), the target table and results
   (the CoronaryTree tab's widgets, placed here).
@@ -144,14 +145,7 @@ class AnalysisPanel(QDockWidget):
         self._heart_btn.clicked.connect(self._heart_clicked)
         row.addStretch(1)
         cl.addLayout(row)
-        row = QHBoxLayout()
-        self._tree_save = QPushButton(t("保存"))
-        self._tree_save.setStyleSheet(_SAVE_CSS)
-        self._tree_save.setToolTip(t("冠動脈ツリーを .corotree.json に保存"))
-        self._tree_save.clicked.connect(self._tree_save_clicked)
-        row.addWidget(self._tree_save)
-        row.addStretch(1)
-        cl.addLayout(row)
+        # (保存 moved to the CoronaryTree tab, user 2026-12-03)
         self._coro_hint = self._hint(cl)
         lay.addWidget(g)
 
@@ -457,7 +451,6 @@ class AnalysisPanel(QDockWidget):
                   enabled=has_tree and not hidden)
         self._set(self._heart_btn, checked=not hidden,
                   enabled=hidden or not busy)
-        self._set(self._tree_save, enabled=has_tree)
         if hidden:
             h = t("背景心臓 非表示中：観察のみ（Zoom / Spin / Rotate / Move）。"
                   "編集を始めると自動で表示に戻ります")
@@ -540,12 +533,6 @@ class AnalysisPanel(QDockWidget):
                     r = ""
                 if r:
                     self._coro_hint.setText(t("背景心臓: {r}", r=r))
-        self._after()
-
-    def _tree_save_clicked(self) -> None:
-        v = self._v
-        if v is not None and hasattr(self._shell, "ct_file_save"):
-            self._call(self._shell.ct_file_save, v, "tree")
         self._after()
 
     def _calc_clicked(self) -> None:

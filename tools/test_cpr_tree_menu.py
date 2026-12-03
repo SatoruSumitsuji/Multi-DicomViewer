@@ -701,9 +701,9 @@ for _l in dk.widget().layout().children():
 _texts = [_l_.widget().text() for _l_ in
           (_lay.itemAt(i) for i in range(_lay.count()))
           if isinstance(_l_.widget(), _QPB)] if _lay else None
-check("CPR row: Folder / Batch auto-extend / Connect / Clear All",
-      _texts == [t("フォルダ更新"), t("一括自動延長"), t("接続"), t("全消去")],
-      _texts)
+check("CPR row: Folder / Batch auto-extend / Connect / Save / Clear All",
+      _texts == [t("フォルダ更新"), t("一括自動延長"), t("接続"), t("保存"),
+                 t("全消去")], _texts)
 # the list's right-click 削除 takes the whole Ctrl / Shift selection
 _b["tree"].add_root("y", "02", "LCX",
                     _CL.from_points([[5, 0, 0], [5, 0, 20]], step_mm=0.5).points)
