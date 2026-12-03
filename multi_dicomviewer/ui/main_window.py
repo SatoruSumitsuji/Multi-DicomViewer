@@ -3827,6 +3827,13 @@ class MainWindow(QMainWindow):
         if full is not None:
             if getattr(viewer, "_full_lv_saved", False):
                 src = getattr(viewer, "_full_lv_saved_path", "") or ""
+                if not src:
+                    # a dropped .FullLv.json (user 2026-12-03): 保存済 but its
+                    # path is only on the dock — keep it, else Territory Save
+                    # said "先に LV を .FullLv.json に保存してください"
+                    mod = getattr(viewer, "_full_lv_modified", None)
+                    if not (callable(mod) and mod()):
+                        src = w.full_lv_path_for_series(uid) or ""
         else:
             full = w.full_lv_for_series(uid)
             src = w.full_lv_path_for_series(uid) or ""

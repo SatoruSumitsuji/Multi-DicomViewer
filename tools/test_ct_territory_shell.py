@@ -169,6 +169,28 @@ try:
           sh._corotree_win.loads[-1][1] == "C:/x/a.FullLv.json"
           and sh.ct_mode_state(v).get("full") == "a.FullLv.json")
 
+    # a dropped .FullLv.json: applied to the viewer (保存済, no saved path
+    # there) — Calc keeps the dock's file (user 2026-12-03: Territory Save
+    # then asked to save the FullLv first)
+    sh, v = Shell(), Viewer()
+    v.mem = {"m": 1}
+    v._full_lv_saved = True
+    sh._corotree_win.full = {"docked": 1}
+    sh._corotree_win._full_lv_path = "C:/x/Se.FullLv.json"
+    sh.ct_territory_compute(v)
+    check("dropped FullLv (保存済, path on the dock) → still named",
+          sh._corotree_win.loads[-1][1] == "C:/x/Se.FullLv.json"
+          and sh._corotree_win._full_lv_path == "C:/x/Se.FullLv.json")
+    sh, v = Shell(), Viewer()
+    v.mem = {"m": 1}
+    v._full_lv_saved = True
+    v._full_lv_modified = lambda: True
+    sh._corotree_win.full = {"docked": 1}
+    sh._corotree_win._full_lv_path = "C:/x/Se.FullLv.json"
+    sh.ct_territory_compute(v)
+    check("…but changed since the drop → no file name (save it first)",
+          sh._corotree_win.loads[-1][1] == "")
+
     sh, v = Shell(), Viewer()
     sh._corotree_win.full = {"docked": 1}
     sh._corotree_win._full_lv_path = "C:/x/b.FullLv.json"

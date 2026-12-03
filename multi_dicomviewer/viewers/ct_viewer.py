@@ -16092,6 +16092,11 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             "win": float(self._win),
             "lvl": float(self._lvl),
             "cam": {k: cam(k) for k in ("A", "B")},
+            # which panes showed VR: a camera is restored only onto a pane in
+            # the same state (user 2026-12-03: Ctrl+Z put an MPR camera on the
+            # Territory VR → black, and nothing brought it back)
+            "vr": {k: bool((getattr(self, "_vr_on", None) or {}).get(k))
+                   for k in ("A", "B")},
             "cpr_T": (None if self._cpr is None else self._cpr["T"].copy()),
             "cpr_idx": (None if self._cpr is None else self._cpr.get("idx")),
             # Full short-axis capture (Case Presentation restore rebuilds from
@@ -16166,13 +16171,18 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             self._cpr_apply_xform()
         if self._mode == "2D":
             self._apply_2d_axes()
+        vr_now = getattr(self, "_vr_on", None) or {}
         for k in ("A", "B"):
+            if bool((snap.get("vr") or {}).get(k)) != bool(vr_now.get(k)):
+                continue        # an MPR camera on a VR pane (or back) → black
             c = self.pane[k].ren.GetActiveCamera()
             cc = snap["cam"][k]
             c.SetViewUp(*cc["vu"])
             c.SetFocalPoint(*cc["fp"])
             c.SetPosition(*cc["pos"])
             c.SetParallelScale(max(1e-3, cc["ps"]))
+            if vr_now.get(k):
+                self.pane[k].ren.ResetCameraClippingRange()
         self._view_initial = False
         self._refresh(reset_cam=False)
         for k in ("A", "B"):
