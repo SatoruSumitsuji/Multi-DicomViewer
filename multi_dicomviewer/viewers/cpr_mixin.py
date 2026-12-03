@@ -120,10 +120,8 @@ class CPRMixin:
             ok = self._cpr_register_to_tree_impl(save_as=save_as)
             if ok:
                 m = self._cpr_source_measure()
-                # SaveNext / SaveEdit leave 状況 as it is (user 2026-12-03:
-                # × stays ×); Save&Exit (rearm off) still sets ◯
-                if fin and not rearm:
-                    self._cpr_mark_fin(m, evid0)
+                # no save sets ◯ any more (user 2026-12-03: SaveNext /
+                # SaveEdit / Save&Exit — × stays ×; ◯ by hand only)
                 if m is not None:
                     m["_cpr_saved"] = getattr(self, "_cpr_last_path", "") or True
                     # saved: the edits so far are no longer "unsaved"
@@ -646,7 +644,7 @@ class CPRMixin:
         save completed (not cancelled) — leave coronary MPR / short-axis mode
         automatically, so Exit need not be pressed separately. Shared by both
         viewers; _coronary_exit is each viewer's own."""
-        if self._cpr_register_to_tree(rearm=False, fin=True):   # 状況 ◯
+        if self._cpr_register_to_tree(rearm=False, fin=True):   # (状況 kept)
             self._cpr_resume_auto_restore()      # Auto back on after a Resume
             self._coronary_exit()
             self._coro_deselect_all()            # no line selected (12-02)

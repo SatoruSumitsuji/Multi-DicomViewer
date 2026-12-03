@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""Save&Exit marks the line saved 状況 ◯ (user 2026-12-01) — in the
-Coronary Tree and in its .cpr.json. SaveNext / SaveEdit leave 状況 as it is
-(user 2026-12-03: × stays ×), like any other save.
+"""SaveNext / SaveEdit / Save&Exit leave 状況 as it is (user 2026-12-03:
+× stays ×; ◯ only by hand), like any other save — in the Coronary Tree and
+in its .cpr.json. SaveNext / Save&Exit still leave no line selected.
 Real VTK CTViewer + real CoronaryTreeWindow; the file save itself stubbed
 to a temp .cpr.json; fake HOME; no dialogs.
 
@@ -128,8 +128,8 @@ v._coronary_exit = lambda: v._exit_cpr()
 v._cpr_save_and_exit()
 p3 = v._cpr_last_path
 vid3, ves3 = vessel_of(p3)
-check("Save&Exit: 状況 ◯ (list + file)",
-      ves3 is not None and ves3.fin_traced and file_fin(p3))
+check("Save&Exit: 状況 stays × (list + file)",
+      ves3 is not None and not ves3.fin_traced and not file_fin(p3))
 check("… and no line stays selected (選択CPR線なし)",
       w._selected_vids() == [], w._selected_vids())
 
@@ -149,9 +149,8 @@ check("pygfx: SaveNext the same button call",
       "self._cpr_register_to_tree(fin=True)" in src)
 mx = (ROOT / "multi_dicomviewer/viewers/cpr_mixin.py").read_text(
     encoding="utf-8")
-check("◯ only from Save&Exit (rearm off)",
-      "if fin and not rearm:\n                    self._cpr_mark_fin(m, evid0)"
-      in mx.replace("\r\n", "\n"))
+check("no save sets ◯ (_cpr_mark_fin not called on save)",
+      "self._cpr_mark_fin(m, evid0)" not in mx)
 
 print("ALL PASS" if not fails else f"{len(fails)} FAILED")
 sys.stdout.flush()

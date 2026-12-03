@@ -1900,7 +1900,7 @@ class CoronaryTreeWindow(SnapDock):
             it.setForeground(c, QColor(
                 "#1a7f37" if on else ("#c26a00" if getattr(
                     v, "auto_ext", False) else "#b00000")))
-        it.setToolTip(_C_FIN, t("状況：◯ = 完了、△ = 自動延長済み・未確認、× = 未完了（一括自動延長・中心点補正の対象は × だけ）。手で切り替えます：ダブルクリック（△ / × → ◯、◯ → ×）、複数行は Shift/Ctrl で選んで右クリック（SaveNext / SaveEdit では変わりません）"))
+        it.setToolTip(_C_FIN, t("状況：◯ = 完了、△ = 自動延長済み・未確認、× = 未完了（一括自動延長・中心点補正の対象は × だけ）。手で切り替えます：ダブルクリック（△ / × → ◯、◯ → ×）、複数行は Shift/Ctrl で選んで右クリック（SaveNext / SaveEdit / Save&Exit では変わりません）"))
         it.setToolTip(_C_NAME, self._junction_text(vid))   # where it hangs
         it.setCheckState(_C_EXCL, Qt.CheckState.Checked
                          if getattr(v, "excluded", False)
