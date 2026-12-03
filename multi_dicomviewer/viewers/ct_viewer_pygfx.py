@@ -4142,6 +4142,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                     stuck = False
             if stuck:
                 self._reset_pointer_state()
+            # over the AoRoute点 + : how to move it (user 2026-12-03)
+            self._coro_ao_hover(key, x, y)
         # CPR map Shift+drag rubber band (a hover = lost release → finish it).
         if getattr(self, "_cpr_band", None) is not None:
             self._cpr_band_move(x, y)

@@ -5636,8 +5636,10 @@ class CPRMixin:
         if not force and self._coro_ao_root() is not None:
             return True
         first = not getattr(self, "_coro_ao_pick", False)
+        resetting = self._coro_ao_root() is not None
         self._coro_ao_pick = True
         self._coro_ao_sync_btn()
+        self._coro_ao_redraw_mark()              # the green + hidden (12-03)
         msg = t("AoRoute点を1点設定してください：大動脈基部（冠動脈入口部の"
                 "高さの大動脈の中心）を画像上でクリックします（Alt+ドラッグで"
                 "画像を動かせます）。幹（LM / LAD / LCX / RCA）は、この点に近い"
@@ -5646,10 +5648,55 @@ class CPRMixin:
             self._cpr_autotrack_hint(msg)
         except Exception:                                # noqa: BLE001
             pass
-        if first:
+        if first and not resetting:              # a change: the hint only
             from PyQt6.QtWidgets import QMessageBox
             QMessageBox.information(self.window(), t("AoRoute点"), msg)
         return False
+
+    def _coro_ao_redraw_mark(self) -> None:
+        """The green + of the AoRoute点 drawn again (shown / hidden)."""
+        try:
+            if hasattr(self, "_draw_coro_ao_mark"):
+                self._draw_coro_ao_mark()        # VTK: just the mark
+            else:
+                self._refresh()                  # pygfx: a repaint
+        except Exception:                                # noqa: BLE001
+            pass
+
+    #: the cursor this close (px) to the green + → the change hint
+    _AO_HOVER_PX = 14.0
+
+    def _coro_ao_hover(self, which, sx, sy) -> None:
+        """The cursor over the green + of the AoRoute点 (user 2026-12-03):
+        how to move it is shown (once per visit) — the button first (red),
+        then a click on the image."""
+        on = False
+        try:
+            pt = self._coro_ao_mark_pt(which)
+            if pt is not None:
+                if hasattr(self, "_world_to_qt"):
+                    qx, qy = self._world_to_qt(which, pt[0], pt[1])
+                else:
+                    qx, qy = self._world_to_screen(which, pt[0], pt[1])
+                on = (abs(qx - sx) <= self._AO_HOVER_PX
+                      and abs(qy - sy) <= self._AO_HOVER_PX)
+        except Exception:                                # noqa: BLE001
+            on = False
+        was = getattr(self, "_coro_ao_hovering", False)
+        self._coro_ao_hovering = on
+        if not on or was:
+            return
+        msg = t("AoRoute点の位置を変更するには、AoRoute点ボタンをクリックして赤にしてから、画像上でAoRoute点を設定してください。")
+        try:
+            from PyQt6.QtGui import QCursor
+            from PyQt6.QtWidgets import QToolTip
+            QToolTip.showText(QCursor.pos(), msg)
+        except Exception:                                # noqa: BLE001
+            pass
+        try:
+            self._cpr_autotrack_hint(msg)
+        except Exception:                                # noqa: BLE001
+            pass
 
     def _coro_ao_pick_click(self, which, sx, sy) -> bool:
         """A left-click while the Ao 基部点 is asked for: it is set at the
@@ -5742,6 +5789,8 @@ class CPRMixin:
                 return None
             if getattr(self, "_mode", "3D") != "3D":
                 return None
+            if getattr(self, "_coro_ao_pick", False):
+                return None              # 赤 = クリック待ち: + hidden (12-03)
             P = self._coro_ao_root()
             if P is None:
                 return None
@@ -5780,6 +5829,7 @@ class CPRMixin:
                 and self._coro_ao_root() is not None):
             self._coro_ao_pick = False           # cancelled: the old one stays
             self._coro_ao_sync_btn()
+            self._coro_ao_redraw_mark()          # its + shown again
             try:
                 self._cpr_autotrack_hint("")
             except Exception:                            # noqa: BLE001

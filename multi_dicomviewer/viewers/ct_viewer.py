@@ -551,75 +551,100 @@ def _filled_tris_pd(tris, colors) -> vtkPolyData:
     return pd
 
 
+def _segs_pd_np(segs, cols, z) -> vtkPolyData:
+    """Two-point line cells from an (N, 2, 2) array of 2-D segments, each
+    cell its own colour (*cols* (N, 3|4) uint8) — built from numpy in one go
+    (user 2026-12-03 重い: the point-by-point VTK inserts of the Coronary
+    Tree overlay took most of each redraw)."""
+    pd = vtkPolyData()
+    segs = np.asarray(segs, float).reshape(-1, 2, 2)
+    n = len(segs)
+    if n == 0:
+        pd.SetPoints(vtkPoints())
+        pd.SetLines(vtkCellArray())
+        return pd
+    from vtkmodules.util import numpy_support as _ns
+    from vtkmodules.util.numpy_support import numpy_to_vtkIdTypeArray
+    ID_TYPE_CODE = _ns._vtk_np[_ns.VTK_ID_TYPE]
+    P = np.empty((2 * n, 3), float)
+    P[:, :2] = segs.reshape(-1, 2)
+    P[:, 2] = z
+    pts = vtkPoints()
+    pts.SetData(numpy_to_vtk(P, deep=True))
+    lines = vtkCellArray()
+    lines.SetData(
+        numpy_to_vtkIdTypeArray(np.arange(0, 2 * n + 1, 2,
+                                          dtype=ID_TYPE_CODE), deep=True),
+        numpy_to_vtkIdTypeArray(np.arange(2 * n, dtype=ID_TYPE_CODE),
+                                deep=True))
+    rgb = numpy_to_vtk(np.ascontiguousarray(cols, np.uint8), deep=True)
+    rgb.SetName("Colors")
+    pd.SetPoints(pts)
+    pd.SetLines(lines)
+    pd.GetCellData().SetScalars(rgb)
+    return pd
+
+
+def _dash_segs_np(segments, colors, ncomp):
+    """The dashes of each 2-D segment (dash = max(0.4, L/44), the same gap,
+    from its start; a segment shorter than 1e-6 skipped) → ((T, 2, 2) dash
+    segments, (T, ncomp) uint8 colours), vectorised."""
+    if isinstance(segments, np.ndarray):         # (N, 2, 2) already
+        S = segments.reshape(-1, 4).astype(float)
+    else:
+        S = np.asarray([(p0[0], p0[1], p1[0], p1[1])
+                        for p0, p1 in segments], float).reshape(-1, 4)
+    if isinstance(colors, np.ndarray) and colors.ndim == 2             and colors.shape[1] == ncomp:
+        C = colors.astype(np.uint8)
+    elif ncomp == 4:
+        C = np.asarray([_rgba(c) for c in colors], np.uint8).reshape(-1, 4)
+    else:
+        C = np.asarray([tuple(c)[:3] for c in colors],
+                       np.uint8).reshape(-1, 3)
+    a, b = S[:, :2], S[:, 2:]
+    v = b - a
+    L = np.hypot(v[:, 0], v[:, 1])
+    ok = L >= 1e-6
+    a, v, L, C = a[ok], v[ok], L[ok], C[ok]
+    if len(L) == 0:
+        return np.zeros((0, 2, 2)), np.zeros((0, ncomp), np.uint8)
+    d = v / L[:, None]
+    dash = np.maximum(0.4, L / 44.0)
+    m = np.maximum(1, np.ceil(L / (2.0 * dash)).astype(int))
+    idx = np.repeat(np.arange(len(L)), m)
+    k = np.arange(int(m.sum())) - np.repeat(np.cumsum(m) - m, m)
+    s = 2.0 * k * dash[idx]
+    keep = s < L[idx] - 1e-9   # (no ~0-length last dash)
+    idx, s = idx[keep], s[keep]
+    e = np.minimum(s + dash[idx], L[idx])
+    qa = a[idx] + d[idx] * s[:, None]
+    qb = a[idx] + d[idx] * e[:, None]
+    return np.stack([qa, qb], 1), C[idx]
+
+
 def _colored_dashed_pd(segments, colors, z=0.66) -> vtkPolyData:
     """_dashed_multi_pd + per-segment RGB colours (one colour per input
     segment, applied to every dash cell of that segment)."""
-    pd = vtkPolyData()
-    pts = vtkPoints()
-    lines = vtkCellArray()
-    cell_rgb = vtkUnsignedCharArray()
-    cell_rgb.SetNumberOfComponents(3)
-    cell_rgb.SetName("Colors")
-    idx = 0
-    for (p0, p1), rgb in zip(segments, colors):
-        a = np.asarray(p0, float)
-        b = np.asarray(p1, float)
-        L = float(np.linalg.norm(b - a))
-        if L < 1e-6:
-            continue
-        d = (b - a) / L
-        dash = max(0.4, L / 44.0)
-        s = 0.0
-        while s < L:
-            e = min(s + dash, L)
-            qa = a + d * s; qb = a + d * e
-            pts.InsertNextPoint(float(qa[0]), float(qa[1]), z)
-            pts.InsertNextPoint(float(qb[0]), float(qb[1]), z)
-            lines.InsertNextCell(2)
-            lines.InsertCellPoint(idx); lines.InsertCellPoint(idx + 1)
-            cell_rgb.InsertNextTuple3(*rgb)
-            idx += 2
-            s = e + dash
-    pd.SetPoints(pts); pd.SetLines(lines)
-    if cell_rgb.GetNumberOfTuples() > 0:
-        pd.GetCellData().SetScalars(cell_rgb)
-    return pd
+    if not len(segments):
+        pd = vtkPolyData()
+        pd.SetPoints(vtkPoints())
+        pd.SetLines(vtkCellArray())
+        return pd
+    segs, cols = _dash_segs_np(segments, colors, 3)
+    return _segs_pd_np(segs, cols, z)
 
 
 def _colored_dashed_rgba_pd(segments, colors, z=0.62) -> vtkPolyData:
     """Like _colored_dashed_pd but per-dash cell carries RGBA (uint8; a 3-tuple
     is padded opaque). Used for the off-plane 点線 outline, whose 50% alpha must
     survive into each dash cell — the caller's mapper must direct-colour cells."""
-    pd = vtkPolyData()
-    pts = vtkPoints()
-    lines = vtkCellArray()
-    cell_rgb = vtkUnsignedCharArray()
-    cell_rgb.SetNumberOfComponents(4)
-    cell_rgb.SetName("Colors")
-    idx = 0
-    for (p0, p1), rgb in zip(segments, colors):
-        a = np.asarray(p0, float)
-        b = np.asarray(p1, float)
-        L = float(np.linalg.norm(b - a))
-        if L < 1e-6:
-            continue
-        d = (b - a) / L
-        dash = max(0.4, L / 44.0)
-        s = 0.0
-        while s < L:
-            e = min(s + dash, L)
-            qa = a + d * s; qb = a + d * e
-            pts.InsertNextPoint(float(qa[0]), float(qa[1]), z)
-            pts.InsertNextPoint(float(qb[0]), float(qb[1]), z)
-            lines.InsertNextCell(2)
-            lines.InsertCellPoint(idx); lines.InsertCellPoint(idx + 1)
-            cell_rgb.InsertNextTuple4(*_rgba(rgb))
-            idx += 2
-            s = e + dash
-    pd.SetPoints(pts); pd.SetLines(lines)
-    if cell_rgb.GetNumberOfTuples() > 0:
-        pd.GetCellData().SetScalars(cell_rgb)
-    return pd
+    if not len(segments):
+        pd = vtkPolyData()
+        pd.SetPoints(vtkPoints())
+        pd.SetLines(vtkCellArray())
+        return pd
+    segs, cols = _dash_segs_np(segments, colors, 4)
+    return _segs_pd_np(segs, cols, z)
 
 
 def _points_pd(pts) -> vtkPolyData:
@@ -1508,6 +1533,10 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
 
     def mouseMoveEvent(self, e):
         _o = self._owner
+        if not e.buttons() and hasattr(_o, "_coro_ao_hover"):
+            # over the AoRoute点 + : how to move it (user 2026-12-03)
+            _o._coro_ao_hover(self._which, e.position().x(),
+                              e.position().y())
         if _o._coro_bg_view_only() and not _o._vr_on.get(self._which):
             if getattr(self, "_bgv_drag", False) and self._last is not None:
                 p = e.position()
@@ -12863,8 +12892,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 _m.SetInputData(vtkPolyData())
             self._rebuild_coro_labels(p, [])
             return
-        _, _, _pn = self._axes_for(key)
-        _po = self._pc[key]
+        _pu, _pv, _pn = (np.asarray(x, float) for x in self._axes_for(key))
+        _po = np.asarray(self._pc[key], float)
         solid, solid_c, dash, dash_c, labels = [], [], [], [], []
         s_solid, s_solid_c, s_dash, s_dash_c = [], [], [], []
         for ves in spec:
@@ -12891,21 +12920,28 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             else:
                 l_solid, l_solid_c, l_dash, l_dash_c = (
                     solid, solid_c, dash, dash_c)
-            out = [self._world3d_to_out(key, np.asarray(P, float))
-                   for P in pts3d]
-            off = [abs(float(np.dot(np.asarray(P, float) - _po, _pn))) > 1.0
-                   for P in pts3d]
-            for i in range(len(out) - 1):
-                o0, o1 = off[i], off[i + 1]
-                if o0 and o1:
-                    l_dash.append((out[i], out[i + 1]))
-                    l_dash_c.append((rgb[0], rgb[1], rgb[2], a_half))
-                else:
-                    l_solid.append([out[i], out[i + 1]])
-                    seg_a = a_full if not (o0 or o1) else a_half
-                    l_solid_c.append((rgb[0], rgb[1], rgb[2], seg_a))
+            # all points at once (user 2026-12-03 重い: point by point)
+            D = np.asarray(pts3d, float).reshape(-1, 3) - _po
+            out = np.stack([D @ _pu, D @ _pv], 1)
+            off = np.abs(D @ _pn) > 1.0
+            seg = np.stack([out[:-1], out[1:]], 1)
+            both = off[:-1] & off[1:]
+            either = off[:-1] | off[1:]
+            if both.any():
+                l_dash.append(seg[both])
+                l_dash_c.append(np.tile((rgb[0], rgb[1], rgb[2], a_half),
+                                        (int(both.sum()), 1)))
+            sol = ~both
+            if sol.any():
+                l_solid.append(seg[sol])
+                al = np.where(either[sol], a_half, a_full)
+                cc = np.empty((len(al), 4), np.uint8)
+                cc[:, :3] = rgb[:3]
+                cc[:, 3] = al
+                l_solid_c.append(cc)
             if ves.get("vid") in self._coro_names:   # names off by default
-                labels.append((ves.get("name", ""), out[0], rgb, sel))
+                labels.append((ves.get("name", ""),
+                               (float(out[0, 0]), float(out[0, 1])), rgb, sel))
         # Territory Target markers: a filled dot + just the target NUMBER beside it
         # (the mL/% is shown on the VR summary / the panel table, not here). The
         # number is drawn in that target's own colour (Target1..6).
@@ -12919,13 +12955,25 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             labels.append((str(tg.get("n", "")), o,
                            _hex_to_rgb(tg.get("color") or "#ea9999"),
                            bool(tg.get("selected"))))
-        p.coro_mapper.SetInputData(_colored_multi_pd(solid, solid_c))
-        p.coro_dash_mapper.SetInputData(
-            _colored_dashed_rgba_pd(dash, dash_c))
+        def _cat(parts, w):
+            return (np.concatenate(parts) if parts
+                    else np.zeros((0,) + w))
+
+        def _solid_pd(sg, cl):
+            return _segs_pd_np(_cat(sg, (2, 2)), _cat(cl, (4,)), 0.6)
+
+        def _dash_pd(sg, cl):
+            sg, cl = _cat(sg, (2, 2)), _cat(cl, (4,))
+            if not len(sg):
+                return _segs_pd_np(sg, cl, 0.62)
+            ds, dc = _dash_segs_np(sg, cl.astype(np.uint8), 4)
+            return _segs_pd_np(ds, dc, 0.62)
+        p.coro_mapper.SetInputData(_solid_pd(solid, solid_c))
+        p.coro_dash_mapper.SetInputData(_dash_pd(dash, dash_c))
         _sm = getattr(p, "coro_sel_mappers", [])
         if len(_sm) == 2:
-            _sm[0].SetInputData(_colored_multi_pd(s_solid, s_solid_c))
-            _sm[1].SetInputData(_colored_dashed_rgba_pd(s_dash, s_dash_c))
+            _sm[0].SetInputData(_solid_pd(s_solid, s_solid_c))
+            _sm[1].SetInputData(_dash_pd(s_dash, s_dash_c))
         p.coro_target_mapper.SetInputData(_points_pd(t_pts))
         self._rebuild_coro_labels(p, labels)
 
@@ -12954,18 +13002,31 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         if not spec:
             return None
         best, best_vid = tol, None
+        # plane (x, y) → screen is affine (parallel camera): taken from three
+        # points, then every vessel at once (user 2026-12-03 重い: each click
+        # mapped every point one by one)
+        o = np.asarray(self._world_to_qt(which, 0.0, 0.0), float)
+        ex = np.asarray(self._world_to_qt(which, 1.0, 0.0), float) - o
+        ey = np.asarray(self._world_to_qt(which, 0.0, 1.0), float) - o
+        u, v, _n = (np.asarray(x, float) for x in self._axes_for(which))
+        po = np.asarray(self._pc[which], float)
+        q = np.array([sx, sy], float)
         for ves in spec:
             pts3d = ves.get("points")
             if pts3d is None or len(pts3d) < 2:
                 continue
-            scr = []
-            for P in pts3d:
-                wx, wy = self._world3d_to_out(which, np.asarray(P, float))
-                scr.append(self._world_to_qt(which, wx, wy))
-            for i in range(len(scr) - 1):
-                d = _seg_dist(sx, sy, scr[i], scr[i + 1])
-                if d < best:
-                    best, best_vid = d, ves.get("vid")
+            D = np.asarray(pts3d, float).reshape(-1, 3) - po
+            scr = o + np.outer(D @ u, ex) + np.outer(D @ v, ey)
+            a, b = scr[:-1], scr[1:]
+            ab = b - a
+            ll = np.einsum("ij,ij->i", ab, ab)
+            tt = np.clip(np.einsum("ij,ij->i", q - a, ab)
+                         / np.where(ll > 0, ll, 1.0), 0.0, 1.0)
+            c = a + ab * tt[:, None]
+            dd = np.hypot(c[:, 0] - q[0], c[:, 1] - q[1])
+            i = int(np.argmin(dd))
+            if dd[i] < best:
+                best, best_vid = float(dd[i]), ves.get("vid")
         return best_vid
 
     # ---- CT Territory targets ------------------------------------------
@@ -22017,6 +22078,18 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._coro_bg_check()
         bgv = self._coro_bg_view_only()          # 背景心臓 hidden
         base_step = max(1e-3, min(self._dims))
+        # the AoRoute点 + placed BEFORE the renders below (no render of its own)
+        self._draw_coro_ao_mark(render=False)
+        # the 2-D traces / Coronary Tree re-projected after the reslice
+        # (_redraw_geom — it paints the pane): the pane is then painted there
+        # only (user 2026-12-03 重い: CoronaryTreeモード drew each pane 2-3×)
+        geom_after = self._mode == "3D" and (
+            self._lv is not None or self._coro_overlay
+            or getattr(self, "_cpr_epi_show", False)
+            or getattr(self, "_rca_space_show", False)
+            or getattr(self, "_lca_space_show", False)
+            or any(m.get("pts3d") for kk in ("A", "B")
+                   for m in self._measures[kk]))
         for key in ("A", "B"):
             if only is not None and key != only:
                 continue
@@ -22182,24 +22255,17 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             self._wire_color_smoothing(p, spacing)
             self._update_cross(key)
             self._update_info(key, title_only=False)
-            # CPR map pane with its line: _redraw_geom just below re-projects
-            # the line and paints this pane — painting it here too drew every
-            # short-axis step twice (user 2026-11-30: paging 重い)
-            if not (self._mode == "3D" and self._cpr is not None
-                    and key != "A"
-                    and any(m.get("pts3d") for m in self._measures[key])):
+            # _redraw_geom just below re-projects the traces / the tree and
+            # paints this pane — painting it here too drew every step twice
+            # (user 2026-11-30: paging 重い; 2026-12-03: any such pane)
+            if not geom_after:
                 p.render()
         # Anatomy-anchored traces (pts3d) re-project on ANY view change —
         # rotate / spin / page / move / recentre — not only on measure edits,
         # so the pseudo-centre points AND their lines follow the image even
         # after Measure is turned off. Cheap guard: only runs when such a trace
         # exists (a plain measure has no pts3d).
-        if self._mode == "3D" and (self._lv is not None or self._coro_overlay
-                or getattr(self, "_cpr_epi_show", False)
-                or getattr(self, "_rca_space_show", False)
-                or getattr(self, "_lca_space_show", False)
-                or any(m.get("pts3d") for kk in ("A", "B")
-                       for m in self._measures[kk])):
+        if geom_after:
             for kk in ("A", "B"):
                 if only is not None and kk != only:
                     continue
@@ -22231,7 +22297,6 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         if getattr(self, "_cpr_fork_marks", None) or any(
                 getattr(self.pane[k], "fork_lbls", None) for k in ("A", "B")):
             self._draw_cpr_fork_labels()
-        self._draw_coro_ao_mark()        # the AoRoute点: a green +
 
     def _fit_pane(self, key):
         """Fit the actual volume content (projected onto the pane plane)
@@ -22269,9 +22334,12 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             cam.SetParallelScale(max(1e-3, ps))
         p.render()
 
-    def _draw_coro_ao_mark(self) -> None:
+    def _draw_coro_ao_mark(self, render: bool = True) -> None:
         """The AoRoute点 as a green + on the MPR panes (CoronaryTreeモード,
-        user 2026-12-02) — re-placed from 3-D on every refresh."""
+        user 2026-12-02) — re-placed from 3-D on every refresh. *render*
+        False (_refresh: its own render paints it — a render of its own
+        here drew every pane once more on each refresh, user 2026-12-03
+        重い)."""
         r, g, b = (x / 255.0 for x in self._AO_MARK_RGB)
         for key in ("A", "B"):
             p = self.pane[key]
@@ -22280,7 +22348,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             if pt is None:
                 if a is not None and a.GetVisibility():
                     a.SetVisibility(False)
-                    p.render()
+                    if render:
+                        p.render()
                 continue
             if a is None:
                 a = vtkBillboardTextActor3D()
@@ -22294,9 +22363,12 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 tp.SetVerticalJustificationToCentered()
                 p.ren.AddActor(a)
                 p.ao_mark = a
+            moved = (not a.GetVisibility()
+                     or tuple(a.GetPosition()[:2]) != (pt[0], pt[1]))
             a.SetPosition(pt[0], pt[1], 0.8)
             a.SetVisibility(True)
-            p.render()
+            if render and moved:
+                p.render()
 
     def _draw_cpr_fork_labels(self) -> None:
         """Fork candidate numbers 1, 2, … (Auto-Track waiting at a fork) as
