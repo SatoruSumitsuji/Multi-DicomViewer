@@ -1800,6 +1800,7 @@
   "中心点補正 {k} / {n}：右ペインの線に垂直な線上で最も HU の高い点へ（{mv:.1f} mm 移動）": "Corrección del centro {k} / {n}: al punto de mayor HU en la línea perpendicular a la línea del panel derecho ({mv:.1f} mm)",
   "中心点補正 {k} / {n}：探索円（半径 {r:.0f} mm）の内腔候補 {c} 個から、点のある内腔の中心へ（{mv:.1f} mm 移動）": "Recentrar {k} / {n}: de {c} candidato(s) de luz en el círculo de búsqueda (radio {r:.0f} mm), al centro de la luz donde está el punto ({mv:.1f} mm)",
   "中心点補正 {k} / {n}：最も HU の高い点へ移動しました（{mv:.1f} mm）": "Corrección del centro {k} / {n}: movido al punto de mayor HU ({mv:.1f} mm)",
+  "中心点補正 {k} / {n}：点線幅内の垂直線上で最も HU の高い点を含む内腔候補円の中心へ（{mv:.1f} mm 移動）": "Corrección del centro {k} / {n}: al centro del círculo de luz que contiene el punto de mayor HU en la línea perpendicular entre las líneas punteadas ({mv:.1f} mm)",
   "中心点補正でエラーが発生しました: {e}": "Error en la corrección del centro: {e}",
   "中心点補正：Draw で線を右クリック確定するか、線を「編集」で開いてから押してください（短軸で開いている線を補正します）。": "Recentrar: confirme una línea de Draw con clic derecho o abra una línea con Editar primero (se corrige la línea abierta en el eje corto).",
   "中心点補正：FinTrace × の {n} 本を内腔の中心へ補正しました。": "Corrección del centro: {n} líneas con FinTrace × llevadas al centro de su luz.",

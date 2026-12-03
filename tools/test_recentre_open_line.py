@@ -142,20 +142,24 @@ undo0 = v._undo_idx
 res = v._coro_recentre()
 v._cpr_autotrack_hint = _hint
 check("each hand point shown in turn (4)", len(looks) == 4, len(looks))
-# (user 2026-12-03) the depth line searched (10 mm, across the right
-# pane's line) is shown instead of the search circle
-check("… paged to it, with the 10 mm depth line and the point taken",
+# (user 2026-12-03/04) the depth line searched — across the right pane's
+# line, as wide as its slab (between the dotted lines; no slab: 2 mm) —
+# is shown instead of the search circle
+_th = float((getattr(v, "_thick", None) or {}).get("B", 0.0) or 0.0)
+_wd = _th if _th > 0.05 else 2.0
+check("… paged to it, with the slab-wide depth line and the point taken",
       all(a is not None and a["search"] is None and a["line"] is not None
-          and abs(float(np.hypot(a["line"][1][0] - a["line"][0][0],
-                                 a["line"][1][1] - a["line"][0][1]))
-                  - 10.0) < 0.2
+          and float(np.hypot(a["line"][1][0] - a["line"][0][0],
+                             a["line"][1][1] - a["line"][0][1]))
+          <= _wd + 0.2
           and a["pick"] is not None for _i, a in looks),
       [a and (a["line"], a["pick"]) for _i, a in looks])
 # (user 2026-12-03) with the right pane an MPR each point moves along its
 # viewing depth (the line across the short axis perpendicular to that
 # pane's line / dotted lines) to the highest HU — no circle candidates
-check("… the right pane's depth line used (no circle candidates)",
-      all(len(a["cands"]) == 0 for _i, a in looks))
+check("… the highest-HU point shown (white), its lumen circle taken",
+      all(len(a["cands"]) <= 1 and a["pick"] is not None
+          and a["pick"][1] > 0.5 for _i, a in looks))
 check("first the yellow point and the cyan + apart (the + shown)",
       all(a is not None and a.get("cross") for _i, a in looks))
 check("then the yellow point put on the cyan + (the lumen centre) of each "

@@ -248,5 +248,35 @@ got3 = centre_in_search(ch, (1.0, 1.0, 1.0), P, T, depth=(1.0, 0.0, 0.0))
 check("depth: no chamber check (user 2026-12-03: the lumen was seen)",
       abs(got3[0][0] - 36.0) <= 3.5 and got3[0][0] > 31.0, got3)
 
+# ---- 6. (user 2026-12-04) slab-wide search + the strict lumen circle -------
+PB = np.array([30.0, 0.0, 0.0])          # right pane plane x = 30, slab 2 mm
+kw = dict(depth=(1.0, 0.0, 0.0), depth_origin=PB, depth_half=1.0)
+v6 = np.full((60, 60, 60), -50.0, np.float32)
+v6[((xx - 31.8) ** 2 + (yy - 30.6) ** 2) <= 2.25] = 400.0   # r 1.5, off-centre
+recs = []
+g6 = centre_in_search(v6, (1.0, 1.0, 1.0), P, T,
+                      on_point=lambda i, r: recs.append(r), **kw)
+check("slab: the line spans only the slab (x 29..31)",
+      abs(recs[0]["line"][0][0] - 29.0) < 0.11
+      and abs(recs[0]["line"][1][0] - 31.0) < 0.11, recs[0]["line"])
+check("circle: the peak in the slab, then the lumen circle's centre "
+      "(out of the slab, sideways too)",
+      recs[0].get("circle") and abs(g6[0][0] - 31.8) < 0.5
+      and abs(g6[0][1] - 30.6) < 0.5, (g6[0], recs[0].get("peak")))
+v7 = np.full((60, 60, 60), -50.0, np.float32)
+v7[((xx - 36) ** 2 + (yy - 30) ** 2) <= 2.25] = 400.0       # beyond the slab
+g7 = centre_in_search(v7, (1.0, 1.0, 1.0), P, T, **kw)
+check("slab: a lumen beyond the slab is not reached (the point stays)",
+      np.allclose(g7, P), g7)
+v8 = np.full((60, 60, 60), -50.0, np.float32)
+v8[((xx - 31.5) ** 2 + (yy - 30) ** 2) <= 1.44] = 400.0     # the lumen
+v8[((xx - 37.5) ** 2 + (yy - 30) ** 2) <= 30.0] = 400.0     # a chamber on it
+recs = []
+g8 = centre_in_search(v8, (1.0, 1.0, 1.0), P, T,
+                      on_point=lambda i, r: recs.append(r), **kw)
+check("circle: merged with a chamber → the highest-HU point itself",
+      not recs[0].get("circle") and 29.0 <= g8[0][0] <= 31.0
+      and np.allclose(g8[0], recs[0]["peak"]), (g8[0], recs[0]))
+
 print("ALL PASS" if not fails else f"{len(fails)} FAILED: {fails}")
 sys.exit(1 if fails else 0)

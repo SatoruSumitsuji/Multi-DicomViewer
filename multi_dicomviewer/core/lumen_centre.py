@@ -279,9 +279,48 @@ def depth_peak(im_line, S, L, h=0.1, bg=None):
     return int(i), int(j), float(sm[i, j])
 
 
+def _lumen_circle_at(sample, h, u, v, tgt, bg, pk, level, near_mm, r_max,
+                     min_r, win_mm=6.0):
+    """The lumen circle (centre 3-D, radius mm) containing *tgt* on its
+    section (in-plane axes *u*, *v*), strict: the section is sampled
+    around tgt (*win_mm* radius, *sample*(Q) → HU); the bright region
+    (> bg + level (pk - bg)) holding tgt must stay inside that window (a
+    chamber / the aorta / a long calcified stretch merged with it reaches
+    the edge → None); its largest inscribed circle that contains tgt,
+    centred within *near_mm* of it, radius in [min_r, r_max]; else None."""
+    g = np.arange(-win_mm, win_mm + 1e-9, h)
+    A, B = np.meshgrid(g, g, indexing="ij")
+    rr = np.hypot(A, B)
+    disc = rr <= win_mm
+    Q = tgt + A[..., None] * u + B[..., None] * v
+    im = sample(Q)
+    mid = (len(g) // 2, len(g) // 2)
+    thr = float(bg) + float(level) * (float(pk) - float(bg))
+    lab, _n = ndimage.label((im > thr) & disc)
+    k = int(lab[mid])
+    if k <= 0:
+        return None
+    reg = lab == k
+    if bool((reg & (rr >= win_mm - 1.5 * h)).any()):
+        return None                          # wider than the window
+    d = ndimage.distance_transform_edt(reg) * h        # mm
+    if float(d.max()) > 2.0 * r_max:
+        return None                          # far wider than a lumen
+    ok = (d >= rr) & (rr <= near_mm) & (d <= r_max)
+    if not ok.any():
+        return None
+    dd = np.where(ok, d, -1.0)
+    j = np.unravel_index(int(np.argmax(dd)), dd.shape)
+    if float(d[j]) < min_r:
+        return None
+    return tgt + float(A[j]) * u + float(B[j]) * v, float(d[j])
+
+
 def centre_in_search(vol, dims, P, T, R=5.0, h=0.1, near_mm=1.5,
                      move_max=2.5, big_mm=3.0, min_contrast=100.0,
-                     min_r=0.3, on_point=None, depth=None, lat_mm=0.8):
+                     min_r=0.3, on_point=None, depth=None, lat_mm=0.8,
+                     depth_origin=None, depth_half=None, circ_r_max=2.5,
+                     circ_near_mm=1.5, circ_level=0.5):
     """中心点補正 of the hand-placed points (user 2026-12-01: the logic seen
     as Auto-Track's): for every point of *P* (N, 3 world mm; tangents *T*)
     the section across its tangent is searched within Auto-Track's search
@@ -303,7 +342,19 @@ def centre_in_search(vol, dims, P, T, R=5.0, h=0.1, near_mm=1.5,
     sideways slack of ± *lat_mm*) to its highest-HU point (the lumen was seen on the
     right pane when the point was set, so no calcium / chamber check —
     user 2026-12-03); only a peak under *min_contrast* moves nothing. Where the pane's plane is (nearly)
-    parallel to the section, the search above is used. *on_point(i, rec)* after each point: {"P", "R", "cands"
+    parallel to the section, the search above is used.
+
+    Width and lumen circle (user 2026-12-04): with *depth_origin* (a point
+    of the right pane's plane) and *depth_half* (half its slab thickness)
+    the line is searched only between the slab faces (the dotted lines).
+    The highest-HU point found there is a lumen candidate; the lumen
+    circle containing it is then taken STRICTLY — the bright region
+    (over *circ_level* of the way from the background to that peak) the
+    point lies in, its largest inscribed circle that still contains the
+    point, centred within *circ_near_mm* of it and of radius at most
+    *circ_r_max* — and the point goes to that circle's centre (the lumen
+    may run out of the slab width). No such circle (a chamber / calcium
+    merged with it, too wide, too far): the highest-HU point itself. *on_point(i, rec)* after each point: {"P", "R", "cands"
     [(centre, r)], "lumen" (centre, r) of the one taken or None, "out",
     "moved" (mm)}. Returns (N, 3)."""
     from scipy.ndimage import map_coordinates
@@ -345,7 +396,19 @@ def centre_in_search(vol, dims, P, T, R=5.0, h=0.1, near_mm=1.5,
         if dvec is not None:
             rec["mode"] = "depth"
             ev = np.cross(t, dvec)
-            S = np.arange(-R, R + 1e-9, h)
+            s0, s1 = -R, R
+            if depth_origin is not None and depth_half is not None:
+                # between the slab faces: |nb.(P + s d - pb)| <= half
+                nbn = nb / (float(np.linalg.norm(nb)) or 1.0)
+                k_ = float(nbn @ dvec)               # > 0 (the projection)
+                e_ = float(nbn @ (P[i] - np.asarray(depth_origin, float)))
+                hf = max(float(depth_half), h)
+                s0, s1 = sorted(((-hf - e_) / k_, (hf - e_) / k_))
+                s0, s1 = max(s0, -R), min(s1, R)
+                if s1 - s0 < h:                      # the point off the slab
+                    s0 = s1 = float(np.clip(0.0, s0, s1)) if s0 <= s1 \
+                        else 0.0
+            S = np.arange(s0, s1 + 1e-9, h) if s1 > s0 else np.array([s0])
             Lg = np.arange(-lat_mm, lat_mm + 1e-9, h)
             SS, LL = np.meshgrid(S, Lg, indexing="ij")
             Q2 = P[i] + SS[..., None] * dvec + LL[..., None] * ev
@@ -355,13 +418,31 @@ def centre_in_search(vol, dims, P, T, R=5.0, h=0.1, near_mm=1.5,
                  Q2[..., 0].ravel() / sx],
                 order=1, mode="nearest").reshape(SS.shape)
             a_i, b_j, pk = depth_peak(band, S, Lg, h, bg)
-            rec["line"] = (P[i] - R * dvec, P[i] + R * dvec)
+            rec["line"] = (P[i] + S[0] * dvec, P[i] + S[-1] * dvec)
             if pk - bg >= min_contrast:
                 tgt = P[i] + S[a_i] * dvec + Lg[b_j] * ev
-                out[i] = tgt
-                rec["out"] = tgt.copy()
-                rec["moved"] = float(np.linalg.norm(tgt - P[i]))
-                rec["lumen"] = (tgt.copy(), 0.4)
+                rec["peak"] = tgt.copy()
+                def _smp(Q):
+                    return map_coordinates(
+                        volf if volf is not None else vol,
+                        [Q[..., 2].ravel() / sz, Q[..., 1].ravel() / sy,
+                         Q[..., 0].ravel() / sx],
+                        order=1, mode="nearest").reshape(Q.shape[:2])
+                circ = _lumen_circle_at(_smp, h, u, v, tgt, bg, pk,
+                                        circ_level, circ_near_mm,
+                                        circ_r_max, min_r)
+                if circ is not None:
+                    cen, rad = circ
+                    rec["cands"] = [(tgt.copy(), 0.3)]   # the peak (white)
+                    rec["circle"] = True
+                    dst = cen
+                else:
+                    rad = 0.4
+                    dst = tgt
+                out[i] = dst
+                rec["out"] = dst.copy()
+                rec["moved"] = float(np.linalg.norm(dst - P[i]))
+                rec["lumen"] = (dst.copy(), rad)
             if on_point is not None:
                 on_point(i, rec)
             continue

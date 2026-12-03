@@ -4132,7 +4132,12 @@ class CPRMixin:
                 # shown instead of the search circle)
                 "line": rec.get("line")}
             self._cpr_at_look = look
-            if rec.get("mode") == "depth":
+            if rec.get("circle"):
+                self._cpr_autotrack_hint(t(
+                    "中心点補正 {k} / {n}：点線幅内の垂直線上で最も HU の高い点を"
+                    "含む内腔候補円の中心へ（{mv:.1f} mm 移動）",
+                    k=i + 1, n=n, mv=float(rec["moved"])))
+            elif rec.get("mode") == "depth":
                 self._cpr_autotrack_hint(t(
                     "中心点補正 {k} / {n}：右ペインの線に垂直な線上で最も HU の"
                     "高い点へ（{mv:.1f} mm 移動）",
@@ -4154,7 +4159,8 @@ class CPRMixin:
                 self._cpr_autotrack_hint(t(
                     "中心点補正 {k} / {n}：最も HU の高い点へ移動しました"
                     "（{mv:.1f} mm）", k=i + 1, n=n, mv=float(rec["moved"]))
-                    if rec.get("mode") == "depth" else t(
+                    if (rec.get("mode") == "depth"
+                        and not rec.get("circle")) else t(
                     "中心点補正 {k} / {n}：内腔の中心へ移動しました（{mv:.1f} mm）",
                     k=i + 1, n=n, mv=float(rec["moved"])))
                 wait(max(1, int(round(float(self.RECENTRE_HOLD_S) * 1000))))
@@ -4168,20 +4174,28 @@ class CPRMixin:
 
         # the right pane's plane normal: each point moves along its
         # viewing depth to the brightest point (user 2026-12-03)
-        depth = None
+        depth = d_org = d_half = None
         try:
             if c.get("src") == "B" and not (
                     getattr(self, "_vr_on", None) or {}).get("B"):
                 depth = np.asarray(self._axes_for("B")[2], float)
                 if float(np.linalg.norm(depth)) < 1e-9:
                     depth = None
+                else:
+                    # the search width = the right pane's slab (between
+                    # the dotted lines; user 2026-12-04); no slab: ± 1 mm
+                    d_org = np.asarray(self._pc["B"], float)
+                    th = float((getattr(self, "_thick", None) or {}).get(
+                        "B", 0.0) or 0.0)
+                    d_half = th / 2.0 if th > 0.05 else 1.0
         except Exception:                        # noqa: BLE001
-            depth = None
+            depth = d_org = d_half = None
         self._cpr_recentre_busy = True
         try:
             new = centre_in_search(vol, tuple(float(d) for d in dims),
                                    np.array(p3), np.array(T), on_point=show,
-                                   depth=depth)
+                                   depth=depth, depth_origin=d_org,
+                                   depth_half=d_half)
         except _Gone:
             return None                          # the short-axis was left
         finally:
