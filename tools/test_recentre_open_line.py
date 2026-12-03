@@ -142,10 +142,15 @@ undo0 = v._undo_idx
 res = v._coro_recentre()
 v._cpr_autotrack_hint = _hint
 check("each hand point shown in turn (4)", len(looks) == 4, len(looks))
-check("… paged to it, with the 5 mm search circle and the lumen taken",
-      all(a is not None and abs(a["search"][1] - 5.0) < 1e-6
+# (user 2026-12-03) the depth line searched (10 mm, across the right
+# pane's line) is shown instead of the search circle
+check("… paged to it, with the 10 mm depth line and the point taken",
+      all(a is not None and a["search"] is None and a["line"] is not None
+          and abs(float(np.hypot(a["line"][1][0] - a["line"][0][0],
+                                 a["line"][1][1] - a["line"][0][1]))
+                  - 10.0) < 0.2
           and a["pick"] is not None for _i, a in looks),
-      [a and (a["search"], a["pick"]) for _i, a in looks])
+      [a and (a["line"], a["pick"]) for _i, a in looks])
 # (user 2026-12-03) with the right pane an MPR each point moves along its
 # viewing depth (the line across the short axis perpendicular to that
 # pane's line / dotted lines) to the highest HU — no circle candidates

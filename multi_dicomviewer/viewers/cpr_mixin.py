@@ -2551,7 +2551,11 @@ class CPRMixin:
         def uv(q):
             d3 = np.asarray(q, float) - o
             return (float(d3 @ u), float(d3 @ vv))
-        return {"search": (uv(lk["Q"]), float(lk["R"])),
+        ln = lk.get("line")
+        return {"search": (None if ln is not None
+                           else (uv(lk["Q"]), float(lk["R"]))),
+                # 中心点補正 along the right pane's depth: that line
+                "line": ([uv(ln[0]), uv(ln[1])] if ln is not None else None),
                 "pick": (uv(pk[0]), float(pk[1])) if pk else None,
                 # 中心点補正: the + is hidden once the yellow point sits on it
                 "cross": lk.get("moved_to") is None,
@@ -4123,7 +4127,10 @@ class CPRMixin:
                 "Q": np.asarray(rec["P"], float), "R": float(rec["R"]),
                 "cands": cands, "rej": [], "idx": k, "ci": i,
                 "pick": ((np.asarray(lu[0], float), float(lu[1]))
-                         if lu is not None else None)}
+                         if lu is not None else None),
+                # the right pane's depth line searched (user 2026-12-03:
+                # shown instead of the search circle)
+                "line": rec.get("line")}
             self._cpr_at_look = look
             if rec.get("mode") == "depth":
                 self._cpr_autotrack_hint(t(

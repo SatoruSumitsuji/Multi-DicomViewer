@@ -22650,8 +22650,12 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 rings = list(rings) + list(sr)
                 cols += [self._CPR_SEARCH_RGB + (150,)] * len(sr)
             if atl:                              # Auto-Track's look
+                if atl.get("line"):              # 中心点補正: the depth line
+                    rings = list(rings) + [list(atl["line"])]
+                    cols += [self._CPR_SEARCH_RGB + (230,)]
                 for (q_, r_), rgb_, a_ in (
-                        [(atl["search"], self._CPR_SEARCH_RGB, 170)]
+                        ([(atl["search"], self._CPR_SEARCH_RGB, 170)]
+                         if atl.get("search") else [])
                         + [(c_, self._CPR_AT_REJ_RGB, 130)
                            for c_ in atl["rej"]]
                         + [(c_, self._CPR_AT_CAND_RGB, 220)

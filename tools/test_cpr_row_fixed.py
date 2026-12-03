@@ -243,9 +243,10 @@ got2 = centre_in_search(vol, (1.0, 1.0, 1.0), P, T, depth=(0.0, 0.0, 1.0))
 check("depth parallel to the section's normal: the old search is used",
       np.all(np.isfinite(got2)))
 ch = np.full((60, 60, 60), -50.0, np.float32)
-ch[((xx - 34) ** 2 + (yy - 30) ** 2) <= 36] = 400.0      # a 6 mm chamber
+ch[((xx - 36) ** 2 + (yy - 30) ** 2) <= 12.25] = 400.0   # 3.5 mm: wide
 got3 = centre_in_search(ch, (1.0, 1.0, 1.0), P, T, depth=(1.0, 0.0, 0.0))
-check("depth: never into a chamber-sized region", np.allclose(got3, P), got3)
+check("depth: no chamber check (user 2026-12-03: the lumen was seen)",
+      abs(got3[0][0] - 36.0) <= 3.5 and got3[0][0] > 31.0, got3)
 
 print("ALL PASS" if not fails else f"{len(fails)} FAILED: {fails}")
 sys.exit(1 if fails else 0)

@@ -300,9 +300,9 @@ def centre_in_search(vol, dims, P, T, R=5.0, h=0.1, near_mm=1.5,
     normal (3,). A point set on the right pane lies on the line across
     the short axis perpendicular to that pane's line / dotted lines (its
     viewing depth), so the point moves along THAT line (± *R* mm, a small
-    sideways slack of ± *lat_mm*) to its highest-HU point. A peak in a
-    chamber-sized region (inscribed radius > *big_mm*) or under
-    *min_contrast* moves nothing. Where the pane's plane is (nearly)
+    sideways slack of ± *lat_mm*) to its highest-HU point (the lumen was seen on the
+    right pane when the point was set, so no calcium / chamber check —
+    user 2026-12-03); only a peak under *min_contrast* moves nothing. Where the pane's plane is (nearly)
     parallel to the section, the search above is used. *on_point(i, rec)* after each point: {"P", "R", "cands"
     [(centre, r)], "lumen" (centre, r) of the one taken or None, "out",
     "moved" (mm)}. Returns (N, 3)."""
@@ -358,23 +358,10 @@ def centre_in_search(vol, dims, P, T, R=5.0, h=0.1, near_mm=1.5,
             rec["line"] = (P[i] - R * dvec, P[i] + R * dvec)
             if pk - bg >= min_contrast:
                 tgt = P[i] + S[a_i] * dvec + Lg[b_j] * ev
-                # never into a chamber / the aorta: the bright region the
-                # peak lies in (on the section) must be vessel-sized
-                lab, _n = ndimage.label((im > 0.5 * (pk + bg)) & disc)
-                ga = float((tgt - P[i]) @ u)
-                gb = float((tgt - P[i]) @ v)
-                ia = int(round((ga + R) / h))
-                ib = int(round((gb + R) / h))
-                ok = True
-                if 0 <= ia < lab.shape[0] and 0 <= ib < lab.shape[1] \
-                        and lab[ia, ib] > 0:
-                    dt = ndimage.distance_transform_edt(lab == lab[ia, ib])
-                    ok = float(dt.max()) * h <= big_mm
-                if ok:
-                    out[i] = tgt
-                    rec["out"] = tgt.copy()
-                    rec["moved"] = float(np.linalg.norm(tgt - P[i]))
-                    rec["lumen"] = (tgt.copy(), 0.4)
+                out[i] = tgt
+                rec["out"] = tgt.copy()
+                rec["moved"] = float(np.linalg.norm(tgt - P[i]))
+                rec["lumen"] = (tgt.copy(), 0.4)
             if on_point is not None:
                 on_point(i, rec)
             continue

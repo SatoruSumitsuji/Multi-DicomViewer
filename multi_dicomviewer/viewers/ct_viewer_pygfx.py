@@ -1351,8 +1351,15 @@ class _Overlay(QWidget):
         atl = v._cpr_at_look_2d()                 # Auto-Track: this step
         if atl:
             p.setBrush(Qt.BrushStyle.NoBrush)
+            if atl.get("line"):                   # 中心点補正: the depth line
+                (l0u, l0v), (l1u, l1v) = atl["line"]
+                l0x, l0y = v._cpr_offset_to_screen(l0u, l0v)
+                l1x, l1y = v._cpr_offset_to_screen(l1u, l1v)
+                p.setPen(QPen(QColor(*v._CPR_SEARCH_RGB, 230), 1.8))
+                p.drawLine(QPointF(l0x, l0y), QPointF(l1x, l1y))
             for (q_, r_), rgb_, a_, wd_ in (
-                    [(atl["search"], v._CPR_SEARCH_RGB, 170, 1.6)]
+                    ([(atl["search"], v._CPR_SEARCH_RGB, 170, 1.6)]
+                     if atl.get("search") else [])
                     + [(c_, v._CPR_AT_REJ_RGB, 130, 1.2) for c_ in atl["rej"]]
                     + [(c_, v._CPR_AT_CAND_RGB, 220, 1.4)
                        for c_ in atl["cands"]]
