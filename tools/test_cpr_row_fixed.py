@@ -188,5 +188,64 @@ check("no root: 接続 skipped and said so",
       out.get("connect_skipped") and tree.vessels["d"].parent is None
       and ("ルート" in txt or "root" in txt), txt)
 
+# ---- 3. 一括自動延長: each line's distal end shown as it is done ------------
+w, tree, b = make_dock()
+tree.vessels["d"].fin_traced = False            # × → in 一括自動延長
+CAE.extend_vessel = lambda vol_, dims, base, **k: CAE.ExtendResult(
+    trunk=CAE.Segment(np.asarray(base, float)[-1:], np.asarray(base, float)[-1:],
+                      -1, 0, "thin"), branches=[], stop="thin", log=[])
+seen = []
+out = w.batch_extend(VOL, DIMS, only=["d"], mode="all", ao_root=None,
+                     on_line=lambda vid: seen.append(
+                         (vid, np.asarray(tree.vessels[vid].points[-1]))))
+check("一括自動延長: on_line called for the line done, with its distal end",
+      [x[0] for x in seen] == ["d"] and np.allclose(seen[0][1], [20, 30, 0],
+                                                       atol=0.6), seen)
+
+# ---- 4. the CPR rows kept after Exit while in CoronaryTreeモード -----------
+class RowStub(CPRMixin):
+    def __init__(self):
+        self.cur = "coronary"
+        self._mode = "3D"
+
+    def _ct_current_mode(self):
+        return self.cur
+
+
+r = RowStub()
+check("rows: not shown before any CPR session", not r._cpr_rows_on(False, False))
+check("rows: shown with a CPR session", r._cpr_rows_on(True, False))
+check("rows: KEPT after Save&Exit / Exit (still CoronaryTreeモード)",
+      r._cpr_rows_on(False, False))
+r.cur = "lv"
+check("rows: gone when CoronaryTreeモード is left", not r._cpr_rows_on(False, False))
+r.cur = "coronary"
+check("rows: not back by themselves on return (until a CPR session)",
+      not r._cpr_rows_on(False, False))
+
+# ---- 5. 中心点補正: along the right pane's depth to the highest HU ---------
+from multi_dicomviewer.core.lumen_centre import centre_in_search  # noqa: E402
+
+vol = np.full((60, 60, 60), -50.0, np.float32)          # (z, y, x), 1 mm
+zz, yy, xx = np.mgrid[0:60, 0:60, 0:60]
+# the vessel along z at x=32, y=30 (radius 1.5 mm), 400 HU
+vol[((xx - 32) ** 2 + (yy - 30) ** 2) <= 2.25] = 400.0
+# a brighter speck OFF the depth line (y + 3 mm): must not win
+vol[25:35, 33, 30] = 900.0
+P = np.array([[30.0, 30.0, 30.0]])                     # 2 mm left of it (x)
+T = np.array([[0.0, 0.0, 1.0]])
+# right pane = the y-z plane → its normal (depth) is x
+got = centre_in_search(vol, (1.0, 1.0, 1.0), P, T, depth=(1.0, 0.0, 0.0))
+check("depth: moved along x onto the vessel (the speck at y+3 ignored)",
+      abs(got[0][0] - 32.0) <= 0.6 and abs(got[0][1] - 30.0) <= 0.9
+      and abs(got[0][2] - 30.0) < 1e-6, got[0])
+got2 = centre_in_search(vol, (1.0, 1.0, 1.0), P, T, depth=(0.0, 0.0, 1.0))
+check("depth parallel to the section's normal: the old search is used",
+      np.all(np.isfinite(got2)))
+ch = np.full((60, 60, 60), -50.0, np.float32)
+ch[((xx - 34) ** 2 + (yy - 30) ** 2) <= 36] = 400.0      # a 6 mm chamber
+got3 = centre_in_search(ch, (1.0, 1.0, 1.0), P, T, depth=(1.0, 0.0, 0.0))
+check("depth: never into a chamber-sized region", np.allclose(got3, P), got3)
+
 print("ALL PASS" if not fails else f"{len(fails)} FAILED: {fails}")
 sys.exit(1 if fails else 0)

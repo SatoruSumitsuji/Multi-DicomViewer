@@ -105,7 +105,12 @@ v.coronary_register_cpr = lambda data, name, path: reg.append(
     (data, name, path)) or True
 
 # ---- Draw on the open short axis → 側枝候補, the short axis stays --
-v._cpr_draw_btn.click()
+# Draw is greyed while a line is open in the short axis (user
+# 2026-12-03: 側枝候補 is no longer entered from Draw); the mode itself
+# is still tested, started directly
+check("Draw greyed with a short axis open", not v._cpr_draw_btn.isEnabled())
+v._cpr_branch_start()
+v._coronary_sync_ui()
 app.processEvents()
 check("Draw with a short axis open: 側枝候補 on, the short axis kept",
       v._cpr_branch_on() and v._cpr is cpr0
@@ -342,7 +347,8 @@ check("Draw again: 側枝候補 off, the unconfirmed point dropped",
       not v._cpr_branch_on() and v._cpr is cpr0
       and not v._cpr_draw_btn.isChecked()
       and len(os.listdir(ndir)) == 2)
-v._cpr_draw_btn.click()
+v._cpr_branch_start()
+v._coronary_sync_ui()
 v._cpr_branch_press(True, False, 1.0, 1.0)
 v._cpr_set_index(v._cpr_disp(v._cpr["idx"]) + 8)
 v._cpr_branch_press(True, False, 2.0, 2.0)

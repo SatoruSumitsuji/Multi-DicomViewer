@@ -4436,7 +4436,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         mode = getattr(self, "_coronary_mode", False)
         cpr = self._cpr is not None
         pend = getattr(self, "_coronary_mpr_pending", False)
-        on = mode or cpr
+        on = self._cpr_rows_on(mode, cpr)
         if getattr(self, "_cpr_wrap", None) is not None:
             self._cpr_wrap.setVisible(on)
         if bool(on) != getattr(self, "_cpr_edit_bar_was", False):

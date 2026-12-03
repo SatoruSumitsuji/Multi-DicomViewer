@@ -4861,12 +4861,19 @@ class MainWindow(QMainWindow):
             panes = getattr(viewer, "pane", None) or {}
             anchor = ([panes[k].canvas for k in ("A", "B") if k in panes]
                       or viewer)
+            def _at_end(vid_, _w=w, _v=viewer):
+                vs = _w._tree.vessels.get(vid_)
+                if vs is not None and vs.n >= 1 \
+                        and hasattr(_v, "_coro_show_point"):
+                    _v._coro_show_point(vs.points[-1])   # its distal end
+
             with AutoTrackProgress(self, name=name, anchor=anchor) as pg:
                 out = w.batch_extend(getattr(viewer, "_vol", None),
                                      getattr(viewer, "_dims", None),
                                      cancel=pg.cancelled,
                                      progress=pg.update, only=only,
-                                     mode=mode, ao_root=ao)
+                                     mode=mode, ao_root=ao,
+                                     on_line=_at_end)
         except Exception as exc:                         # noqa: BLE001
             traceback.print_exc()
             show_result(self, t("Auto-Track でエラーが発生しました: {e}",

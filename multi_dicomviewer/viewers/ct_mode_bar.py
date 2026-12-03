@@ -1030,6 +1030,11 @@ class CTModeBarMixin:
                 except Exception:                        # noqa: BLE001
                     pass
             self._ct_mode_sel = key
+            if hasattr(self, "_coronary_sync_ui"):
+                try:                     # the CPR rows go with the mode
+                    self._coronary_sync_ui()
+                except Exception:                        # noqa: BLE001
+                    pass
             if key == "lv":
                 self._ct_lv_unloaded = False     # an LV step: the LV is back
             # What each mode shows (data is always kept, only hidden):
@@ -1692,7 +1697,8 @@ class CTModeBarMixin:
                 pass
         self._refresh(reset_cam=False)
         self._territory_display = True
-        for fn in ("_cpr_mark_full_lv", "_refresh_tool_availability",
+        for fn in ("_coronary_sync_ui",          # the CPR rows go
+                   "_cpr_mark_full_lv", "_refresh_tool_availability",
                    "_terr_bar_sync", "_update_active_frames"):
             try:
                 getattr(self, fn)()

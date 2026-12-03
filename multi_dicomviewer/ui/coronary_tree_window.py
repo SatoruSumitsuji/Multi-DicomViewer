@@ -5014,7 +5014,8 @@ class CoronaryTreeWindow(SnapDock):
         return box["res"], list(log), "ok"
 
     def batch_extend(self, vol, dims, cancel=None, progress=None,
-                     only=None, mode="", ao_root=None) -> dict:
+                     only=None, mode="", ao_root=None,
+                     on_line=None) -> dict:
         """側枝抽出 (user 2026-11-25): every unconnected branch line (a few
         points at a branch's distal end) is traced PROXIMALLY until it meets
         another line of the tree; then it is connected there (FinTrace ◯).
@@ -5066,6 +5067,15 @@ class CoronaryTreeWindow(SnapDock):
                     # 状況 △ in the list as each line is done (user
                     # 2026-12-03: how far 一括自動延長 has got)
                     self._populate()
+                if mode == "all" and on_line is not None:
+                    # its distal end shown as each line is done (user
+                    # 2026-12-03)
+                    try:
+                        self._push_overlay()
+                        on_line(vid)
+                    except Exception:                    # noqa: BLE001
+                        import traceback
+                        traceback.print_exc()
                 continue
             v = tree.vessels.get(vid)
             if v is None or v.parent is not None:

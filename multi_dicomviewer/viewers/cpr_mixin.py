@@ -162,6 +162,49 @@ class CPRMixin:
                 self._coro_deselect_all()        # SaveNext: no line selected
         return ok
 
+    def _cpr_rows_on(self, mode, cpr) -> bool:
+        """The CPR rows (buttons + seek bar) shown? With a CPR session /
+        short axis, and kept after Save&Exit / Exit for as long as the CT
+        stays in CoronaryTreeモード (user 2026-12-03: the rows swapping on
+        each Exit resized the panes); they go when the mode is left."""
+        if mode or cpr:
+            self._cpr_rows_keep = True
+            return True
+        if not getattr(self, "_cpr_rows_keep", False):
+            return False
+        cur = getattr(self, "_ct_current_mode", None)
+        try:
+            now = cur() if callable(cur) else "coronary"
+        except Exception:                        # noqa: BLE001
+            now = "coronary"
+        if now == "coronary" and getattr(self, "_mode", "3D") == "3D":
+            return True
+        self._cpr_rows_keep = False
+        return False
+
+    def _coro_show_point(self, point) -> None:
+        """Bring the 3-D *point* to the image / crosshair centre of both
+        panes (orientation and zoom kept), no undo step — 一括自動延長 shows
+        each line's distal end as it is done (user 2026-12-03)."""
+        if getattr(self, "_image", None) is None \
+                or getattr(self, "_mode", "3D") != "3D":
+            return
+        p = np.asarray(point, float).reshape(3).copy()
+        if not (hasattr(self, "_center_camera")
+                and hasattr(self, "_clamp_center")):
+            if hasattr(self, "sync_center_on"):
+                self.sync_center_on(p)
+            return
+        self._center = p
+        self._clamp_center()
+        self._pc = {"A": self._center.copy(), "B": self._center.copy()}
+        self._view_initial = False
+        for k in ("A", "B"):
+            self._center_camera(k)
+        self._refresh()
+        for k in ("A", "B"):
+            self._redraw_meas(k)
+
     def _coro_deselect_all(self) -> None:
         """SaveNext / Save&Exit done (user 2026-12-02): the line just saved
         is no longer selected — 「選択CPR線なし」 (the list and the image)."""
@@ -4082,11 +4125,17 @@ class CPRMixin:
                 "pick": ((np.asarray(lu[0], float), float(lu[1]))
                          if lu is not None else None)}
             self._cpr_at_look = look
-            self._cpr_autotrack_hint(t(
-                "中心点補正 {k} / {n}：探索円（半径 {r:.0f} mm）の内腔候補 {c} 個"
-                "から、点のある内腔の中心へ（{mv:.1f} mm 移動）",
-                k=i + 1, n=n, r=float(rec["R"]),
-                c=len(rec.get("cands") or []), mv=float(rec["moved"])))
+            if rec.get("mode") == "depth":
+                self._cpr_autotrack_hint(t(
+                    "中心点補正 {k} / {n}：右ペインの線に垂直な線上で最も HU の"
+                    "高い点へ（{mv:.1f} mm 移動）",
+                    k=i + 1, n=n, mv=float(rec["moved"])))
+            else:
+                self._cpr_autotrack_hint(t(
+                    "中心点補正 {k} / {n}：探索円（半径 {r:.0f} mm）の内腔候補 {c} 個"
+                    "から、点のある内腔の中心へ（{mv:.1f} mm 移動）",
+                    k=i + 1, n=n, r=float(rec["R"]),
+                    c=len(rec.get("cands") or []), mv=float(rec["moved"])))
             self._refresh()
             wait(ms)
             # the yellow point put onto the lumen centre (the cyan +, hidden
@@ -4096,6 +4145,9 @@ class CPRMixin:
                 look["moved_to"] = np.asarray(out, float)
                 self._refresh()
                 self._cpr_autotrack_hint(t(
+                    "中心点補正 {k} / {n}：最も HU の高い点へ移動しました"
+                    "（{mv:.1f} mm）", k=i + 1, n=n, mv=float(rec["moved"]))
+                    if rec.get("mode") == "depth" else t(
                     "中心点補正 {k} / {n}：内腔の中心へ移動しました（{mv:.1f} mm）",
                     k=i + 1, n=n, mv=float(rec["moved"])))
                 wait(max(1, int(round(float(self.RECENTRE_HOLD_S) * 1000))))
@@ -4107,10 +4159,22 @@ class CPRMixin:
             if self._cpr is not c:
                 raise _Gone()
 
+        # the right pane's plane normal: each point moves along its
+        # viewing depth to the brightest point (user 2026-12-03)
+        depth = None
+        try:
+            if c.get("src") == "B" and not (
+                    getattr(self, "_vr_on", None) or {}).get("B"):
+                depth = np.asarray(self._axes_for("B")[2], float)
+                if float(np.linalg.norm(depth)) < 1e-9:
+                    depth = None
+        except Exception:                        # noqa: BLE001
+            depth = None
         self._cpr_recentre_busy = True
         try:
             new = centre_in_search(vol, tuple(float(d) for d in dims),
-                                   np.array(p3), np.array(T), on_point=show)
+                                   np.array(p3), np.array(T), on_point=show,
+                                   depth=depth)
         except _Gone:
             return None                          # the short-axis was left
         finally:

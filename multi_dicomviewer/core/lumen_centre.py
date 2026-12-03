@@ -254,9 +254,34 @@ def centre_points(vol, dims, P, T, R=3.5, h=0.1, find_mm=1.5, move_max=2.5,
     return out
 
 
+def depth_peak(im_line, S, L, h=0.1, bg=None):
+    """Index (i, j) of the brightest sample of a band image *im_line*
+    (S along the depth line x L across it, *h* mm apart), smoothed
+    (0.5 mm along, 0.3 mm across) so image noise does not pick the peak:
+    the lumen's brightest point is its middle. With *bg* the peak is
+    taken in the bright region (over half way from *bg* to the maximum)
+    nearest to the point (S = 0) — a neighbouring vessel on the same line
+    is never jumped to."""
+    sm = ndimage.gaussian_filter(np.asarray(im_line, float),
+                                 (0.5 / h, 0.3 / h), mode="nearest")
+    if bg is not None:
+        lab, n = ndimage.label(sm > 0.5 * (float(sm.max()) + float(bg)))
+        if n > 1:
+            S = np.asarray(S, float)
+            best, bd = 0, None
+            for k in range(1, n + 1):
+                ii = np.nonzero(lab == k)[0]
+                d = float(np.abs(S[ii]).min())
+                if bd is None or d < bd:
+                    best, bd = k, d
+            sm = np.where(lab == best, sm, -np.inf)
+    i, j = np.unravel_index(int(np.argmax(sm)), sm.shape)
+    return int(i), int(j), float(sm[i, j])
+
+
 def centre_in_search(vol, dims, P, T, R=5.0, h=0.1, near_mm=1.5,
                      move_max=2.5, big_mm=3.0, min_contrast=100.0,
-                     min_r=0.3, on_point=None):
+                     min_r=0.3, on_point=None, depth=None, lat_mm=0.8):
     """中心点補正 of the hand-placed points (user 2026-12-01: the logic seen
     as Auto-Track's): for every point of *P* (N, 3 world mm; tangents *T*)
     the section across its tangent is searched within Auto-Track's search
@@ -269,7 +294,16 @@ def centre_in_search(vol, dims, P, T, R=5.0, h=0.1, near_mm=1.5,
     at least *min_contrast* HU over the section's background with an
     inscribed radius of *min_r* mm or more (noise specks are not lumens).
     Only these points: none
-    added. *on_point(i, rec)* after each point: {"P", "R", "cands"
+    added.
+
+    *depth* (user 2026-12-03, takes priority): the right pane's plane
+    normal (3,). A point set on the right pane lies on the line across
+    the short axis perpendicular to that pane's line / dotted lines (its
+    viewing depth), so the point moves along THAT line (± *R* mm, a small
+    sideways slack of ± *lat_mm*) to its highest-HU point. A peak in a
+    chamber-sized region (inscribed radius > *big_mm*) or under
+    *min_contrast* moves nothing. Where the pane's plane is (nearly)
+    parallel to the section, the search above is used. *on_point(i, rec)* after each point: {"P", "R", "cands"
     [(centre, r)], "lumen" (centre, r) of the one taken or None, "out",
     "moved" (mm)}. Returns (N, 3)."""
     from scipy.ndimage import map_coordinates
@@ -301,6 +335,49 @@ def centre_in_search(vol, dims, P, T, R=5.0, h=0.1, near_mm=1.5,
         rec = {"P": P[i].copy(), "R": float(R), "cands": [], "lumen": None,
                "out": P[i].copy(), "moved": 0.0}
         bg = float(np.percentile(im[disc], 20))
+        dvec = None
+        if depth is not None:
+            nb = np.asarray(depth, float).reshape(3)
+            dd = nb - float(nb @ t) * t
+            if float(np.linalg.norm(dd)) >= 0.3 * (
+                    float(np.linalg.norm(nb)) or 1.0):
+                dvec = dd / float(np.linalg.norm(dd))
+        if dvec is not None:
+            rec["mode"] = "depth"
+            ev = np.cross(t, dvec)
+            S = np.arange(-R, R + 1e-9, h)
+            Lg = np.arange(-lat_mm, lat_mm + 1e-9, h)
+            SS, LL = np.meshgrid(S, Lg, indexing="ij")
+            Q2 = P[i] + SS[..., None] * dvec + LL[..., None] * ev
+            band = map_coordinates(
+                volf if volf is not None else vol,
+                [Q2[..., 2].ravel() / sz, Q2[..., 1].ravel() / sy,
+                 Q2[..., 0].ravel() / sx],
+                order=1, mode="nearest").reshape(SS.shape)
+            a_i, b_j, pk = depth_peak(band, S, Lg, h, bg)
+            rec["line"] = (P[i] - R * dvec, P[i] + R * dvec)
+            if pk - bg >= min_contrast:
+                tgt = P[i] + S[a_i] * dvec + Lg[b_j] * ev
+                # never into a chamber / the aorta: the bright region the
+                # peak lies in (on the section) must be vessel-sized
+                lab, _n = ndimage.label((im > 0.5 * (pk + bg)) & disc)
+                ga = float((tgt - P[i]) @ u)
+                gb = float((tgt - P[i]) @ v)
+                ia = int(round((ga + R) / h))
+                ib = int(round((gb + R) / h))
+                ok = True
+                if 0 <= ia < lab.shape[0] and 0 <= ib < lab.shape[1] \
+                        and lab[ia, ib] > 0:
+                    dt = ndimage.distance_transform_edt(lab == lab[ia, ib])
+                    ok = float(dt.max()) * h <= big_mm
+                if ok:
+                    out[i] = tgt
+                    rec["out"] = tgt.copy()
+                    rec["moved"] = float(np.linalg.norm(tgt - P[i]))
+                    rec["lumen"] = (tgt.copy(), 0.4)
+            if on_point is not None:
+                on_point(i, rec)
+            continue
         pk = float(im[near].max())
         if pk - bg >= min_contrast:
             lab, _n = ndimage.label((im > 0.5 * (pk + bg)) & disc)

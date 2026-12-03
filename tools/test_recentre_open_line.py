@@ -146,8 +146,11 @@ check("… paged to it, with the 5 mm search circle and the lumen taken",
       all(a is not None and abs(a["search"][1] - 5.0) < 1e-6
           and a["pick"] is not None for _i, a in looks),
       [a and (a["search"], a["pick"]) for _i, a in looks])
-check("… the other lumen shown as a candidate",
-      all(len(a["cands"]) >= 1 for _i, a in looks))
+# (user 2026-12-03) with the right pane an MPR each point moves along its
+# viewing depth (the line across the short axis perpendicular to that
+# pane's line / dotted lines) to the highest HU — no circle candidates
+check("… the right pane's depth line used (no circle candidates)",
+      all(len(a["cands"]) == 0 for _i, a in looks))
 check("first the yellow point and the cyan + apart (the + shown)",
       all(a is not None and a.get("cross") for _i, a in looks))
 check("then the yellow point put on the cyan + (the lumen centre) of each "
@@ -157,10 +160,12 @@ check("then the yellow point put on the cyan + (the lumen centre) of each "
           and abs(d[0] - pk[0]) < 0.05 and abs(d[1] - pk[1]) < 0.05
           for _ci, d, pk, cr in glides), glides)
 after = v._cpr_src_measure()["pts3d"]
-check("the points on the lumen centre, none added",
+check("the points moved along the depth (y) into the lumen, none added",
       res is not None and len(after) == 4
-      and all(abs(q[1] - 30.0) < 0.5 and abs(q[2] - 30.0) < 0.5
-              for q in after), after)
+      and all(abs(q[1] - 30.0) < 0.5 and abs(q[2] - 30.0) < 0.9
+              for q in after)
+      and all(abs(a[2] - b_[2]) < 0.9 for a, b_ in zip(after, before)),
+      after)
 check("… the look gone afterwards", v._cpr_at_look is None)
 _cl = np.asarray(v._cpr["cl"].points, float)
 _last = int(np.argmin(np.linalg.norm(_cl - np.asarray(after[-1]), axis=1)))
