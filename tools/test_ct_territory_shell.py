@@ -33,7 +33,8 @@ def check(name, ok, info=""):
         fails.append(name)
 
 
-NAMES = ("ct_mode_state", "ct_territory_compute", "ct_territory_show",
+NAMES = ("ct_mode_state", "ct_territory_compute", "_ct_territory_compute_impl",
+         "ct_territory_show",
          "_ct_territory_open", "ct_territory_left", "_full_lv_to_files")
 src = (ROOT / "multi_dicomviewer" / "ui" / "main_window.py").read_text(
     encoding="utf-8")

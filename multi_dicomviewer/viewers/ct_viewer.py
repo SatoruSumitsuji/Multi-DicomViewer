@@ -2962,6 +2962,11 @@ class _Pane:
         # mapped, DPI-settled window. (Windows/WGL; harmless no-op elsewhere.)
         if not self.canvas.isVisible():
             return
+        if getattr(self, "_batch_depth", 0) > 0:
+            # CTViewer._render_batch: drawn once when the batch ends
+            # (user 2026-12-03: a CPR confirm drew each pane ~40 times)
+            self._batch_dirty = True
+            return
         self.canvas.GetRenderWindow().Render()
 
 
@@ -21740,6 +21745,34 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             self._refresh(reset_cam=False)
         if not keep_view and self._cpr is not None:
             self._cpr.pop("fit_a", None)             # fitted; the user zooms
+
+    def _render_batch(self):
+        """A context: every pane render inside it is held and each pane
+        that wanted one is drawn ONCE at the end (nested batches: at the
+        outermost end). A multi-step action (CPR confirm = save + register
+        + overlay refresh + reopen) otherwise drew both panes dozens of
+        times (user 2026-12-03: 中心点補正 came slowly)."""
+        import contextlib
+
+        @contextlib.contextmanager
+        def _cm():
+            panes = [p for p in (self.pane.get("A"), self.pane.get("B"))
+                     if p is not None]
+            for p in panes:
+                p._batch_depth = getattr(p, "_batch_depth", 0) + 1
+            try:
+                yield
+            finally:
+                for p in panes:
+                    p._batch_depth = max(0, getattr(p, "_batch_depth", 1) - 1)
+                    if p._batch_depth == 0 and getattr(p, "_batch_dirty",
+                                                       False):
+                        p._batch_dirty = False
+                        try:
+                            p.render()
+                        except Exception:                # noqa: BLE001
+                            pass
+        return _cm()
 
     def _cam_of(self, k) -> dict:
         c = self.pane[k].ren.GetActiveCamera()

@@ -553,7 +553,11 @@ class CoronaryTree:
                     "dist": np.full(len(V), np.inf),
                     "code_to_vid": code_to_vid}
         if _KDTree is not None:
-            dist, nn = _KDTree(P).query(V, k=1)
+            kd = _KDTree(P)
+            try:                         # every core (user 2026-12-03: Calc
+                dist, nn = kd.query(V, k=1, workers=-1)   # slow to show)
+            except TypeError:            # an old SciPy without workers
+                dist, nn = kd.query(V, k=1)
         else:                            # pragma: no cover - fallback
             d2 = ((V[:, None, :] - P[None, :, :]) ** 2).sum(-1)
             nn = d2.argmin(1)

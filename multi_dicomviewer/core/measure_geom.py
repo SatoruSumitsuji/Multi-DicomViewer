@@ -147,7 +147,29 @@ def min_width(pts) -> float:
     return 0.0 if best == float("inf") else best
 
 
+#: smooth_closed results by (per_seg, points) — an LV border is redrawn many
+#: times with the same vertices (user 2026-12-03: Territory Calc computed
+#: each outline ~8 times); pure function → a cached copy is exact.
+_SMOOTH_CLOSED_CACHE: dict = {}
+_SMOOTH_CLOSED_MAX = 512
+
+
 def smooth_closed(pts, per_seg: int = 14):
+    """smooth_closed_calc with a small exact cache (same input → same list)."""
+    try:
+        key = (int(per_seg), tuple(tuple(float(c) for c in q) for q in pts))
+    except (TypeError, ValueError):
+        return smooth_closed_calc(pts, per_seg)
+    hit = _SMOOTH_CLOSED_CACHE.get(key)
+    if hit is None:
+        hit = smooth_closed_calc(pts, per_seg)
+        if len(_SMOOTH_CLOSED_CACHE) >= _SMOOTH_CLOSED_MAX:
+            _SMOOTH_CLOSED_CACHE.clear()
+        _SMOOTH_CLOSED_CACHE[key] = hit
+    return list(hit)
+
+
+def smooth_closed_calc(pts, per_seg: int = 14):
     """Smooth CLOSED curve through polygon *pts* (periodic centripetal
     Catmull-Rom). Interpolates every vertex; centripetal keeps corner
     overshoot tiny and loop-free. Purely the drawn outline — area / HU /
@@ -404,6 +426,26 @@ def major_minor(m):
         maj, mnr = (maj0, maj1), (min0, min1)
         da, db = dist(maj0, maj1), dist(min0, min1)
         return (maj, mnr, da, db) if da >= db else (mnr, maj, db, da)
+    # a polygon: the same vertices → the same answer (pure), cached
+    # (user 2026-12-03: an LV border's diameters were recomputed per redraw)
+    try:
+        key = tuple(tuple(float(c) for c in q) for q in m["pts"])
+    except (TypeError, ValueError):
+        return _major_minor_poly(m)
+    hit = _MAJOR_MINOR_CACHE.get(key)
+    if hit is None:
+        hit = _major_minor_poly(m)
+        if len(_MAJOR_MINOR_CACHE) >= _SMOOTH_CLOSED_MAX:
+            _MAJOR_MINOR_CACHE.clear()
+        _MAJOR_MINOR_CACHE[key] = hit
+    return hit
+
+
+_MAJOR_MINOR_CACHE: dict = {}
+
+
+def _major_minor_poly(m):
+    """major_minor of a polygon (not cached)."""
     # Measure on the SMOOTHED outline that is actually drawn (smooth_closed),
     # not the raw vertices: a smoothed/concave polygon departs from its raw
     # convex hull, so caliper endpoints taken off the raw hull floated off the

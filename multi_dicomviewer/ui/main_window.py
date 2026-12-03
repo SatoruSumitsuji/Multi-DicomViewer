@@ -2930,10 +2930,35 @@ class MainWindow(QMainWindow):
         self._open_series(se, pane)
         return True
 
+    def coronary_overlay_batch(self):
+        """A context: coronary_overlay_refresh calls inside it are merged
+        into ONE at the end (it always pushes the CURRENT tree state, so
+        only the last one shows). A CPR confirm refreshed 7 times (user
+        2026-12-03: 中心点補正 came slowly)."""
+        import contextlib
+
+        @contextlib.contextmanager
+        def _cm():
+            self._coro_ovl_hold = getattr(self, "_coro_ovl_hold", 0) + 1
+            try:
+                yield
+            finally:
+                self._coro_ovl_hold = max(
+                    0, getattr(self, "_coro_ovl_hold", 1) - 1)
+                if self._coro_ovl_hold == 0 and getattr(
+                        self, "_coro_ovl_pending", False):
+                    self._coro_ovl_pending = False
+                    self.coronary_overlay_refresh()
+        return _cm()
+
     def coronary_overlay_refresh(self) -> None:
         """Fan the Coronary Tree's current overlay spec out to every CT viewer
         so the vessel centrelines redraw. Called by the panel on any tree /
-        selection / visibility change, and after the source CT is shown."""
+        selection / visibility change, and after the source CT is shown.
+        Inside coronary_overlay_batch: done once at its end."""
+        if getattr(self, "_coro_ovl_hold", 0) > 0:
+            self._coro_ovl_pending = True
+            return
         w = getattr(self, "_corotree_win", None)
         # 案A: each loaded CT owns its own vessel tree. Push every pane the overlay
         # of the CT IT is showing (match its SeriesUID to a tree bundle), so a 2nd
@@ -3809,7 +3834,20 @@ class MainWindow(QMainWindow):
         """「Territory計算」 (CoronaryTreeモード): compute the perfusion territory
         for *viewer*'s CT from its in-session LV (a FullLv built in memory — no
         save needed), else the docked .FullLv.json, plus the coronary tree, then
-        enter the Territory review IN PLACE (no CT re-open)."""
+        enter the Territory review IN PLACE (no CT re-open). The panes are
+        drawn once and the overlay pushed once at the end (user 2026-12-03:
+        ~150 renders made the result slow to show)."""
+        import contextlib
+        with contextlib.ExitStack() as st:
+            batch = getattr(viewer, "_render_batch", None)
+            if callable(batch):
+                st.enter_context(batch())
+            ovl = getattr(self, "coronary_overlay_batch", None)
+            if callable(ovl):
+                st.enter_context(ovl())
+            return self._ct_territory_compute_impl(viewer)
+
+    def _ct_territory_compute_impl(self, viewer) -> bool:
         from PyQt6.QtWidgets import QMessageBox
         pane = self._pane_of_viewer(viewer)
         uid = (pane.shown_series_uid() or "") if pane is not None else ""

@@ -537,7 +537,20 @@ class CPRMixin:
         SaveNext does, then open the SAME line for editing again — selected
         in the Coronary Tree, its short axis kept where it was (rotation /
         position) — so more can be changed and saved. A cancelled / failed
-        save changes nothing."""
+        save changes nothing. The panes are drawn once at the end
+        (user 2026-12-03: ~40 renders per pane made 中心点補正 slow)."""
+        import contextlib
+        batch = getattr(self, "_render_batch", None)
+        shell = self.window() if hasattr(self, "window") else None
+        ovl = getattr(shell, "coronary_overlay_batch", None)
+        with contextlib.ExitStack() as st:
+            if callable(batch):
+                st.enter_context(batch())        # entered first, left last:
+            if callable(ovl):                    # the merged overlay refresh
+                st.enter_context(ovl())          # is drawn by the batch end
+            return self._cpr_save_edit_impl()
+
+    def _cpr_save_edit_impl(self) -> bool:
         evid = getattr(self, "_coro_edit_vid", "") or ""
         if not self._cpr_register_to_tree(rearm=False):
             return False
