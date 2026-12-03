@@ -1678,6 +1678,7 @@
   "アクティブなペインの表示を1行として取り込む": "Añade la vista del panel activo como una fila",
   "アンカーで揃える": "Alinear por ancla",
   "エラー": "error",
+  "エラーが発生したため記録しました（アプリはそのまま使えます）: {p}": "Se produjo un error y se registró (la aplicación sigue funcionando): {p}",
   "オフセットを適用しました — ": "Desfase aplicado — ",
   "オフセット手入力…": "Desfase manual…",
   "オンにして心腔(LV/RV)の内部をクリック → その血液プールを抽出し スナップ対象から除外（閉塞冠動脈が腔へ吸着するのを防止）。大動脈には使わないでください（近位冠動脈に漏れます）": "Actívelo y haga clic dentro de una cavidad cardíaca (LV/RV) → extrae ese pool sanguíneo y lo excluye de los objetivos de ajuste (evita que una coronaria ocluida se adhiera a la cavidad). No lo use en la aorta (se filtraría a la coronaria proximal).",

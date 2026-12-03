@@ -252,6 +252,14 @@ def main(argv: list[str]) -> int:
         return _restart()
 
     app = QApplication(argv)
+    # an uncaught Python error → a record in ~/.multi-dicomviewer/crash_logs
+    # and the app goes on (user 2026-12-03: PyQt6 ended the app — Qt6Core
+    # 0xc0000409 — and the error was lost with the terminal)
+    try:
+        from multi_dicomviewer.core import crash_log
+        crash_log.install()
+    except Exception:                                    # noqa: BLE001
+        crash_log = None
     app.setApplicationName(APP_NAME)
     app.setApplicationDisplayName(APP_NAME)
     _install_vtk_log_filter()               # silence the benign wglMakeCurrent spam
@@ -308,6 +316,15 @@ def main(argv: list[str]) -> int:
 
     initial = argv[1] if len(argv) > 1 else None
     win = MainWindow(initial_folder=initial)
+    if crash_log is not None:
+        def _crash_note(path, _w=win):
+            from multi_dicomviewer.i18n import t
+            try:
+                _w.statusBar().showMessage(t("エラーが発生したため記録しました（アプリはそのまま使えます）: {p}", p=path),
+                                           30000)
+            except Exception:                            # noqa: BLE001
+                pass
+        crash_log.set_notify(_crash_note)
 
     # Keep the splash up for at least _MIN_SPLASH_S, even if the import finished
     # sooner, then reveal the window and close the splash. singleShot(0) simply
