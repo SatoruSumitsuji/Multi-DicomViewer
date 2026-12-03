@@ -200,9 +200,14 @@ class CoronaryTree:
         uses whichever of the branch's TWO endpoints is nearest the parent as the
         proximal side — reversing the branch (points/ctrl) if that is its last
         point — so the direction comes out proximal→distal regardless of how it
-        was drawn."""
+        was drawn. A parent that would make a loop (the branch itself / a
+        line hanging on it) is refused: nothing changes, False returned
+        (user 2026-12-03: two lines each other's parent vanished from the
+        list). True when attached."""
         v = self.vessels[vid]
         p = self.vessels[parent]
+        if parent == vid or parent in self.descendants(vid):
+            return False
         if junction is None:
             df = np.linalg.norm(p.points - v.points[0], axis=1)
             dl = np.linalg.norm(p.points - v.points[-1], axis=1)
@@ -217,6 +222,54 @@ class CoronaryTree:
         v.junction = int(junction)
         v.role = "branch"
         self._set_anchor(vid)
+        return True
+
+    def reaches_root(self, vid: str) -> bool:
+        """True when *vid*'s parent chain ends at an LM / LAD / LCX / RCA
+        (a trunk itself too) — not at a loose line, a loop or a line that is
+        gone."""
+        seen = set()
+        v = self.vessels.get(vid)
+        while v is not None and v.vid not in seen:
+            seen.add(v.vid)
+            if v.role in ROOT_ROLES:
+                return True
+            if v.parent is None:
+                return False
+            v = self.vessels.get(v.parent)
+        return False
+
+    def repair_parents(self) -> list[str]:
+        """Undo a broken connection (user 2026-12-03): a line whose parent is
+        gone, a trunk (LM / LAD / LCX / RCA) with a parent, and lines that
+        are each other's parent (a loop — none of them reachable from a
+        trunk or the 未接続 group, so missing from the list yet drawn) get
+        no parent: they come back as 未接続 (their own branches stay on
+        them). Returns the vids changed."""
+        fixed = []
+        for vid, v in self.vessels.items():
+            if v.parent is None:
+                continue
+            if v.role in ROOT_ROLES or v.parent == vid \
+                    or v.parent not in self.vessels:
+                v.parent = None
+                v.junction = None
+                self._set_anchor(vid)
+                fixed.append(vid)
+        for vid in list(self.vessels):
+            # walk up from each line; a chain that comes back on itself is a
+            # loop → the line where it closes is let go
+            path, v = [], self.vessels[vid]
+            while v is not None and v.parent is not None:
+                if v.vid in path:
+                    v.parent = None
+                    v.junction = None
+                    self._set_anchor(v.vid)
+                    fixed.append(v.vid)
+                    break
+                path.append(v.vid)
+                v = self.vessels.get(v.parent)
+        return fixed
 
     # ------------------------------------------- connection anchor (3-D)
     #: an anchor this far (mm) from both ends of its branch is not trusted
@@ -409,17 +462,24 @@ class CoronaryTree:
         (within *snap_tol_mm*), reversing the branch so proximal = first. Repeats
         until no more attach (so multi-level D9→D9a resolves). Prior connections
         are kept, so it can be called again after loading more vessels. Returns
-        {connected:[vid…] newly attached, unconnected:[vid…] still loose}."""
+        {connected:[vid…] newly attached, unconnected:[vid…] still loose}.
+        Only a line whose chain reaches a trunk counts as connected (user
+        2026-12-03: a branch hung on a LOOSE line is not — the loose line
+        was attached to its own branch, a loop), and never a line below
+        the one attached."""
+        self.repair_parents()
         connected = set(self.roots())
         for vid, v in self.vessels.items():
-            if v.role not in ROOT_ROLES and v.parent is not None:
+            if v.role not in ROOT_ROLES and v.parent is not None \
+                    and self.reaches_root(vid):
                 connected.add(vid)                 # keep prior connections
         pending = self.unconnected()
         newly, changed = [], True
         while changed and pending:
             changed = False
             for vid in list(pending):
-                best = self._nearest_endpoint_to(vid, connected)
+                best = self._nearest_endpoint_to(
+                    vid, connected - set(self.descendants(vid)) - {vid})
                 if best is not None and best["dist"] <= snap_tol_mm:
                     if best["end"] == "last":       # near end is distal → flip
                         self.reverse_vessel(vid)
@@ -428,6 +488,7 @@ class CoronaryTree:
                     v.junction = int(best["junction"])
                     self._set_anchor(vid)
                     connected.add(vid)
+                    connected.update(self.descendants(vid))   # now on the tree
                     pending.remove(vid)
                     newly.append(vid)
                     changed = True
@@ -673,6 +734,7 @@ class CoronaryTree:
                 tree.ao_root = np.asarray(ao, float).reshape(3)
             except (TypeError, ValueError):
                 tree.ao_root = None
+        tree.repair_parents()                    # a saved loop / lost parent
         return tree
 
 

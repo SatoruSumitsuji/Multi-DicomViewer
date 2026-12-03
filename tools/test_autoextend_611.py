@@ -239,8 +239,24 @@ check("all: targets = the × lines (not ◯ r, not △ t)",
       sorted(targets) == ["a", "c"], targets)
 calls.clear()
 script[:] = []
+seen_rows = []
+_pop0 = w._populate
+
+
+def _pop_spy():
+    _pop0()
+    seen_rows.append({x: (w._item_for_vid(x).text(ctw._C_FIN)
+                          if w._item_for_vid(x) is not None else "")
+                      for x in ("a", "c")})
+
+
+w._populate = _pop_spy
 out = w.batch_extend(VOL, DIMS, only=targets, mode="all", ao_root=AO)
+w._populate = _pop0
 check("all: both lines ran", len(out["done"]) == 2, out["done"])
+check("all: the list shows △ line by line (1st △ while the 2nd is ×)",
+      any(r[targets[0]] == "△" and r[targets[1]] == "×"
+          for r in seen_rows), seen_rows)
 check("all: each 状況 △",
       tree.vessels["a"].auto_ext and tree.vessels["c"].auto_ext
       and not tree.vessels["a"].fin_traced)

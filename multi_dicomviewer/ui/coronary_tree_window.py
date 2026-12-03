@@ -1941,6 +1941,12 @@ class CoronaryTreeWindow(SnapDock):
         # LCX / RCA, a line registered or re-saved, a tree loaded)
         for _b in self._by_uid.values():
             try:
+                # a loop / a lost parent → 未接続 again (user 2026-12-03:
+                # such lines were drawn but missing from the list)
+                _b["tree"].repair_parents()
+            except Exception:                            # noqa: BLE001
+                pass
+            try:
                 _b["tree"].orient_roots()
             except Exception:                            # noqa: BLE001
                 pass
@@ -5056,6 +5062,10 @@ class CoronaryTreeWindow(SnapDock):
                                       cancel, progress, out, logs, b)
                 if out["cancelled"]:
                     break
+                if self._ext_opts.get("mark") and len(todo) > 1:
+                    # 状況 △ in the list as each line is done (user
+                    # 2026-12-03: how far 一括自動延長 has got)
+                    self._populate()
                 continue
             v = tree.vessels.get(vid)
             if v is None or v.parent is not None:
