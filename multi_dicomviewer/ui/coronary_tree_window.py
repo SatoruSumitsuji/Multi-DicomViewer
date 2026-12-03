@@ -146,6 +146,19 @@ _COL_DEFAULT_W = {_C_ROLE: 76, _C_EXCL: 64, _C_BR: 76,
 _HIDDEN_COLS = (_C_BR,)
 #: AutoTrace / FinTrace cell marks
 _MARK_YES, _MARK_NO = "◯", "×"
+#: 状況 △ (user 2026-12-03): extended by 一括自動延長, not checked yet
+_MARK_AUTO = "△"
+
+
+class _VesselList(QTreeWidget):
+    """The vessel list: a left-click selects as usual; a RIGHT-click only
+    opens the menu — the selection stays as it is (user 2026-12-03)."""
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.MouseButton.RightButton:
+            e.accept()
+            return
+        super().mousePressEvent(e)
 #: ui_state key of the folded columns (v2: FinTrace inserted → indices moved)
 _FOLD_KEY = "corotree_folded_cols5"   # v5: AutoTrace removed
 _COL_FOLDED_W = 20
@@ -589,12 +602,20 @@ class CoronaryTreeWindow(SnapDock):
                "未接続で追加（元の .cpr.json ファイルは変更しません）。"
                "FixName があればファイル名を「血管名 + FixName」に更新します"),
              self._folder_update, False),
+            (t("一括自動延長"),
+             t("一括自動延長：状況が × の CPR 線すべてに自動延長（近位端から、"
+               "続けて遠位端から Auto-Track）を順に行います。途中の確認・警告は"
+               "出しません。終わった線の状況は △（自動延長済み・未確認）になります。"
+               "1本ずつ確認・修正して SaveNext（◯）にしてください"),
+             self._batch_all_clicked, False),
             (t("接続"), t("読み込んだ枝を最近接端点で接続 (5mm以内)"),
              self._connect, False),
             (t("全消去"), t("全ての血管を消去 (.cpr.json は残る)"),
              self._clear_all, False),
         ])
-        self._connect_btn = cpr_btns[1]
+        self._batch_all_btn = cpr_btns[1]
+        self._batch_all_btn.setStyleSheet(_CONNECT_OUTLINE_CSS)  # stands out
+        self._connect_btn = cpr_btns[2]
         self._connect_btn.setStyleSheet(_CONNECT_OUTLINE_CSS)   # stands out
         self._rename_btn = self._bulk_auto_btn = self._bulk_undo_btn = None
         # FixName row: ONE FixName for the whole tree (e.g. @030) — the files
@@ -687,7 +708,7 @@ class CoronaryTreeWindow(SnapDock):
         split = QSplitter(Qt.Orientation.Vertical)
         outer.addWidget(split, 1)
 
-        self._tree_w = QTreeWidget()
+        self._tree_w = _VesselList()
         self._tree_w.setColumnCount(_N_COLS)
         # Vessel, Role, Excl., Branches, FinTrace, Myocardium.
         # (user 2026-11-30: 分岐 → 種類, FinTrace → 状況)
@@ -1017,6 +1038,8 @@ class CoronaryTreeWindow(SnapDock):
         out = {"auto_traced": bool(getattr(v, "auto_traced", False))}
         if getattr(v, "fin_traced", False):
             out["fin_traced"] = True
+        if getattr(v, "auto_ext", False):
+            out["auto_ext"] = True
         if getattr(v, "excluded", False):
             out["territory_excluded"] = True
         if getattr(v, "ctrl_manual", None) is not None:
@@ -1666,6 +1689,7 @@ class CoronaryTreeWindow(SnapDock):
             v.auto_traced = bool(data.get("auto_traced"))
         # The file is the record of FinTrace (◯ writes the key, × removes it).
         v.fin_traced = bool(data.get("fin_traced"))
+        v.auto_ext = bool(data.get("auto_ext"))      # 状況 △
         v.excluded = bool(data.get("territory_excluded"))
         # Draw(範囲内) / (延長): the file is the record (側枝抽出 clears pending)
         md = data.get("draw_mode")
@@ -1772,7 +1796,9 @@ class CoronaryTreeWindow(SnapDock):
         self._refresh_rename_btn()
 
     def _fin_text(self, v) -> str:
-        return _MARK_YES if getattr(v, "fin_traced", False) else _MARK_NO
+        if getattr(v, "fin_traced", False):
+            return _MARK_YES
+        return _MARK_AUTO if getattr(v, "auto_ext", False) else _MARK_NO
 
     def _make_item(self, vid: str) -> QTreeWidgetItem:
         v = self._tree.vessels[vid]
@@ -1791,8 +1817,10 @@ class CoronaryTreeWindow(SnapDock):
         it.setForeground(0, QColor(self._root_color(self._root_role(vid))))
         for c, on in ((_C_FIN, getattr(v, "fin_traced", False)),):
             it.setTextAlignment(c, int(Qt.AlignmentFlag.AlignCenter))
-            it.setForeground(c, QColor("#1a7f37" if on else "#b00000"))
-        it.setToolTip(_C_FIN, t("状況：◯ = 完了（自動延長・中心点補正をしない）、× = 未完了（自動延長・中心点補正をする）。◯ / × は手で切り替えます：ダブルクリック、複数行は Shift/Ctrl で選んで右クリック"))
+            it.setForeground(c, QColor(
+                "#1a7f37" if on else ("#c26a00" if getattr(
+                    v, "auto_ext", False) else "#b00000")))
+        it.setToolTip(_C_FIN, t("状況：◯ = 完了、△ = 一括自動延長済み・未確認、× = 未完了（一括自動延長・中心点補正の対象は × だけ）。手で切り替えます：ダブルクリック（△ / × → ◯、◯ → ×）、複数行は Shift/Ctrl で選んで右クリック"))
         it.setToolTip(_C_NAME, self._junction_text(vid))   # where it hangs
         it.setCheckState(_C_EXCL, Qt.CheckState.Checked
                          if getattr(v, "excluded", False)
@@ -2081,6 +2109,18 @@ class CoronaryTreeWindow(SnapDock):
                 _walk(ch)
         _walk(self._tree_w.invisibleRootItem())
         return out
+
+    def _batch_all_clicked(self) -> None:
+        """「一括自動延長」 (user 2026-12-03, 6.1.0): every × line of this CT
+        extended (近位 → 遠位) one after another, no question / warning on
+        the way; each then 状況 △. Runs on the CT viewer of this tree."""
+        v = self._source_viewer()
+        sh = self._shell
+        if v is None or sh is None or not hasattr(sh,
+                                                  "coronary_batch_extend"):
+            self._tell(t("一括自動延長：このツリーの CT を 3D 表示で開いてください。"))
+            return
+        sh.coronary_batch_extend(v, mode="all")
 
     def batch_next_vid(self) -> str:
         """自動延長 one line at a time (user 2026-12-01): the top-most line
@@ -4580,6 +4620,9 @@ class CoronaryTreeWindow(SnapDock):
         "existing": "既存の CPR 線に到達（終点をその線上に置きました）",
         "fork": "分岐（進む内腔を選んでください）",
         "timeout": "時間切れ（この線の追跡が終わらなかった）",
+        "points": "点数の上限（50点）に到達",
+        "no_ao": "Ao基部点が未設定（近位は省略）",
+        "start_on_line": "始点が他の線の上（近位は省略）",
         "error": "エラー"}
 
     @classmethod
@@ -4806,8 +4849,10 @@ class CoronaryTreeWindow(SnapDock):
         (中心点補正 draws / corrects them). [("extend", vid)]."""
         # (user 2026-11-30, later: 種類 removed) every line with 状況 × —
         # ◯ lines are left alone; a line not drawn yet is drawn first
+        # △ (一括自動延長 done, user 2026-12-03) is left out too
         return [("extend", vid) for vid, v in self._tree.vessels.items()
-                if not getattr(v, "fin_traced", False) and v.n >= 1]
+                if not getattr(v, "fin_traced", False)
+                and not getattr(v, "auto_ext", False) and v.n >= 1]
 
     def batch_jobs(self) -> list:
         """自動延長's lines in order (batch_plans). The older jobs — a
@@ -4883,7 +4928,7 @@ class CoronaryTreeWindow(SnapDock):
         return box["res"], list(log), "ok"
 
     def batch_extend(self, vol, dims, cancel=None, progress=None,
-                     only=None) -> dict:
+                     only=None, mode="", ao_root=None) -> dict:
         """側枝抽出 (user 2026-11-25): every unconnected branch line (a few
         points at a branch's distal end) is traced PROXIMALLY until it meets
         another line of the tree; then it is connected there (FinTrace ◯).
@@ -4894,17 +4939,31 @@ class CoronaryTreeWindow(SnapDock):
         responsive) with a time limit (BATCH_LINE_TIMEOUT_S): a line that
         does not finish is given up (×, "timeout") and the next one runs.
         {"done": [{vid, name, reached, added_mm, stop, parent}],
-        "cancelled", "changed": {vid: old path}}."""
+        "cancelled", "changed": {vid: old path}}.
+
+        *mode* (user 2026-12-03, 6.1.0): "one" = 自動延長 of the line *only*
+        [vid] whatever its 状況; "all" = 一括自動延長 of every × line, each
+        then 状況 △. Both trace from the START (toward *ao_root*, the Ao
+        基部点) first, then from the END — each direction at most
+        AUTOTRACK_MAX_PTS points, the trunk only."""
         from multi_dicomviewer.core.cpr_autoextend import (save_log,
                                                            trace_to_tree)
-        out = {"done": [], "cancelled": False, "changed": {}, "log_path": ""}
+        out = {"done": [], "cancelled": False, "changed": {}, "log_path": "",
+               "mode": mode}
         if vol is None or dims is None:
             return out
         tree = self._tree
         b = self._bundle()
         todo = self.batch_jobs()
-        if only is not None:                 # 自動延長: one line (2026-12-01)
+        if mode == "one":
+            todo = [("extend", x) for x in (only or [])
+                    if x in tree.vessels and tree.vessels[x].n >= 1]
+        elif only is not None:               # 自動延長: one line (2026-12-01)
             todo = [j for j in todo if j[1] in set(only)]
+        self._ext_opts = ({"proximal": True, "mark": mode == "all",
+                           "ao": (None if ao_root is None
+                                  else tuple(map(float, ao_root)))}
+                          if mode in ("one", "all") else {})
         logs = []
         for k, (kind, vid) in enumerate(todo):
             if cancel is not None and cancel():
@@ -4990,6 +5049,7 @@ class CoronaryTreeWindow(SnapDock):
                                 "stop": r.stop, "parent": parent})
             if out["cancelled"]:
                 break
+        self._ext_opts = {}
         try:
             out["log_path"] = save_log(logs) if logs else ""
         except Exception:                                # noqa: BLE001
@@ -5128,13 +5188,29 @@ class CoronaryTreeWindow(SnapDock):
         old_ctrl = np.asarray(v.ctrl, float) if v.ctrl is not None else None
         self._set_vessel_ctrl(tree, vid, ctrl)
         at_branches = []
-        if kind == "extend":
+        opts = getattr(self, "_ext_opts", None) or {}
+        if kind == "extend" and opts.get("proximal"):
+            # 自動延長 / 一括自動延長 (user 2026-12-03): from the START first
+            # (toward the Ao 基部点 — it stops on another line, a sudden
+            # widening or the aorta), then from the END as before
+            pr = self._batch_proximal(vol, dims, vid, ctrl, sp, k, n, cancel,
+                                      progress, logs, v.name, others,
+                                      opts.get("ao"))
+            rec["prox_mm"] = pr["mm"]
+            rec["prox_stop"] = pr["stop"]
+            if pr["ctrl"] is not None and len(pr["ctrl"]) >= 2:
+                ctrl = pr["ctrl"]
+                self._set_vessel_ctrl(tree, vid, ctrl)
+            if pr["stop"] == "cancel":
+                out["cancelled"] = True
+        if kind == "extend" and not out["cancelled"]:
             # the same as Auto-Track on the line (user 2026-11-30): from its
             # distal end, the normal strength, ends ON another tree line it
             # meets, side branches traced too (registered as 延長 lines
             # below), and from the stop section once more by itself
             at = self._batch_autotrack(vol, dims, vid, ctrl, sp, k, n,
-                                       cancel, progress, logs, v.name)
+                                       cancel, progress, logs, v.name,
+                                       trunk_only=bool(opts))
             rec["added_mm"] = at["mm"]
             rec["stop"] = at["stop"]
             rec["met"] = at["met"]
@@ -5154,7 +5230,11 @@ class CoronaryTreeWindow(SnapDock):
                           else True)
         v.batch_pending = False
         # 状況 is not judged automatically (user 2026-11-30): left as it was
-        # (×) — the user sets ◯ by hand
+        # (×) — the user sets ◯ by hand; 一括自動延長: △ (user 2026-12-03)
+        if opts.get("mark") and not out["cancelled"] \
+                and rec["stop"] not in ("error", "timeout"):
+            v.auto_ext = True
+            rec["auto_ext"] = True
         if old_ctrl is not None and not getattr(v, "auto_traced", False) \
                 and v.ctrl_manual is None:
             v.ctrl_manual = old_ctrl             # the user's points (undo)
@@ -5170,6 +5250,10 @@ class CoronaryTreeWindow(SnapDock):
                 nd["fin_traced"] = True
             else:
                 nd.pop("fin_traced", None)
+            if getattr(v, "auto_ext", False):
+                nd["auto_ext"] = True            # 状況 △
+            else:
+                nd.pop("auto_ext", None)
             if v.ctrl_manual is not None:
                 nd["ctrl_manual"] = np.asarray(v.ctrl_manual,
                                                float).round(4).tolist()
@@ -5188,20 +5272,49 @@ class CoronaryTreeWindow(SnapDock):
                 out["changed"][nv_id] = b["paths"].get(nv_id, "") or ""
         out["done"].append(rec)
 
+    def _batch_proximal(self, vol, dims, vid, ctrl, sp, k, n, cancel,
+                        progress, logs, name, others, ao) -> dict:
+        """自動延長's first pass (user 2026-12-03): line *vid* traced on from
+        its START (the line turned round, traced toward the Ao 基部点 *ao*,
+        turned back). Not run when the Ao 基部点 is not set or the start
+        lies on another line already (a branch on its parent). {"ctrl"
+        (start → end, None = unchanged), "mm", "stop"}."""
+        v = self._tree.vessels[vid]
+        C = np.asarray(ctrl, float)
+        if ao is None:
+            return {"ctrl": None, "mm": 0.0, "stop": "no_ao"}
+        if v.parent is not None:
+            return {"ctrl": None, "mm": 0.0, "stop": "start_on_line"}
+        for _o, P in others:
+            P = np.asarray(P, float)
+            if len(P) and float(np.linalg.norm(
+                    P - C[0], axis=1).min()) <= self.PLAN_CONNECT_MM:
+                return {"ctrl": None, "mm": 0.0, "stop": "start_on_line"}
+        at = self._batch_autotrack(vol, dims, vid, C[::-1].copy(), sp, k, n,
+                                   cancel, progress, logs, name,
+                                   trunk_only=True, ao_root=ao)
+        pts = at["ctrl"]
+        return {"ctrl": (None if pts is None else np.asarray(pts,
+                                                             float)[::-1]),
+                "mm": at["mm"], "stop": at["stop"]}
+
     def _batch_autotrack(self, vol, dims, vid, ctrl, sp, k, n, cancel,
-                         progress, logs, name) -> dict:
+                         progress, logs, name, trunk_only=False,
+                         ao_root=None) -> dict:
         """自動延長's Auto-Track on line *vid* (edit points *ctrl*, start →
         end): core.cpr_autoextend.extend_vessel with manual_params — as the
         image's Auto-Track — stopping ON another line of the tree it meets
         (LineStops); a stop that is not a cancel / a line met / the length
         limit is tried once more from the stop section (3 mm on), kept only
         when that gets further. {"ctrl", "mm", "stop", "met", "branches"}."""
-        from multi_dicomviewer.core.cpr_autoextend import (LineStops,
+        from multi_dicomviewer.core.cpr_autoextend import (AUTOTRACK_MAX_PTS,
+                                                           LineStops,
                                                            end_on_line,
                                                            extend_vessel,
                                                            manual_params,
                                                            stop_detail)
         lines = self._stop_lines_of(self._tree, vid)
+        cap = int(AUTOTRACK_MAX_PTS)             # 点数の上限 (2026-12-03)
 
         def prog_e(*a):
             if progress is not None and len(a) >= 3:
@@ -5211,7 +5324,7 @@ class CoronaryTreeWindow(SnapDock):
                 except (TypeError, ValueError):
                     pass
 
-        def run(base, guided):
+        def run(base, guided, maxp=cap):
             met = {}
 
             def job(cc, pp, lg, _b=np.asarray(base, float)):
@@ -5225,7 +5338,10 @@ class CoronaryTreeWindow(SnapDock):
                             return False
                     return not cc()
                 return extend_vessel(vol, dims, _b,
-                                     prm=manual_params(ctrl_mm=sp),
+                                     prm=manual_params(
+                                         ctrl_mm=sp, max_pts=int(maxp),
+                                         trunk_only=bool(trunk_only),
+                                         ao_root=ao_root),
                                      cancel=cc, progress=pp,
                                      on_step=on_step, guided=guided, log=lg)
             res, lg, how = self._run_line(job, cancel, prog_e,
@@ -5242,6 +5358,8 @@ class CoronaryTreeWindow(SnapDock):
                 add = np.asarray(res.trunk.ctrl, float)[1:]
                 mm = float(np.linalg.norm(np.diff(res.trunk.path, axis=0),
                                           axis=1).sum())
+            if len(add) > cap:                   # 点数の上限
+                add = add[:cap]
             if met.get("Q") is not None:
                 add = end_on_line(add, met["Q"])
             pts = base + [list(map(float, q)) for q in add]
@@ -5257,11 +5375,14 @@ class CoronaryTreeWindow(SnapDock):
         pts, mm = compose(base, res, met)
         branches = list(res.branches or [])
         q = (stop_detail(lg) or {}).get("q")
+        left = cap - (len(pts) - len(base)) - 1  # the retry's own budget
         if (q is not None and stop not in ("cancel", "existing", "reached",
-                                           "length", "timeout", "error")
+                                           "length", "timeout", "error",
+                                           "aorta", "points")
+                and left > 0
                 and not (cancel is not None and cancel())):
             base2 = np.vstack([pts, np.asarray(q, float)[None]])
-            res2, met2, _lg2, how2 = run(base2, True)
+            res2, met2, _lg2, how2 = run(base2, True, left)
             got = res2 is not None and (
                 met2.get("Q") is not None or res2.branches
                 or (res2.trunk is not None and len(res2.trunk.ctrl) > 1))
@@ -5287,8 +5408,10 @@ class CoronaryTreeWindow(SnapDock):
         before their branches."""
         tree = self._tree
         # every line with 状況 × (user 2026-11-30, later: 種類 removed)
+        # △ (一括自動延長 done = centred already, user 2026-12-03): left out
         vids = [vid for vid, v in tree.vessels.items()
-                if not v.fin_traced and v.n >= 2]
+                if not v.fin_traced and not getattr(v, "auto_ext", False)
+                and v.n >= 2]
         return sorted(vids, key=lambda x: len(tree.ancestors(x)))
 
     #: 中心点補正's live view: each point stays on screen this long (s)
@@ -5532,7 +5655,42 @@ class CoronaryTreeWindow(SnapDock):
         return np.vstack([ctrl, tail]) if len(tail) else ctrl
 
     @classmethod
+    def extend_text(cls, out) -> str:
+        """自動延長 / 一括自動延長's result (user 2026-12-03): per line the
+        proximal and the distal extension with where each stopped."""
+        done = out.get("done") or []
+        mode = out.get("mode")
+        L = []
+        if mode == "all":
+            L.append(t("一括自動延長：状況 × の {n} 本を近位端・遠位端から延長しました。"
+                       "終わった線の状況は △ です（確認・修正して SaveNext で ◯）。",
+                       n=len(done)))
+        if out.get("cancelled"):
+            L.append(t("（停止しました。残りの線は未処理です）"))
+        cap_hit = []
+        for d in done:
+            ps = d.get("prox_stop", "")
+            L.append(("△ " if d.get("auto_ext") else "- ") + t(
+                "「{n}」 近位 {a:.0f} mm（{s}）／ 遠位 {b:.0f} mm（{u}）",
+                n=d["name"], a=float(d.get("prox_mm", 0.0) or 0.0),
+                s=cls.stop_text(ps) if ps else "—",
+                b=float(d.get("added_mm", 0.0) or 0.0),
+                u=cls.stop_text(d.get("stop", ""))))
+            if "points" in (ps, d.get("stop")):
+                cap_hit.append(d["name"])
+        if cap_hit and mode == "one":
+            L.append("")
+            L.append(t("⚠ 点数の上限（{k}点）に達したため止めました。心腔・心耳などに"
+                       "迷い込んでいないか、短軸で確認してください。", k=50))
+        if mode == "one" and done and not out.get("cancelled"):
+            L.append(t("遠位端で止まりました。止まった位置を確認し、必要なら点を"
+                       "修正して Auto-Track を再施行してください。"))
+        return "\n".join(L)
+
+    @classmethod
     def batch_extend_text(cls, out) -> str:
+        if out.get("mode") in ("one", "all"):
+            return cls.extend_text(out)
         done = out.get("done") or []
         plans = [d for d in done if d.get("kind") in ("range", "extend")]
         done = [d for d in done if d.get("kind") not in ("range", "extend")]
@@ -5937,10 +6095,13 @@ class CoronaryTreeWindow(SnapDock):
             if v is None:
                 continue
             v.fin_traced = True
+            v.auto_ext = False                   # ◯: △ no longer
             path = b["paths"].get(vid, "") or ""
             d = self._read_cpr(path) if path else None
-            if d is not None and not d.get("fin_traced"):
+            if d is not None and (not d.get("fin_traced")
+                                  or d.get("auto_ext")):
                 d["fin_traced"] = True
+                d.pop("auto_ext", None)
                 self._write_cpr(path, d)
             self._populate()
             self.treeChanged.emit()
@@ -5958,13 +6119,16 @@ class CoronaryTreeWindow(SnapDock):
             if v is None:
                 continue
             v.fin_traced = bool(on)
+            v.auto_ext = False                   # set by hand: △ no longer
             path = b["paths"].get(vid, "") or ""
             d = self._read_cpr(path) if path else None
-            if d is not None and bool(d.get("fin_traced")) != bool(on):
+            if d is not None and (bool(d.get("fin_traced")) != bool(on)
+                                  or d.get("auto_ext")):
                 if on:
                     d["fin_traced"] = True
                 else:
                     d.pop("fin_traced", None)
+                d.pop("auto_ext", None)
                 self._write_cpr(path, d)
             n += 1
         if n:

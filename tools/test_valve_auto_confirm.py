@@ -201,6 +201,9 @@ class SetHost(Host):
     def _cpr_branch_redo(self):
         return False
 
+    def _coro_bg_view_only(self):         # (CTModeBarMixin: 背景心臓 shown)
+        return False
+
     def _lv_on_valve_changed(self, w):
         self.changed.append(w)
 

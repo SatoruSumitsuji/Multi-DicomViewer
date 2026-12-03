@@ -55,6 +55,12 @@ import numpy as np
 #: as their own lines. Off (user 2026-11-30: 「なし」): the trunk is traced
 #: as before, the branches it passes are not registered.
 AUTO_SIDE_BRANCHES = False
+
+#: 点数の上限 (user 2026-12-03, 6.1.0): one Auto-Track run adds at most
+#: this many edit points in one direction — a trace lost in a chamber /
+#: the atrial appendage stops there (自動延長 (1 line) / the short-axis
+#: Auto-Track warn; 一括自動延長 goes on with the next line).
+AUTOTRACK_MAX_PTS = 50
 from scipy import ndimage
 
 
@@ -183,6 +189,9 @@ class ExtendParams:
     aorta_radius_mm: float = 10.0
     aorta_check_mm: float = 24.0   # ball radius round the centre (check)
     aorta_near_mm: float = 60.0    # checked only this near the Ao 基部点
+    # 点数の上限 (user 2026-12-03): the trunk stops once it is long enough
+    # for this many edit points (ctrl_mm apart; 0 = no limit) → "points"
+    max_pts: int = 0
 
 
 def manual_params(**kw) -> ExtendParams:
@@ -1026,6 +1035,10 @@ class _Tracer:
                 break
             if length >= prm.max_len_mm or self.total >= prm.max_total_mm:
                 stop = "length"
+                break
+            if (prm.max_pts > 0 and depth == 0
+                    and length >= prm.max_pts * prm.ctrl_mm):
+                stop = "points"                  # 点数の上限
                 break
             if lumen - self.bg < prm.min_contrast_hu:
                 stop = "contrast"

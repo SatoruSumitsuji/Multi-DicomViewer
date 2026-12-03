@@ -4732,16 +4732,23 @@ class MainWindow(QMainWindow):
                         f=os.path.basename(folder)))
         return out
 
-    def coronary_batch_extend(self, viewer):
-        """「自動延長」 on *viewer* (user 2026-11-30; was 側枝抽出): every
-        種類 延長 line with 状況 × of its CT's tree extended from its end
-        by the Auto-Track (CoronaryTreeWindow.batch_extend); the result in
-        one dialog."""
+    def coronary_batch_extend(self, viewer, mode: str = "one"):
+        """「自動延長」 (mode "one", the button under the images) / 「一括自動延長」
+        (mode "all", the CoronaryTree tab) on *viewer* (user 2026-12-03,
+        6.1.0). "one": the line selected / being edited — saved first when
+        open — traced on from its START (toward the Ao 基部点: it stops on
+        another line, a sudden widening or the aorta, no question), then
+        from its END; the result shown (the distal stop, the point limit
+        warned) and the line opened at its end. "all": every 状況 × line in
+        turn with no question / warning, each 状況 △; one summary at the
+        end. The Ao 基部点 is asked for first when not set — set, it goes on
+        by itself."""
         w = getattr(self, "_corotree_win", None)
         if w is None or not hasattr(w, "batch_extend"):
             return None
         from multi_dicomviewer.ui.autotrack_progress import (
             AutoTrackProgress, show_result)
+        name = t("自動延長") if mode == "one" else t("一括自動延長")
         try:
             pane = self._pane_of_viewer(viewer)
             uid = (pane.shown_series_uid() or "") if pane is not None else ""
@@ -4751,36 +4758,70 @@ class MainWindow(QMainWindow):
                 w._use_uid(u)
         except Exception:                                # noqa: BLE001
             pass
-        n = len(w.batch_targets_to_tree())
-        if not n:
-            show_result(self, t("自動延長：状況が × の CPR 線が"
-                                "ありません。"), ok=False)
-            return None
-        # one line at a time, from the top of the list (user 2026-12-01):
-        # when its Auto-Track stops, the user has it back (its short-axis
-        # opened at the end); the next press runs the next line
-        vid1 = w.batch_next_vid() if hasattr(w, "batch_next_vid") else ""
-        only = [vid1] if vid1 else None
+        ev = getattr(viewer, "_coro_edit_vid", "") or ""
+        if mode == "one":
+            vid1 = ev or (w.selected_vid() if hasattr(w, "selected_vid")
+                          else "") or ""
+            if not vid1 or vid1 not in w._tree.vessels:
+                show_result(self, t("自動延長：対象の CPR 線を選択してください"
+                                    "（血管リストで選択、または編集中の線）。"),
+                            ok=False)
+                return None
+            only = [vid1]
+        else:
+            if ev:
+                show_result(self, t("一括自動延長：線の編集中です。編集を終了して"
+                                    "（SaveNext / Save&Exit）から押してください。"),
+                            ok=False)
+                return None
+            only = list(w.batch_targets_to_tree())
+            if not only:
+                show_result(self, t("一括自動延長：状況が × の CPR 線が"
+                                    "ありません。"), ok=False)
+                return None
+            vid1 = ""
+        # the Ao 基部点 first (user 2026-12-03): asked for, then this goes on
+        if hasattr(viewer, "_coro_ao_root") and viewer._coro_ao_root() is None:
+            if hasattr(viewer, "_coro_ao_require") \
+                    and not viewer._coro_ao_require():
+                if getattr(viewer, "_coro_ao_pick", False):
+                    viewer._coro_ao_then = (
+                        lambda _v=viewer, _m=mode:
+                        self.coronary_batch_extend(_v, _m))
+                    try:
+                        self.statusBar().showMessage(t(
+                            "まず Ao基部点を設定してください（画像を左クリック）。"
+                            "設定すると{n}を続けます。", n=name), 60000)
+                    except Exception:                    # noqa: BLE001
+                        pass
+                return None
+        ao = viewer._coro_ao_root() if hasattr(viewer, "_coro_ao_root") \
+            else None
+        if mode == "one" and ev:
+            # the line open: its edits saved first (its file = what is
+            # extended), its short-axis closed meanwhile
+            try:
+                if getattr(viewer, "_cpr", None) is not None \
+                        and viewer._cpr_can_save():
+                    viewer._cpr_register_to_tree(rearm=False)
+                if getattr(viewer, "_cpr", None) is not None:
+                    viewer._exit_cpr(keep_view=True)
+                if hasattr(viewer, "_coro_edit_end"):
+                    viewer._coro_edit_end()
+            except Exception:                            # noqa: BLE001
+                traceback.print_exc()
         plans = w.batch_plans() if hasattr(w, "batch_plans") else []
-        if only is not None:
-            plans = [p for p in plans if p[1] in only]
-        open_file = self._cpr_open_file(viewer)      # (SaveNext afterwards)
+        plans = [p for p in plans if p[1] in only]
         try:
             panes = getattr(viewer, "pane", None) or {}
             anchor = ([panes[k].canvas for k in ("A", "B") if k in panes]
                       or viewer)
-            with AutoTrackProgress(self, name=t("自動延長"),
-                                   anchor=anchor) as pg:
-                if only is not None:
-                    out = w.batch_extend(getattr(viewer, "_vol", None),
-                                         getattr(viewer, "_dims", None),
-                                         cancel=pg.cancelled,
-                                         progress=pg.update, only=only)
-                else:
-                    out = w.batch_extend(getattr(viewer, "_vol", None),
-                                         getattr(viewer, "_dims", None),
-                                         cancel=pg.cancelled,
-                                         progress=pg.update)
+            with AutoTrackProgress(self, name=name, anchor=anchor) as pg:
+                out = w.batch_extend(getattr(viewer, "_vol", None),
+                                     getattr(viewer, "_dims", None),
+                                     cancel=pg.cancelled,
+                                     progress=pg.update, only=only,
+                                     mode=mode, ao_root=ao)
         except Exception as exc:                         # noqa: BLE001
             traceback.print_exc()
             show_result(self, t("Auto-Track でエラーが発生しました: {e}",
@@ -4798,23 +4839,19 @@ class MainWindow(QMainWindow):
         from multi_dicomviewer.ui.coronary_tree_window import (
             CoronaryTreeWindow)
         txt = CoronaryTreeWindow.batch_extend_text(out)
-        left = (w.batch_mark_run(vid1) if vid1
-                and hasattr(w, "batch_mark_run") else 0)
-        if vid1:
-            txt += "\n" + (t("残り {n} 本（もう一度「自動延長」で次の線）",
-                              n=left) if left else
-                            t("この回の線はすべて延長しました"))
         sb = self.statusBar() if hasattr(self, "statusBar") else None
         if sb is not None:
-            sb.showMessage(txt.split("\n")[0] + (
-                "  " + txt.split("\n")[-1] if vid1 else ""), 15000)
+            sb.showMessage(txt.split("\n")[0], 15000)
         done = out.get("done") or []
         show_result(self, txt, ok=bool(done) and not out.get("cancelled"))
         if plans and hasattr(viewer, "_cpr_plans_done"):
             viewer._cpr_plans_done(out)          # session lines: not pending
-        self._batch_save_next(viewer, out, open_file)
-        if vid1 and not out.get("cancelled"):
+        if mode == "one" and not out.get("cancelled"):
             self._batch_open_at_end(viewer, w, vid1)
+            try:
+                w.select_row(vid1)               # it stays the one selected
+            except Exception:                            # noqa: BLE001
+                pass
         return out
 
     def _batch_open_at_end(self, viewer, w, vid) -> None:

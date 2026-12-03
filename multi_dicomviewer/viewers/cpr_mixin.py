@@ -114,6 +114,8 @@ class CPRMixin:
         m = None
         ok = False
         evid0 = getattr(self, "_coro_edit_vid", "") or ""
+        if rearm or fin:
+            self._cpr_resume_show = None         # (SaveEdit only, 12-03)
         try:
             ok = self._cpr_register_to_tree_impl(save_as=save_as)
             if ok:
@@ -552,8 +554,90 @@ class CPRMixin:
                 vid = w.vid_for_path(path) or ""
         if vid and shell is not None and hasattr(shell, "coronary_resume_edit"):
             shell.coronary_resume_edit(vid, state=st)
+        self._cpr_show_resume_point()
         self._coronary_sync_ui()
         return True
+
+    def _cpr_resume_mark(self, pts3d, endpoint_vi) -> None:
+        """トレース再開 (user 2026-12-03): remember the end point the trace
+        was resumed from — the first SaveEdit afterwards opens the line on
+        that section (the points beyond it are the ones to check)."""
+        try:
+            if pts3d is None or not len(pts3d):
+                self._cpr_resume_show = None
+                return
+            k = 0 if int(endpoint_vi) == 0 else len(pts3d) - 1
+            self._cpr_resume_show = [float(c) for c in pts3d[k]]
+        except Exception:                                # noqa: BLE001
+            self._cpr_resume_show = None
+
+    def _cpr_show_resume_point(self) -> bool:
+        """After SaveEdit: the short-axis on the remembered トレース再開
+        point (once). True when moved there."""
+        P = getattr(self, "_cpr_resume_show", None)
+        self._cpr_resume_show = None
+        c = getattr(self, "_cpr", None)
+        if P is None or c is None:
+            return False
+        try:
+            P = np.asarray(P, float)
+            p3 = self._cpr_ctrl_pts3d() or []
+            idxs = self._cpr_ctrl_indices()
+            if p3 and idxs and len(idxs) == len(p3):
+                k = int(np.argmin(np.linalg.norm(
+                    np.asarray(p3, float) - P, axis=1)))
+                c["idx"] = int(idxs[k])
+            else:
+                return False
+            self._cpr_sync_bar()
+            self._refresh()
+            return True
+        except Exception:                                # noqa: BLE001
+            import traceback
+            traceback.print_exc()
+            return False
+
+    def _cpr_line_is_target(self, m) -> bool:
+        """The CPR line being operated on (user 2026-12-03): the one open in
+        the short-axis, or just confirmed with the right-click (parked) —
+        drawn orange like the line selected in the list."""
+        if not getattr(self, "_coronary_mode", False):
+            return False
+        c = getattr(self, "_cpr", None)
+        try:
+            if c is not None and c.get("src") in ("A", "B"):
+                lst = self._measures.get(c["src"], [])
+                i = c.get("src_mi")
+                if i is not None and 0 <= i < len(lst) and lst[i] is m:
+                    return True
+        except Exception:                                # noqa: BLE001
+            pass
+        pk = getattr(self, "_cpr_parked", None) or {}
+        if pk.get("m") is m:
+            return True                          # confirmed, not saved yet
+        p = m.get("_cpr_saved")
+        if not isinstance(p, str) or not p:
+            return False
+        sp = self._coro_selected_path()
+        import os
+        return bool(sp) and (os.path.normcase(os.path.abspath(sp))
+                             == os.path.normcase(os.path.abspath(p)))
+
+    def _coro_selected_path(self) -> str:
+        """The .cpr.json of the line selected in the Coronary Tree ("")."""
+        try:
+            shell = (self._ct_mode_shell() if hasattr(self, "_ct_mode_shell")
+                     else None)
+            w = getattr(shell, "_corotree_win", None)
+            vid = w.selected_vid() if w is not None else None
+            if not vid:
+                return ""
+            for b in w._by_uid.values():
+                if vid in b["tree"].vessels:
+                    return b["paths"].get(vid, "") or ""
+        except Exception:                                # noqa: BLE001
+            pass
+        return ""
 
     def _cpr_save_and_exit(self) -> None:
         """「Save&Exit」button: save + register the short-axis, then — only if the
@@ -755,6 +839,9 @@ class CPRMixin:
         if (m is not None and m.get("_cpr_fin")
                 and self._cpr_same_ctrl(ctrl, m.get("_cpr_fin_ctrl"))):
             out["fin_traced"] = True
+        if m is not None and m.get("_cpr_autoext") \
+                and not out.get("fin_traced"):
+            out["auto_ext"] = True               # 状況 △ (user 2026-12-03)
         return out
 
     @staticmethod
@@ -796,6 +883,8 @@ class CPRMixin:
         if data.get("fin_traced"):
             m["_cpr_fin"] = True
             m["_cpr_fin_ctrl"] = data.get("ctrl")    # the line as it was marked
+        if data.get("auto_ext"):
+            m["_cpr_autoext"] = True             # 状況 △
 
     def _cpr_plan_confirm(self, pane, m) -> None:
         """A Draw(範囲内) / (延長) line finished (user 2026-11-29: no waiting
@@ -884,6 +973,36 @@ class CPRMixin:
         self._coronary_sync_ui()
         if hasattr(self, "_cpr_vr_line_update"):
             self._cpr_vr_line_update()
+        # the right-click is the line's 確定 (user 2026-12-03): saved and
+        # added to the list now, and selected (orange) — the VR stays
+        from PyQt6.QtCore import QTimer
+        QTimer.singleShot(0, lambda: self._cpr_vr_confirm_save(m))
+
+    def _cpr_vr_confirm_save(self, m) -> bool:
+        """VR表示's right-click confirm: the line saved + registered (as
+        SaveEdit, without a short-axis) and selected in the list."""
+        try:
+            pk = getattr(self, "_cpr_parked", None) or {}
+            if pk.get("m") is not m or self._cpr_find_measure(m) is None:
+                return False
+            if not self._cpr_ensure_built():
+                return False
+            if not self._cpr_register_to_tree(rearm=False):
+                return False
+            shell = self.window()
+            w = getattr(shell, "_corotree_win", None)
+            path = getattr(self, "_cpr_last_path", "") or ""
+            vid = (w.vid_for_path(path) if w is not None and path
+                   and hasattr(w, "vid_for_path") else "") or ""
+            if vid and hasattr(w, "select_row"):
+                w.select_row(vid)
+            for k in ("A", "B"):
+                self._redraw_meas(k)
+            return True
+        except Exception:                                # noqa: BLE001
+            import traceback
+            traceback.print_exc()
+            return False
 
     def _cpr_vr_saved_lines(self):
         """Saved CPR lines for the VR overlay (light blue): the Coronary Tree
@@ -4176,6 +4295,12 @@ class CPRMixin:
                         "cpr_ctrl_mm", 5))
                 except Exception:                        # noqa: BLE001
                     _sp = 5.0
+                # 点数の上限 (user 2026-12-03): 50 points a run — the retry
+                # from the stop section only what is left of them
+                from multi_dicomviewer.core.cpr_autoextend import (
+                    AUTOTRACK_MAX_PTS)
+                _cap = max(1, int(AUTOTRACK_MAX_PTS) - int(
+                    (prev or {}).get("pts", 0)))
                 try:
                     # new edit points 自動CPR編集点距離 apart (user
                     # 2026-11-30: 5 mm)
@@ -4190,7 +4315,8 @@ class CPRMixin:
                         _ao = None
                     res = extend_vessel(self._vol, self._dims, p3,
                                         prm=manual_params(ctrl_mm=_sp,
-                                                          ao_root=_ao),
+                                                          ao_root=_ao,
+                                                          max_pts=_cap),
                                         cancel=pg.cancelled,
                                         progress=pg.update,
                                         on_step=on_step, guided=guided,
@@ -4198,8 +4324,14 @@ class CPRMixin:
                 finally:
                     self._cpr_at_look = None     # live only
             trunk_mm = 0.0
+            n_add = 0
             if res.trunk is not None and len(res.trunk.ctrl) > 1:
                 add = np.asarray(res.trunk.ctrl, float)[1:]
+                if len(add) >= _cap:             # 点数の上限
+                    add = add[:_cap]
+                    if met.get("Q") is None:
+                        res.stop = "points"
+                n_add = len(add)
                 trunk_mm = float(np.linalg.norm(
                     np.diff(res.trunk.path, axis=0), axis=1).sum())
                 if met.get("Q") is not None:
@@ -4266,7 +4398,7 @@ class CPRMixin:
         # went on — so that is tried once by itself first
         if (prev is None and not list(getattr(res, "fork", []) or [])
                 and res.stop not in ("cancel", "existing", "reached",
-                                     "length", "aorta")
+                                     "length", "aorta", "points")
                 and self._cpr_probe_ok(which, mi, m, out, res.stop)):
             before_retry = self._meas_pane_snap(which)
             keep0 = self._cpr_autotrack_probe(which, mi, m,
@@ -4276,7 +4408,8 @@ class CPRMixin:
                 self._cpr_search_ring = None
                 self._cpr_at_retrying = True
                 self._cpr_at_prev = {"before": before_retry, "mm": trunk_mm,
-                                     "branches": made, "lost": lost}
+                                     "branches": made, "lost": lost,
+                                     "pts": n_add + 1}
                 try:
                     out2 = self._cpr_autotrack(which, mi, guided=True)
                 finally:
@@ -5561,6 +5694,10 @@ class CPRMixin:
             self._refresh()
         except Exception:                                # noqa: BLE001
             pass
+        then = self.__dict__.pop("_coro_ao_then", None)
+        if callable(then):                       # 自動延長 waiting (12-03)
+            from PyQt6.QtCore import QTimer
+            QTimer.singleShot(0, then)
 
     def _settle_after_layout(self) -> None:
         """Finish the layout change (the CPR rows shown / hidden resize the
@@ -5638,6 +5775,7 @@ class CPRMixin:
         return b
 
     def _coro_ao_btn_clicked(self) -> None:
+        self.__dict__.pop("_coro_ao_then", None)  # by hand: nothing waits
         if (getattr(self, "_coro_ao_pick", False)
                 and self._coro_ao_root() is not None):
             self._coro_ao_pick = False           # cancelled: the old one stays

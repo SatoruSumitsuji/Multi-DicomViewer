@@ -242,8 +242,11 @@ mw = (ROOT / "multi_dicomviewer" / "ui" / "main_window.py").read_text(
     encoding="utf-8")
 i = mw.index("    def coronary_batch_extend(")
 j = mw.index("    def _cpr_open_file(")
+# (user 2026-12-03: 自動延長 = the line selected / being edited, not the
+# top × line any more; 一括自動延長 runs every × line)
 check("shell: 自動延長 runs one line and opens it at its end",
-      "w.batch_next_vid()" in mw[i:j] and "only=only" in mw[i:j]
+      "w.selected_vid()" in mw[i:j] and "only=only" in mw[i:j]
+      and "mode=mode" in mw[i:j]
       and "self._batch_open_at_end(viewer, w, vid1)" in mw[i:j]
       and 'c["idx"] = int(c["cl"].n) - 1' in mw[i:j])
 

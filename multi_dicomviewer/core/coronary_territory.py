@@ -69,6 +69,9 @@ class Vessel:
     auto_traced: bool = False
     #: FinTrace column: the user marked the trace (Auto or Manual) as finished
     fin_traced: bool = False
+    #: 状況 △ (user 2026-12-03, 6.1.0): 一括自動延長 extended the line —
+    #: not confirmed (◯) yet, not untouched (×) either; ◯ wins
+    auto_ext: bool = False
     #: 除外 / Excl. column: left out of the Territory (no myocardium is
     #: assigned to its own centreline — e.g. RCA #1-3 or an LM without
     #: real side branches; the nearest other vessel takes those voxels)
@@ -603,6 +606,8 @@ class CoronaryTree:
                 d["auto_traced"] = True
             if v.fin_traced:
                 d["fin_traced"] = True
+            if v.auto_ext:
+                d["auto_ext"] = True
             if v.excluded:
                 d["territory_excluded"] = True
             if v.detail_name:
@@ -646,6 +651,7 @@ class CoronaryTree:
                       else None),
                 auto_traced=bool(d.get("auto_traced", False)),
                 fin_traced=bool(d.get("fin_traced", False)),
+                auto_ext=bool(d.get("auto_ext", False)),
                 excluded=bool(d.get("territory_excluded", False)),
                 detail_name=str(d.get("detail_name", "") or ""),
                 fix_name=str(d.get("fix_name", "") or ""),

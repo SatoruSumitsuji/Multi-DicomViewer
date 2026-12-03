@@ -2331,7 +2331,9 @@ class _Overlay(QWidget):
             # enough to recede behind the line being drawn, yet bright enough to
             # stand out over the grey CT (a mid-grey was too faint to follow when
             # tracing an additional CPR centreline against the first vessel).
-            if m.get("_cpr_src") and not v._meas_on:
+            if m.get("_cpr_src") and v._cpr_line_is_target(m):
+                rgb = _CORO_SEL_RGB              # 選択中・操作対象 (12-03)
+            elif m.get("_cpr_src") and not v._meas_on:
                 rgb = (240, 240, 240)
             if mi == hov_out_mi and not locked:  # outline hover → green
                 rgb = (80, 220, 80)
@@ -11097,6 +11099,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         else:
             pts3d = None
             pts = [tuple(q) for q in m["pts"]]
+        self._cpr_resume_mark(pts3d, endpoint_vi)   # SaveEdit shows it
         if endpoint_vi == 0:                     # resume from the START end
             pts = list(reversed(pts))
             if pts3d is not None:
@@ -20499,11 +20502,14 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # 自動延長 (user 2026-11-30; was 側枝抽出): every line with 状況 ×
         # = the image's Auto-Track from its end (種類 removed).
         self._cpr_batch_btn = FitButton(t("自動延長"))
+        # (user 2026-12-03: the line selected / open only, 近位 then 遠位)
         self._cpr_batch_btn.setHelpToolTip(t(
-            "自動延長：状況が × の CPR 線すべてに、画像の Auto-Track と"
-            "同じ処理を行い、終点から延長します（状況が ◯ の線はそのまま）。"
-            "まだ描いていない線は先に点と点の間を描きます。状況は変えません"
-            "（◯ は手で付けます）"))
+            "自動延長：選択中（または編集中）の CPR 線を、まず近位端から"
+            "（他の線・急に太くなる所・大動脈で停止、確認なし）、続けて遠位端"
+            "から Auto-Track で延長します。遠位端で止まったらメッセージを出し、"
+            "その位置を開きます。1方向 50 点が上限です。Ao基部点が未設定なら"
+            "先に設定します。状況が × の線すべては CoronaryTree タブの"
+            "「一括自動延長」で"))
         self._cpr_batch_btn.setStyleSheet(self._BTN_DIS)   # grey when off
         self._cpr_batch_btn.clicked.connect(self._coro_batch_extend)
         row.addWidget(self._cpr_batch_btn)
