@@ -886,6 +886,56 @@ _VR_TGT_LIFT_MM = _VR_CORO_LIFT_MM
 #: also nudged up-right in screen space (SetDisplayOffset) so it clears the line.
 _VR_TGT_LABEL_LIFT_MM = _VR_CORO_LIFT_MM + 4.0
 
+#: VR coronary tubes, stage 1 of the look upgrade (user 2026-12-04, Windows
+#: first): a lit material instead of the flat fill — ambient + diffuse sum
+#: past 1 so the vessel's colour stays at full strength where it faces the
+#: light, darkening only toward the rim, plus a white highlight → a round,
+#: glossy vessel. Also 16-sided tubes and round end caps of the same.
+_VR_CORO_AMBIENT = 0.45
+_VR_CORO_DIFFUSE = 0.70
+_VR_CORO_SPECULAR = 0.45
+_VR_CORO_SPEC_POWER = 28.0
+_VR_CORO_SIDES = 16
+#: Centreline smoothing for the tubes only (the stored line is unchanged):
+#: segments longer than this are filled in along a Catmull-Rom curve so a
+#: hand-clicked bend is round, not a kink.
+_VR_CORO_STEP_MM = 0.8
+
+
+def _vr_coro_material(prop) -> None:
+    """The lit, glossy look of the VR coronary tubes / caps (stage 1)."""
+    prop.SetInterpolationToPhong()
+    prop.SetAmbient(_VR_CORO_AMBIENT)
+    prop.SetDiffuse(_VR_CORO_DIFFUSE)
+    prop.SetSpecular(_VR_CORO_SPECULAR)
+    prop.SetSpecularPower(_VR_CORO_SPEC_POWER)
+    prop.SetSpecularColor(1.0, 1.0, 1.0)
+
+
+def _vr_coro_smooth(p3, step: float = _VR_CORO_STEP_MM):
+    """Tube path of one vessel: segments longer than *step* filled in along a
+    Catmull-Rom curve through the points (it passes through every point, so
+    the ends / junctions stay put), then one light 1-2-1 pass over the
+    interior points to take out the point-to-point jitter. Returns (N, 3)."""
+    P = np.asarray(p3, dtype=float).reshape(-1, 3)
+    if len(P) < 3:
+        return P
+    ext = np.vstack([2 * P[0] - P[1], P, 2 * P[-1] - P[-2]])
+    out = [P[0]]
+    for i in range(len(P) - 1):
+        p0, p1, p2, p3_ = ext[i], ext[i + 1], ext[i + 2], ext[i + 3]
+        n = int(np.ceil(np.linalg.norm(p2 - p1) / step))
+        for k in range(1, max(n, 1) + 1):
+            s = k / max(n, 1)
+            s2, s3 = s * s, s * s * s
+            out.append(0.5 * ((2 * p1) + (-p0 + p2) * s
+                              + (2 * p0 - 5 * p1 + 4 * p2 - p3_) * s2
+                              + (-p0 + 3 * p1 - 3 * p2 + p3_) * s3))
+    Q = np.asarray(out)
+    if len(Q) >= 3:
+        Q[1:-1] = 0.25 * Q[:-2] + 0.5 * Q[1:-1] + 0.25 * Q[2:]
+    return Q
+
 
 def _terr_label_lut(colors) -> vtkLookupTable:
     """LUT for the perfusion-territory colour map: label 0 → transparent, labels
@@ -13340,7 +13390,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # rotate with it). Per-root colour via per-cell RGB scalars.
         p.vr_coro_tube = vtkTubeFilter()
         p.vr_coro_tube.SetRadius(_VR_CORO_R)     # mm (per-point radius varies: LM ×1.5)
-        p.vr_coro_tube.SetNumberOfSides(12)
+        p.vr_coro_tube.SetNumberOfSides(_VR_CORO_SIDES)
         p.vr_coro_tube.CappingOn()
         # Per-point radius scalar → LM can be drawn thicker than the other vessels.
         p.vr_coro_tube.SetVaryRadiusToVaryRadiusByAbsoluteScalar()
@@ -13351,18 +13401,16 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         p.vr_coro_mapper.SetScalarModeToUseCellData()
         p.vr_coro_actor = vtkActor()
         p.vr_coro_actor.SetMapper(p.vr_coro_mapper)
-        # Flat-bright shading so the per-root colours (LAD blue / LCX yellow /
-        # RCA green) read at FULL saturation instead of being darkened by lighting.
-        _cp = p.vr_coro_actor.GetProperty()
-        _cp.SetAmbient(1.0)
-        _cp.SetDiffuse(0.0)
-        _cp.SetSpecular(0.0)
+        # Lit, glossy material (stage 1, user 2026-12-04): the per-root
+        # colours (LAD blue / LCX yellow / RCA green) stay at full strength
+        # facing the light and shade toward the rim → a round vessel.
+        _vr_coro_material(p.vr_coro_actor.GetProperty())
         p.vr_coro_actor.SetVisibility(False)
         # A dark "halo" drawn as an inverted-hull outline (a slightly larger tube,
         # only its BACK faces shown) behind the coloured tube → a crisp rim so the
         # vessels stand out against the VR / territory colours.
         p.vr_coro_halo_tube = vtkTubeFilter()
-        p.vr_coro_halo_tube.SetNumberOfSides(12)
+        p.vr_coro_halo_tube.SetNumberOfSides(_VR_CORO_SIDES)
         p.vr_coro_halo_tube.CappingOn()
         p.vr_coro_halo_tube.SetVaryRadiusToVaryRadiusByAbsoluteScalar()
         p.vr_coro_halo_tube.SetInputData(vtkPolyData())
@@ -13392,10 +13440,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         p.vr_coro_cap_mapper.SetScalarModeToUseCellData()
         p.vr_coro_cap_actor = vtkActor()
         p.vr_coro_cap_actor.SetMapper(p.vr_coro_cap_mapper)
-        _kp = p.vr_coro_cap_actor.GetProperty()
-        _kp.SetAmbient(1.0)
-        _kp.SetDiffuse(0.0)
-        _kp.SetSpecular(0.0)
+        _vr_coro_material(p.vr_coro_cap_actor.GetProperty())
         p.vr_coro_cap_actor.SetVisibility(False)
         p.ren.AddActor(p.vr_coro_cap_actor)
         # Perfusion territories as translucent 3-D iso-surfaces — a POOL of actors
@@ -13498,6 +13543,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             base_r = max(0.05, float(cp.get("tube_diameter_mm", 1.0)) / 2.0)
             lm_ratio = float(cp.get("lm_ratio", 1.5))
             r = base_r * lm_ratio if ves.get("role") == "LM" else base_r
+            p3 = _vr_coro_smooth(p3)        # round bends (tube only)
             start = pts.GetNumberOfPoints()
             for P in p3:
                 pts.InsertNextPoint(float(P[0]), float(P[1]), float(P[2]))
@@ -13511,8 +13557,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 sph = vtkSphereSource()
                 sph.SetCenter(float(P[0]), float(P[1]), float(P[2]))
                 sph.SetRadius(r)
-                sph.SetPhiResolution(12)
-                sph.SetThetaResolution(12)
+                sph.SetPhiResolution(_VR_CORO_SIDES)
+                sph.SetThetaResolution(_VR_CORO_SIDES)
                 sph.Update()
                 sd = sph.GetOutput()
                 sc = vtkUnsignedCharArray()
