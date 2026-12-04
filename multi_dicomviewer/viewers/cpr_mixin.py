@@ -182,6 +182,26 @@ class CPRMixin:
         self._cpr_rows_keep = False
         return False
 
+    def _cpr_defer_left(self, which, tool) -> bool:
+        """CPR line setting (user 2026-12-04): the line is drawn on the
+        RIGHT pane and the short axis checked on the left afterwards, so a
+        Rotate / Paging drag on the right pane redraws only the right pane;
+        the left one is redrawn once on release (the drag feels light).
+        Only while a CPR session is on without a short axis open."""
+        if which != "B" or tool not in ("ROTATE", "PAGING"):
+            return False
+        if getattr(self, "_cpr", None) is not None:
+            return False
+        if not (getattr(self, "_coronary_mode", False)
+                or getattr(self, "_coronary_mpr_pending", False)):
+            return False
+        if getattr(self, "_mode", "3D") != "3D":
+            return False
+        if (getattr(self, "_vr_on", None) or {}).get("B"):
+            return False
+        self._left_deferred = True
+        return True
+
     def _coro_show_point(self, point) -> None:
         """Bring the 3-D *point* to the image / crosshair centre of both
         panes (orientation and zoom kept), no undo step — 一括自動延長 shows
@@ -4370,6 +4390,14 @@ class CPRMixin:
                 if h is not None:
                     met["Q"] = h[1]            # stop: end on that line
                     return False
+            if pg is not None and pg.draw_off():
+                # 「AutoTrack描画停止・計算継続」 (user 2026-12-04): no drawing,
+                # no pause — only a look at the 停止 now and then
+                now = time.monotonic()
+                if now - drawn["t"] >= 0.25:
+                    drawn["t"] = now
+                    QApplication.processEvents()
+                return not pg.cancelled()
             # full speed (user 2026-11-26): no pause per step, and the live
             # view is redrawn at most every _AUTOTRACK_DRAW_S (the trace runs
             # on meanwhile); the final line is applied after the trace anyway
@@ -4407,7 +4435,8 @@ class CPRMixin:
             panes = getattr(self, "pane", None) or {}
             anchor = ([getattr(panes[k], "canvas", None) for k in ("A", "B")
                        if k in panes] or self)
-            with AutoTrackProgress(self.window(), anchor=anchor) as pg:
+            with AutoTrackProgress(self.window(), anchor=anchor,
+                                   draw_toggle=True) as pg:
                 pg_ref["pg"] = pg
                 from multi_dicomviewer.core.cpr_autoextend import (
                     manual_params)
@@ -5839,6 +5868,10 @@ class CPRMixin:
 
     def _coro_ao_set(self, P) -> None:
         P = np.asarray(P, float).reshape(3)
+        try:
+            first = self._coro_ao_root() is None
+        except Exception:                                # noqa: BLE001
+            first = False
         self._coro_ao_local = P.copy()
         self._coro_ao_pick = False
         flipped = None
@@ -5863,6 +5896,16 @@ class CPRMixin:
             self._refresh()
         except Exception:                                # noqa: BLE001
             pass
+        if first:
+            try:
+                from PyQt6.QtWidgets import QMessageBox
+                QMessageBox.information(
+                    self.window(), t("AoRoute点"),
+                    t("AoRoute点が設定されました。Coronary TreeのためのCPR線設定に"
+                      "進めます。AoRoute点の再設定時にはAoRoute点ボタンをクリック"
+                      "後に再設定してください"))
+            except Exception:                            # noqa: BLE001
+                pass
         then = self.__dict__.pop("_coro_ao_then", None)
         if callable(then):                       # 自動延長 waiting (12-03)
             from PyQt6.QtCore import QTimer

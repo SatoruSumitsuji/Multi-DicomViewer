@@ -121,7 +121,8 @@ def methods(fn, names):
 
 NAMES = ("_lv_pass_has_border", "_lv_drop_pass_axis",
          "_lv_long_axis_from_apex", "_lv_epi_draw",
-         "_lv_apply_common_apex_to_pass")
+         "_lv_apply_common_apex_to_pass", "_lv_epi_auto_draw",
+         "_lv_shift_keep_level")
 
 import types  # noqa: E402
 qtw = types.ModuleType("PyQt6.QtWidgets")
@@ -207,6 +208,58 @@ for fn in ("ct_viewer.py", "ct_viewer_pygfx.py"):
     v._lv_epi_draw()
     check(f"{fn}: Draw in 'ready' still starts the trace", calls == ["start"],
           str(calls))
+
+    # (user 2026-12-04) Epi chosen with no Epi border → Draw at once, no
+    # dialog; with a border / already armed → nothing
+    execs = []
+    _ex0 = _Box.exec
+    _Box.exec = lambda self: (execs.append(1), _ex0(self))[1]
+    calls.clear()
+    v._lv["phase"] = "ready"
+    v._lv_epi_armed = False
+    v._lv_epi_auto_draw()
+    check(f"{fn}: Epi chosen, no border → the trace starts, no dialog",
+          calls == ["start"] and not execs and v._lv_epi_armed,
+          (calls, execs))
+    calls.clear()
+    v._lv_epi_auto_draw()
+    check(f"{fn}: already armed → no second start", calls == [], calls)
+    v._lv_epi_armed = False
+    v._lv["model"].epi_planes = {0: [1]}
+    v._lv_epi_auto_draw()
+    check(f"{fn}: with an Epi border → no auto Draw", calls == [], calls)
+    v._lv["model"].epi_planes = {}
+    _Box.exec = _ex0
+    sel = ast.get_source_segment(src, next(
+        n for n in ast.walk(ast.parse(src))
+        if isinstance(n, ast.FunctionDef) and n.name == "_lv_select_submode"))
+    check(f"{fn}: choosing Epi calls the auto Draw",
+          "self._lv_epi_auto_draw()" in sel)
+
+    # (user 2026-12-04) Shift while dragging an Epi point on the long axis:
+    # only left / right in its own section (the along-axis level kept)
+    class _Ax:
+        axis = np.array([0.0, 0.0, 2.0])         # (not unit on purpose)
+    _sv = m.epi_axis
+    m.epi_axis = _Ax()
+    P0 = np.array([10.0, 0.0, 30.0])
+    Pm = np.array([14.0, 1.0, 36.0])             # the mouse moved up too
+    ep = {"_lv": (0, "epi")}
+    v._meas_ortho = True
+    Pk = v._lv_shift_keep_level(Pm, P0, ep)
+    check(f"{fn}: Shift → the level kept, only sideways",
+          np.allclose(Pk, [14.0, 1.0, 30.0]), Pk)
+    v._meas_ortho = False
+    check(f"{fn}: no Shift → free as before",
+          np.allclose(v._lv_shift_keep_level(Pm, P0, ep), Pm))
+    v._meas_ortho = True
+    check(f"{fn}: Shift on an Endo point → unchanged (Epi only)",
+          np.allclose(v._lv_shift_keep_level(Pm, P0, {"_lv": (0, "endo")}),
+                      Pm))
+    v._meas_ortho = False
+    m.epi_axis = _sv
+    check(f"{fn}: the drag applies it after the apex lock",
+          "self._lv_shift_keep_level(" in src)
 
 for fn in ("ct_viewer.py", "ct_viewer_pygfx.py"):
     src = (ROOT / "multi_dicomviewer/viewers" / fn).read_text(encoding="utf-8")

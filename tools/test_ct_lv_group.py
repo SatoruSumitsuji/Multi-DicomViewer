@@ -58,7 +58,7 @@ def pos(w):
 grp = v._ctlv_group
 p_lv = [pos(w) for w in grp]
 p_cor = pos(v._coro_cap)
-check("LV: 壁厚3D 壁厚短軸 CoronaryTree, in that order, left of CoronaryTree:",
+check("LV: 壁厚短軸 壁厚3D (user 2026-12-04: 短軸 left) in that order, left of CoronaryTree:",
       None not in p_lv and p_cor is not None
       and len({p[0] for p in p_lv + [p_cor]}) == 1
       and [p[1] for p in p_lv] == sorted(p[1] for p in p_lv)

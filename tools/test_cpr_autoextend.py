@@ -466,8 +466,12 @@ with _atp.AutoTrackProgress(None, anchor=[spy, spy2]) as _pg:
     top = spy.mapToGlobal(spy.rect().topLeft())
     right = spy2.mapToGlobal(spy2.rect().topRight())
     mid = (top.x() + right.x()) / 2.0
-    at_top = (sb is not None and abs(sb.y() - (top.y() + 40)) <= 2
-              and abs(sb.x() + sb.width() / 2.0 - mid) <= 2
+    # (2026-12-04) the button sits in a floating box (a checkbox can stand
+    # above it): the box is placed there, the button at its bottom
+    bx = _pg._stop_box
+    at_top = (sb is not None and bx is not None
+              and abs(bx.y() - (top.y() + 40)) <= 2
+              and abs(bx.x() + bx.width() / 2.0 - mid) <= 2
               and 40 <= sb.height() < 80)
     from PyQt6.QtTest import QTest  # noqa: E402
     QTest.mouseClick(sb, _Qt.MouseButton.LeftButton)

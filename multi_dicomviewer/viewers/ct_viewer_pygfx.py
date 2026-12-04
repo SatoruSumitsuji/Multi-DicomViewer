@@ -8249,6 +8249,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # Build a reduced-quality slab MIP mid-drag for smoothness (the thick
         # image keeps its look; full quality returns when the drag settles).
         # THICK included: the coarse slab still updates live as it's adjusted.
+        if only_pane is None and self._cpr_defer_left(which, t):
+            only_pane = "B"            # the left pane: once, on release
         self._refresh(lod=True, only=only_pane)
         # SyncCT: mirror this gesture to the paired CT as the SAME delta.
         # SPIN is excluded (its angle is derived from screen-absolute cursor
@@ -10721,6 +10723,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                     else:
                         P = self._lv_lock_apex_point(
                             P, m["pts3d"][e["vi"]], m, e["vi"])
+                        P = self._lv_shift_keep_level(   # Shift: same section
+                            P, m["pts3d"][e["vi"]], m)
                         side = self._lv_border_side(m, e["vi"])
                         P = self._lv_clamp_border_point(P, m["_lv"], side)
                     m["pts"][e["vi"]] = self._world3d_to_out(e["key"], P)
@@ -10759,6 +10763,22 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         e_s = np.asarray(ax.meridian_dir(angs[idx % len(angs)]), float)
         s = float((np.asarray(m["pts3d"][vi], float) - ax.apex) @ e_s)
         return 1.0 if s >= 0.0 else -1.0
+
+    def _lv_shift_keep_level(self, P, P_before, m):
+        """Shift held while an Epi point is dragged on the long-axis pane
+        (user 2026-12-04): the point keeps its along-axis level — it moves
+        only left / right within its own short-axis section."""
+        tag = m.get("_lv")
+        if (not getattr(self, "_meas_ortho", False) or self._lv is None
+                or tag is None or tag[1] != "epi"):
+            return P
+        ax = self._lv["model"]._axis_for("epi")
+        if ax is None:
+            return P
+        a = np.asarray(ax.axis, float)
+        a = a / (float(np.linalg.norm(a)) or 1.0)
+        P = np.asarray(P, float)
+        return P + float((np.asarray(P_before, float) - P) @ a) * a
 
     def _lv_lock_apex_point(self, P, P_before, m, vi):
         """Epi border on the long axis, once the short-axis sections exist (after
@@ -12237,7 +12257,6 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._terr_thick3d_btn.setHelpToolTip(t(
             "壁厚ヒートマップ(3D)の表示 / 非表示（オンの間は壁厚短軸を選べません）"))
         self._terr_thick3d_btn.clicked.connect(lambda: self._terr_toggle_thick("3d"))
-        row.addWidget(self._terr_thick3d_btn)
         self._terr_thicksax_btn = FitButton(t("壁厚短軸"))
         self._terr_thicksax_btn.setCheckable(True)
         self._terr_thicksax_btn.setHelpToolTip(t(
@@ -12245,6 +12264,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._terr_thicksax_btn.clicked.connect(
             lambda: self._terr_toggle_thick("sax"))
         row.addWidget(self._terr_thicksax_btn)
+        row.addWidget(self._terr_thick3d_btn)
         # VR書き出し: the Mac VR is a flat 2-D composite with no 3-D scene to grab,
         # so (unlike Windows' vtkGLTFExporter) we REBUILD the geometry from the data
         # — territory label volume → smooth iso-surfaces (marching cubes + Taubin),
@@ -12743,7 +12763,21 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         m = lv["model"]
         return (len(m.epi_contours) >= 3 or bool(m.epi_planes))
 
-    def _lv_epi_draw(self) -> None:
+    def _lv_epi_auto_draw(self) -> None:
+        """Epi chosen with no Epi border yet → Draw at once (user 2026-12-04:
+        Epi then Draw was a double step): the trace starts with no dialog;
+        its how-to goes to the status line."""
+        try:
+            if (self._lv is None or self._lv_current_submode() != "epi"
+                    or self._lv_apex is None
+                    or self._lv_pass_has_border("epi")
+                    or getattr(self, "_lv_epi_armed", False)):
+                return
+        except Exception:                        # noqa: BLE001
+            return
+        self._lv_epi_draw(ask=False)
+
+    def _lv_epi_draw(self, ask: bool = True) -> None:
         """Epi 'Draw': apply the COMMON apex to the pass axis, confirm, then unlock
         Trace / plane / SAX."""
         from PyQt6.QtWidgets import QMessageBox
@@ -12752,17 +12786,23 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         if self._lv_apex is None:
             self._lvv_prompt(t("Set the common apex first (MV+Apex: Auto, or Apex Set)."))
             return
-        box = QMessageBox(self.window())
-        box.setWindowTitle(t("Epi"))
-        box.setIcon(QMessageBox.Icon.Information)
         _npl = (self._lv["model"].n_planes if self._lv is not None else 8)
-        box.setText(t(
+        _how = (t(
             "Trace the Epi border on the {n} planes (both basal ends run into "
             "the MV-AoV point), then refine it on the short axis (SAX). The apex "
             "+ long axis are already set.").format(n=_npl)
             if self._lv_mvaov_on() else t(
             "Trace the Epi border on the 8 planes, then refine it on the short "
             "axis (SAX). The apex + long axis are already set."))
+        if not ask:
+            try:
+                self.window().statusBar().showMessage(_how, 15000)
+            except Exception:                    # noqa: BLE001
+                pass
+        box = QMessageBox(self.window())
+        box.setWindowTitle(t("Epi"))
+        box.setIcon(QMessageBox.Icon.Information)
+        box.setText(_how)
         b_draw = box.addButton(t("Draw"), QMessageBox.ButtonRole.AcceptRole)
         box.addButton(QMessageBox.StandardButton.Cancel)
         # macOS: in the native alert, a custom AcceptRole button mixed with a
@@ -12771,9 +12811,10 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # never started and the dialog just reappeared on the next press. Latch
         # the press from the button's own clicked signal, which fires reliably
         # on every platform, instead of comparing clickedButton() identity.
-        proceed = {"v": False}
-        b_draw.clicked.connect(lambda *_: proceed.__setitem__("v", True))
-        box.exec()
+        proceed = {"v": not ask}
+        if ask:
+            b_draw.clicked.connect(lambda *_: proceed.__setitem__("v", True))
+            box.exec()
         if not proceed["v"]:
             return
         self._lv_apply_common_apex_to_pass("epi")
@@ -13773,13 +13814,31 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 except Exception:                    # noqa: BLE001
                     pass
             self._lv_select_pass("epi")
+            self._lv_epi_auto_draw()            # no Draw press needed
         elif sm == "blood":
             if self._lv is not None:
                 self._lv_stash_epi_for_blood(self._lv["model"])
                 self._lv_exit()
             self._lvv_toggle()
             self._lv_seed_blood_apex()          # seed the COMMON apex
+            from PyQt6.QtCore import QTimer
+            QTimer.singleShot(0, self._lvv_spin_left)  # its 1st image: Spin=
         self._lv_update_submode_ui()
+
+
+    def _lvv_spin_left(self) -> None:
+        """Blood/Endo's first image: Spin= on the left pane (user
+        2026-12-04) — head up / feet down; no undo step (the entry)."""
+        if getattr(self, "_lvv", None) is None:
+            return
+        try:
+            if self._spin_eq_foot_dir("A") is not None \
+                    and self._spin_eq_snap_pane("A"):
+                self._view_initial = False
+                self._spin_eq_refresh(("A",))
+        except Exception:                        # noqa: BLE001
+            import traceback
+            traceback.print_exc()
 
     def _lv_exit_all(self) -> None:
         if self._lvv is not None:
@@ -13818,7 +13877,6 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             "壁厚ヒートマップ(3D)の表示 / 非表示（オンの間は壁厚短軸を選べません）"))
         self._ctlv_thick3d_btn.clicked.connect(
             lambda _=False: self._terr_toggle_thick("3d"))
-        row1.addWidget(self._ctlv_thick3d_btn)
         self._ctlv_thicksax_btn = FitButton(t("壁厚短軸"))
         self._ctlv_thicksax_btn.setCheckable(True)
         self._ctlv_thicksax_btn.setHelpToolTip(t(
@@ -13826,6 +13884,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._ctlv_thicksax_btn.clicked.connect(
             lambda _=False: self._terr_toggle_thick("sax"))
         row1.addWidget(self._ctlv_thicksax_btn)
+        row1.addWidget(self._ctlv_thick3d_btn)
         self._ctlv_tree_btn = FitButton(t("CoronaryTree"))
         self._ctlv_tree_btn.setCheckable(True)
         self._ctlv_tree_btn.setHelpToolTip(t(
@@ -13835,8 +13894,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         row1.addWidget(self._ctlv_tree_btn)
         self._ctlv_group = [self._ctlv_cap,
                             *self._ctlv_show_btns.values(),
-                            self._ctlv_thick3d_btn,
-                            self._ctlv_thicksax_btn, self._ctlv_tree_btn]
+                            self._ctlv_thicksax_btn,
+                            self._ctlv_thick3d_btn, self._ctlv_tree_btn]
         for _w in self._ctlv_group:
             _w.setVisible(False)
         row1.addSpacing(12)
@@ -14096,15 +14155,27 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._lv_stl_btn = FitButton(t("STL"))
         self._lv_stl_btn.clicked.connect(self._lv_export_stl)
         self._lv_redo_btn = FitButton(t("Clear"))
+        # what Clear removes / keeps, on hover (user 2026-12-04)
+        self._lv_redo_btn.setHelpToolTip(t(
+            "クリア：この Epi の作業を破棄して、最初から描き直せる状態に戻します。\n"
+            "消えるもの：Epi 線（長軸の全断面・短軸の線）、Epi の心尖部と長軸、"
+            "HU＋スプライン補正 / スプライン補正の結果、Calc Vol の赤い領域と容積、"
+            "この Epi の Ctrl+Z 履歴。\n"
+            "残るもの：MV・AoV・共通の心尖部、保存済みのファイル（.EpiLv.json / "
+            ".FullLv.json など）。\n"
+            "クリア後は Draw からやり直すか、Load で読み込みます。"))
         self._lv_redo_btn.clicked.connect(self._lv_clear_confirm)
         self._lv_exit_btn = FitButton(t("Exit"))
         self._lv_exit_btn.clicked.connect(self._lv_submode_exit)
+        # (user 2026-12-04) Draw, Save, Load, Exit first; Fit MV hidden
         for b in (self._lv_epi_draw_btn, self._lv_save_btn, self._lv_load_btn,
-                  self._lv_fit_mv_btn, self._lv_husnap_btn, self._lv_saxspl_btn,
+                  self._lv_exit_btn, self._lv_husnap_btn, self._lv_saxspl_btn,
                   self._lv_redo_btn,
-                  self._lv_exit_btn, self._lv_region_btn, self._lv_border_btn,
+                  self._lv_region_btn, self._lv_border_btn,
                   self._lv_vol_btn, self._lv_stl_btn):
             r2t.addWidget(b)
+        r2t.addWidget(self._lv_fit_mv_btn)
+        self._lv_fit_mv_btn.setVisible(False)
         row2.addWidget(self._lv_grp_r2_trace)
         row2.addWidget(self._lv_grp_r2_blood)     # built by _build_lvv_bar
 
@@ -14466,7 +14537,6 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
               "coloured with the clinical bands. Needs Blood + Epi."))
         self._lvv_thick3d_btn.clicked.connect(
             lambda: self._lvv_set_thick_mode("3d"))
-        row.addWidget(self._lvv_thick3d_btn)
         self._lvv_thicksax_btn = FitButton(t("壁厚短軸"))
         self._lvv_thicksax_btn.setCheckable(True)
         self._lvv_thicksax_btn.setHelpToolTip(
@@ -14475,6 +14545,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._lvv_thicksax_btn.clicked.connect(
             lambda: self._lvv_set_thick_mode("sax"))
         row.addWidget(self._lvv_thicksax_btn)
+        row.addWidget(self._lvv_thick3d_btn)
         # (Per-pane slab thickness is changed with the toolbar "Slab(mm)"
         # control — it stays enabled in LV Vol mode. No dedicated spinboxes.)
         # Calc Vol is retired — LV-Blood表示 computes + shows the volume. Hidden
@@ -19320,6 +19391,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._gesture_snap = None
         self._gesture_lv = None
         self._gesture_moved = False
+        if self.__dict__.pop("_left_deferred", False):
+            self._refresh()          # the left pane held during the drag
 
     # ---- LV short-axis LEVEL + shown MERIDIAN (navigation) undo -----------
     def _lv_scalar_snap(self):

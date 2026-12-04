@@ -54,12 +54,16 @@ class AutoTrackProgress:
         "QPushButton:hover { background:#e63946; }"
         "QPushButton:pressed { background:#9b1c1c; }")
 
-    def __init__(self, parent=None, name: str = "", anchor=None):
+    def __init__(self, parent=None, name: str = "", anchor=None,
+                 draw_toggle: bool = False):
         self._parent = parent
         self._name = name
         self._anchor = anchor          # the image area the stop button sits on
+        self._draw_toggle = bool(draw_toggle)
         self._dlg = None
         self._stop_btn = None
+        self._stop_box = None          # the floating window (checkbox + 停止)
+        self._draw_chk = None
         self._cancel = False
         self._filter = None
 
@@ -126,25 +130,46 @@ class AutoTrackProgress:
         always-on-top tool window: a child widget would hide under the GL
         canvas."""
         try:
+            from PyQt6.QtWidgets import QCheckBox, QVBoxLayout, QWidget
             area = self._area_rect()
+            box = QWidget()
+            box.setWindowFlags(Qt.WindowType.Tool
+                               | Qt.WindowType.FramelessWindowHint
+                               | Qt.WindowType.WindowStaysOnTopHint)
+            box.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+            lay = QVBoxLayout(box)
+            lay.setContentsMargins(0, 0, 0, 0)
+            lay.setSpacing(4)
+            if self._draw_toggle:
+                # (user 2026-12-04) once the trace is clearly going the right
+                # way: stop drawing it and run on at full speed to its end
+                c = QCheckBox(t("AutoTrack描画停止・計算継続"))
+                c.setCursor(Qt.CursorShape.PointingHandCursor)
+                c.setToolTip(t("方向が正しいと判断したらチェック：描画を止めて、"
+                               "最遠位まで高速で追跡を続けます"))
+                c.setStyleSheet(
+                    "QCheckBox { background:#fff3c4; color:black;"
+                    " font-weight:bold; font-size:16px; padding:5px 10px;"
+                    " border:2px solid #b8860b; border-radius:6px; }")
+                lay.addWidget(c)
+                self._draw_chk = c
             b = QPushButton(t("■ Auto-Track 停止"))
-            b.setWindowFlags(Qt.WindowType.Tool
-                             | Qt.WindowType.FramelessWindowHint
-                             | Qt.WindowType.WindowStaysOnTopHint)
-            b.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setToolTip(t("右クリックでも停止できます"))
             b.setStyleSheet(self._STOP_STYLE % (25, "7px 25px"))   # ×1.8
             b.clicked.connect(self._on_cancel)
-            b.adjustSize()
+            lay.addWidget(b)
+            box.adjustSize()
             if area is not None:
-                b.move(area.x() + (area.width() - b.width()) // 2,
-                       area.y() + 40)
-            b.show()
-            b.raise_()
+                box.move(area.x() + (area.width() - box.width()) // 2,
+                         area.y() + 40)
+            box.show()
+            box.raise_()
             self._stop_btn = b
+            self._stop_box = box
         except Exception:                                # noqa: BLE001
             self._stop_btn = None
+            self._stop_box = None
 
     def __exit__(self, *exc):
         QApplication.restoreOverrideCursor()
@@ -152,7 +177,13 @@ class AutoTrackProgress:
         if app is not None and self._filter is not None:
             app.removeEventFilter(self._filter)
         self._filter = None
-        if self._stop_btn is not None:
+        if self._stop_box is not None:
+            self._stop_box.close()
+            self._stop_box.deleteLater()
+            self._stop_box = None
+            self._stop_btn = None
+            self._draw_chk = None
+        elif self._stop_btn is not None:
             self._stop_btn.close()
             self._stop_btn.deleteLater()
             self._stop_btn = None
@@ -170,6 +201,15 @@ class AutoTrackProgress:
 
     def cancelled(self) -> bool:
         return self._cancel
+
+    def draw_off(self) -> bool:
+        """「AutoTrack描画停止・計算継続」 checked: the trace is not drawn
+        any more (it runs on at full speed)."""
+        c = self._draw_chk
+        try:
+            return c is not None and c.isChecked()
+        except RuntimeError:                     # (already deleted)
+            return False
 
     def text(self) -> str:
         return self._dlg.labelText() if self._dlg is not None else ""
