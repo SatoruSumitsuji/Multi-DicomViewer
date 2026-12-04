@@ -13502,6 +13502,31 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         except Exception:                                # noqa: BLE001
             pass
 
+    def _vr_coro_real_radii(self, path):
+        """The lumen radius (mm) at each point of one tube *path*, measured
+        from this CT along the line (core.vessel_radius) — cached by the
+        volume and the path, so a rotation or another pane's rebuild never
+        measures again. None: no volume / no contrast lumen on the line
+        (the fixed radius is used)."""
+        vol = getattr(self, "_vol", None)
+        dims = getattr(self, "_dims", None)
+        if vol is None or dims is None or len(path) < 2:
+            return None
+        cache = self.__dict__.setdefault("_vr_coro_rcache", {})
+        key = (id(vol), tuple(float(d) for d in dims),
+               hash(np.ascontiguousarray(path, np.float64).tobytes()))
+        if key in cache:
+            return cache[key]
+        try:
+            from multi_dicomviewer.core.vessel_radius import tube_radii
+            r = tube_radii(vol, dims, path)
+        except Exception:                            # noqa: BLE001
+            r = None
+        if len(cache) > 400:
+            cache.clear()
+        cache[key] = r
+        return r
+
     def _vr_update_coronary(self, key) -> None:
         """Rebuild the 3-D coronary tubes on VR pane *key* from the overlay spec."""
         p = self.pane[key]
@@ -13544,19 +13569,24 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             lm_ratio = float(cp.get("lm_ratio", 1.5))
             r = base_r * lm_ratio if ves.get("role") == "LM" else base_r
             p3 = _vr_coro_smooth(p3)        # round bends (tube only)
+            # stage 2 (user 2026-12-04): as thick as the vessel itself
+            rp = (self._vr_coro_real_radii(p3)
+                  if cp.get("tube_real_size", True) else None)
+            if rp is None:
+                rp = np.full(len(p3), r)
             start = pts.GetNumberOfPoints()
-            for P in p3:
+            for P, rr_ in zip(p3, rp):
                 pts.InsertNextPoint(float(P[0]), float(P[1]), float(P[2]))
-                radii.append(r)
+                radii.append(float(rr_))
             lines.InsertNextCell(len(p3))
             for i in range(len(p3)):
                 lines.InsertCellPoint(start + i)
             cols.InsertNextTuple3(int(rgb[0]), int(rgb[1]), int(rgb[2]))
             # Round caps: a coloured sphere at each endpoint.
-            for P in (p3[0], p3[-1]):
+            for P, rc_ in ((p3[0], rp[0]), (p3[-1], rp[-1])):
                 sph = vtkSphereSource()
                 sph.SetCenter(float(P[0]), float(P[1]), float(P[2]))
-                sph.SetRadius(r)
+                sph.SetRadius(float(rc_))
                 sph.SetPhiResolution(_VR_CORO_SIDES)
                 sph.SetThetaResolution(_VR_CORO_SIDES)
                 sph.Update()

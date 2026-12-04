@@ -356,6 +356,14 @@ class SettingsDialog(QDialog):
         self._coro_dia.setSuffix(" mm")
         self._coro_dia.setValue(float(cp.get("tube_diameter_mm", 1.0)))
         coform.addRow(t("冠動脈の太さ（直径）"), self._coro_dia)
+        # VR: the tubes as thick as the vessel (user 2026-12-04)
+        self._coro_real = QCheckBox(t("VRの冠動脈を実際の血管の太さで描く"))
+        self._coro_real.setToolTip(t(
+            "CT から線に沿って内腔の半径を測り、その太さで VR のチューブを"
+            "描きます（近位は太く、遠位は細く）。オフにすると上の太さで"
+            "全部同じ太さに描きます。測れない部分は前後の太さを使います。"))
+        self._coro_real.setChecked(bool(cp.get("tube_real_size", True)))
+        coform.addRow("", self._coro_real)
         # LM 太さ比
         self._coro_lm = QDoubleSpinBox()
         self._coro_lm.setRange(settings.CORONARY_LM_MIN, settings.CORONARY_LM_MAX)
@@ -628,6 +636,7 @@ class SettingsDialog(QDialog):
         happens in settings.save_coronary_params)."""
         return {
             "tube_diameter_mm": float(self._coro_dia.value()),
+            "tube_real_size": bool(self._coro_real.isChecked()),
             "lm_ratio": float(self._coro_lm.value()),
             "halo_color": self._coro_halo_btn.hex,
             "halo_opacity": float(self._coro_halo_op.currentData()),

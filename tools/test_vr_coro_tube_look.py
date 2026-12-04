@@ -116,6 +116,72 @@ app.processEvents()
 dt = time.perf_counter() - t0
 check("a 40-vessel tree rebuilds quickly (< 1.5 s)", dt < 1.5, f"{dt:.2f}s")
 
+# ---- 3. stage 2: as thick as the vessel ---------------------------------------
+from scipy.ndimage import gaussian_filter  # noqa: E402
+from multi_dicomviewer.core.vessel_radius import section_radii, tube_radii  # noqa: E402
+
+sx, sy, sz = 0.4, 0.4, 0.5
+gz, gy, gx = np.mgrid[:60, :60, :150]
+X, Y, Z = gx * sx, gy * sy, gz * sz
+true_r = 2.0 - 1.2 * X / X.max()                    # tapers 2.0 → 0.8 mm
+vv = np.where((Y - 12) ** 2 + (Z - 15) ** 2 < true_r ** 2, 400.0, 40.0)
+vv[(Y - 20) ** 2 + (Z - 15) ** 2 < 1.0] = 600.0     # a bright neighbour
+vv = gaussian_filter(vv, 0.8).astype(np.float32)
+line = np.c_[np.linspace(2, 57, 200), np.full(200, 12.0), np.full(200, 15.0)]
+rr = tube_radii(vv, (sx, sy, sz), line)
+err = np.abs(rr - (2.0 - 1.2 * line[:, 0] / X.max()))[10:-10]
+check("measured radius follows the vessel (≤ 0.15 mm off)", err.max() < 0.15,
+      round(float(err.max()), 3))
+check("… proximal thicker than distal", rr[20] > rr[-20] + 0.5,
+      (round(float(rr[20]), 2), round(float(rr[-20]), 2)))
+check("no contrast lumen → nan / None (fixed radius kept)",
+      np.isnan(section_radii(vv, (sx, sy, sz), [[30.0, 4.0, 4.0]])[0])
+      and tube_radii(vv, (sx, sy, sz),
+                     [[30.0, 4.0, 4.0], [40.0, 4.0, 4.0]]) is None)
+gap = line.copy()
+gap[90:110, 1] = 4.0                                 # 20 points off the vessel
+rg = tube_radii(vv, (sx, sy, sz), gap)
+check("a stretch off the lumen takes its neighbours' size, within limits",
+      rg is not None and np.all(rg >= 0.5) and np.all(rg <= 2.8))
+
+v._vol = vv
+v._dims = (sx, sy, sz)
+v._coro_params = dict(v._coro_params or {}, tube_real_size=True)
+v.set_vr_coronary([{"points": line, "color": "#3a7bff", "role": "LAD"}])
+app.processEvents()
+rad = np.asarray([p.vr_coro_tube.GetInput().GetPointData().GetScalars()
+                  .GetValue(i) for i in range(
+                      p.vr_coro_tube.GetInput().GetNumberOfPoints())])
+check("VR tube: radius varies along the vessel",
+      rad.max() - rad.min() > 0.6, (round(float(rad.min()), 2),
+                                    round(float(rad.max()), 2)))
+calls = []
+import multi_dicomviewer.core.vessel_radius as vr_mod  # noqa: E402
+_orig = vr_mod.tube_radii
+vr_mod.tube_radii = lambda *a, **k: calls.append(1) or _orig(*a, **k)
+v.set_vr_coronary([{"points": line, "color": "#3a7bff", "role": "LAD"}])
+app.processEvents()
+check("the same line again: not measured again (cached)", calls == [], calls)
+vr_mod.tube_radii = _orig
+v._coro_params = dict(v._coro_params, tube_real_size=False)
+v.set_vr_coronary([{"points": line, "color": "#3a7bff", "role": "LAD"}])
+app.processEvents()
+inp = p.vr_coro_tube.GetInput()
+rad2 = {round(inp.GetPointData().GetScalars().GetValue(i), 4)
+        for i in range(inp.GetNumberOfPoints())}
+check("setting off: one fixed radius (the 太さ setting)", len(rad2) == 1, rad2)
+
+from multi_dicomviewer.core import settings as st  # noqa: E402
+check("setting saved / loaded, default on",
+      st.load_coronary_params()["tube_real_size"] is True)
+st.save_coronary_params({"tube_real_size": False})
+check("… off kept", st.load_coronary_params()["tube_real_size"] is False)
+from multi_dicomviewer.ui.settings_dialog import SettingsDialog  # noqa: E402
+SRC = (ROOT / "multi_dicomviewer/ui/settings_dialog.py").read_text("utf-8")
+check("Settings dialog: the checkbox, saved with the coronary params",
+      "self._coro_real = QCheckBox" in SRC
+      and '"tube_real_size": bool(self._coro_real.isChecked())' in SRC)
+
 if len(sys.argv) > 1:
     v.set_vr_coronary([
         {"points": lad, "color": "#3a7bff", "role": "LAD"},

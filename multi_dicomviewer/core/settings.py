@@ -119,6 +119,9 @@ def _valid_grid_layout(lay) -> bool:
 CORONARY_PARAMS_DEFAULT = {
     "version": 1,
     "tube_diameter_mm": 1.0,
+    #: VR tubes as thick as the vessel (its lumen radius measured from the
+    #: CT along the line; user 2026-12-04); off → tube_diameter_mm for all
+    "tube_real_size": True,
     "lm_ratio": 1.5,
     "halo_color": "#000000",
     "halo_opacity": 0.5,
@@ -986,6 +989,7 @@ def load_coronary_params() -> dict:
     out = {
         "version": 1,
         "tube_diameter_mm": CORONARY_PARAMS_DEFAULT["tube_diameter_mm"],
+        "tube_real_size": CORONARY_PARAMS_DEFAULT["tube_real_size"],
         "lm_ratio": CORONARY_PARAMS_DEFAULT["lm_ratio"],
         "halo_color": CORONARY_PARAMS_DEFAULT["halo_color"],
         "halo_opacity": CORONARY_PARAMS_DEFAULT["halo_opacity"],
@@ -1005,6 +1009,8 @@ def load_coronary_params() -> dict:
                                           min(CORONARY_TUBE_MAX, d))
         except (TypeError, ValueError):
             pass
+        if isinstance(data.get("tube_real_size"), bool):
+            out["tube_real_size"] = data["tube_real_size"]
         try:
             r = float(data.get("lm_ratio", out["lm_ratio"]))
             out["lm_ratio"] = max(CORONARY_LM_MIN, min(CORONARY_LM_MAX, r))
@@ -1048,7 +1054,8 @@ def save_coronary_params(params: dict) -> None:
     try:
         p = params or {}
         merged = load_coronary_params()          # start from a clean/clamped base
-        for k in ("tube_diameter_mm", "lm_ratio", "halo_color",
+        for k in ("tube_diameter_mm", "tube_real_size", "lm_ratio",
+                  "halo_color",
                   "halo_opacity", "territory_opacity", "line_colors",
                   "target_colors", "cpr_ctrl_mm"):
             if k in p:
@@ -1058,6 +1065,7 @@ def save_coronary_params(params: dict) -> None:
             "version": 1,
             "tube_diameter_mm": max(CORONARY_TUBE_MIN, min(
                 CORONARY_TUBE_MAX, float(merged["tube_diameter_mm"]))),
+            "tube_real_size": bool(merged.get("tube_real_size", True)),
             "lm_ratio": max(CORONARY_LM_MIN, min(
                 CORONARY_LM_MAX, float(merged["lm_ratio"]))),
             "halo_color": _clean_hex(merged["halo_color"],
