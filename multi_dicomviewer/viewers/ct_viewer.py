@@ -862,16 +862,23 @@ _VR_TERR_SIGMA_MM = 1.6
 _VR_TERR_GRID_MM = 0.8
 
 
+#: the VR 左室 colours are drawn this far toward muscle red-brown (肉っぽい,
+#: user 2026-12-05) — the territory still reads from its colour
+_VR_TERR_FLESH = (0.72, 0.30, 0.26)
+_VR_TERR_FLESH_MIX = 0.12
+
+
 def _vr_terr_material(prop) -> None:
-    """The lit material of the VR 左室 surface: matte-ish tissue with a soft
-    highlight — form and depth read from the shading (light → dark toward
-    the rim and the far side), the territory colour kept facing the light."""
+    """The lit material of the VR 左室 surface: matte tissue (user
+    2026-12-05: less gloss / metal, つや消し・肉っぽい) — form and depth read
+    from the soft diffuse shading (light → dark toward the rim and the far
+    side), only a faint warm sheen, no white highlight."""
     prop.SetInterpolationToPhong()
-    prop.SetAmbient(0.22)
-    prop.SetDiffuse(0.80)
-    prop.SetSpecular(0.28)
-    prop.SetSpecularPower(22.0)
-    prop.SetSpecularColor(1.0, 1.0, 1.0)
+    prop.SetAmbient(0.30)
+    prop.SetDiffuse(0.78)
+    prop.SetSpecular(0.05)
+    prop.SetSpecularPower(6.0)
+    prop.SetSpecularColor(1.0, 0.85, 0.80)
 
 
 def _vr_terr_surface(lab, colors, dims):
@@ -952,8 +959,10 @@ def _vr_terr_surface(lab, colors, dims):
         a = float(c[3]) if len(c) > 3 else 0.4
         # the DVR wash built up to near-solid from this alpha; a surface
         # has one layer: the usual 0.4 → opaque, a low 透過度 → see-through
-        tab[i] = (float(c[0]), float(c[1]), float(c[2]),
-                  min(1.0, max(0.15, a * 2.5)))
+        mix = _VR_TERR_FLESH_MIX                 # a little toward muscle
+        tab[i] = tuple([(1.0 - mix) * float(c[k]) + mix * _VR_TERR_FLESH[k]
+                        for k in range(3)]
+                       + [min(1.0, max(0.15, a * 2.5))])
     sg = (1.0 / sz, 1.0 / sy, 1.0 / sx)
     vc = np.empty((n, 4), np.float64)
     for ch in range(4):

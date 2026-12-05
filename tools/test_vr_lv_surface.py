@@ -90,17 +90,22 @@ check("… the flat colour wash (DVR) hidden meanwhile",
       not p.vr_volume.GetVisibility())
 check("built quickly (< 4 s for this LV)", dt < 4.0, f"{dt:.2f}s")
 pr = ac.GetProperty()
-check("lit material: Phong, diffuse + a soft highlight (not flat)",
+check("lit material: Phong, matte (diffuse, a faint warm sheen only)",
       pr.GetInterpolation() == 2 and pr.GetDiffuse() > 0.6
-      and 0.1 < pr.GetSpecular() < 0.5 and pr.GetAmbient() < 0.4)
+      and 0.0 < pr.GetSpecular() <= 0.08 and pr.GetSpecularPower() <= 10
+      and pr.GetAmbient() < 0.4)
 check("normals for smooth shading",
       poly.GetPointData().GetNormals() is not None)
 rgba = vtk_to_numpy(poly.GetPointData().GetScalars())
 cols = {tuple(c[:3]) for c in rgba}
-want = {tuple(int(round(x * 255)) for x in c[:3]) for c in colors}
+_mx, _fl = ctv._VR_TERR_FLESH_MIX, ctv._VR_TERR_FLESH
+want = {tuple(int(round(((1 - _mx) * c[k] + _mx * _fl[k]) * 255))
+              for k in range(3)) for c in colors}
 check("one surface, coloured per vertex by its territory (all 3)",
       want <= cols, sorted(cols)[:6])
 check("… opaque at the usual 透過度 (0.4)", int(rgba[:, 3].min()) == 255)
+check("… drawn a little toward muscle red (肉っぽい), territory still clear",
+      0.05 <= _mx <= 0.2)
 # smooth: the vertex normals change gently (no voxel steps)
 from vtkmodules.vtkFiltersCore import vtkPolyDataNormals  # noqa: E402,F401
 P = vtk_to_numpy(poly.GetPoints().GetData())
