@@ -862,23 +862,24 @@ _VR_TERR_SIGMA_MM = 1.6
 _VR_TERR_GRID_MM = 0.8
 
 
-#: the VR 左室 colours are drawn this far toward muscle red-brown (肉っぽい,
-#: user 2026-12-05) — the territory still reads from its colour
+#: the VR 左室 colours may be drawn this far toward muscle red-brown — off
+#: (user 2026-12-05: the tinted, flatter look was worse than the first one)
 _VR_TERR_FLESH = (0.72, 0.30, 0.26)
-_VR_TERR_FLESH_MIX = 0.12
+_VR_TERR_FLESH_MIX = 0.0
 
 
 def _vr_terr_material(prop) -> None:
-    """The lit material of the VR 左室 surface: matte tissue (user
-    2026-12-05: less gloss / metal, つや消し・肉っぽい) — form and depth read
-    from the soft diffuse shading (light → dark toward the rim and the far
-    side), only a faint warm sheen, no white highlight."""
+    """The lit material of the VR 左室 surface: the first look with the
+    gloss taken down (user 2026-12-05, sample C: つや消し) — form and depth
+    read from the diffuse shading (light → dark toward the rim and the far
+    side), a faint highlight only. (A broad sheen — power 6 — showed the
+    surface's small waves as stripes; ≥ 14 does not.)"""
     prop.SetInterpolationToPhong()
-    prop.SetAmbient(0.30)
-    prop.SetDiffuse(0.78)
-    prop.SetSpecular(0.05)
-    prop.SetSpecularPower(6.0)
-    prop.SetSpecularColor(1.0, 0.85, 0.80)
+    prop.SetAmbient(0.26)
+    prop.SetDiffuse(0.80)
+    prop.SetSpecular(0.08)
+    prop.SetSpecularPower(14.0)
+    prop.SetSpecularColor(1.0, 1.0, 1.0)
 
 
 def _vr_terr_surface(lab, colors, dims):
