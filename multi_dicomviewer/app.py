@@ -208,6 +208,13 @@ def _install_vtk_log_filter() -> None:
                 sys.stderr.write(txt or "")
             except Exception:                            # noqa: BLE001
                 pass
+            # kept in crash_logs/session_*.log too (user 2026-12-05: the
+            # terminal's red lines were lost when it was closed)
+            try:
+                from multi_dicomviewer.core import crash_log
+                crash_log.note("vtk", txt)
+            except Exception:                            # noqa: BLE001
+                pass
 
     try:
         vtkOutputWindow.SetInstance(_FilteredOutput())
@@ -238,6 +245,11 @@ def _install_qt_message_filter() -> None:
             sys.stderr.write((message or "") + "\n")
         except Exception:                                # noqa: BLE001
             pass
+        try:
+            from multi_dicomviewer.core import crash_log
+            crash_log.note("qt", message)
+        except Exception:                                # noqa: BLE001
+            pass
 
     try:
         qInstallMessageHandler(_handler)
@@ -264,6 +276,15 @@ def main(argv: list[str]) -> int:
     app.setApplicationDisplayName(APP_NAME)
     _install_vtk_log_filter()               # silence the benign wglMakeCurrent spam
     _install_qt_message_filter()            # drop the benign "top level window" warning
+    # VTK's own errors (red ERR| lines from C++) kept in crash_logs/vtk_*.log
+    # too — they were lost with the terminal (user 2026-12-05); size-checked
+    # every minute
+    if crash_log is not None:
+        crash_log.vtk_log_start()
+        from PyQt6.QtCore import QTimer
+        _vtk_log_timer = QTimer(app)
+        _vtk_log_timer.timeout.connect(crash_log.vtk_log_check)
+        _vtk_log_timer.start(60_000)
 
     # macOS centres dock tab bars; left-align them to match Windows. The proxy
     # (no explicit base) lazily recreates a fresh instance of the current native

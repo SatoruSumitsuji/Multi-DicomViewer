@@ -111,6 +111,114 @@ def record(exc_type, exc, tb, where: str = "") -> str:
         return ""
 
 
+#: VTK / Qt messages of one session (user 2026-12-05: the red VTK error
+#: lines in the terminal were lost when it was closed): written to
+#: ``session_YYYYmmdd_HHMMSS.log``; the same message again is counted, not
+#: written again; the file stops at NOTE_MAX bytes; the newest NOTE_KEEP kept.
+NOTE_MAX = 2_000_000
+NOTE_KEEP = 20
+#: a message seen this many times: written again only every NOTE_EVERY-th
+NOTE_REPEAT = 3
+NOTE_EVERY = 200
+_note = {"path": "", "size": 0, "seen": {}, "full": False}
+_note_lock = threading.Lock()
+
+
+def note(kind: str, text) -> None:
+    """Keep one VTK / Qt message (*kind* "vtk" / "qt") in this session's log
+    file. Never raises."""
+    try:
+        txt = str(text or "").rstrip()
+        if not txt:
+            return
+        with _note_lock:
+            if _note["full"]:
+                return
+            sig = (kind, txt[:240])
+            n = _note["seen"].get(sig, 0) + 1
+            _note["seen"][sig] = n
+            if n > NOTE_REPEAT and n % NOTE_EVERY:
+                return
+            if not _note["path"]:
+                folder = log_dir()
+                os.makedirs(folder, exist_ok=True)
+                stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+                _note["path"] = os.path.join(folder, f"session_{stamp}.log")
+                head = ("Multi-DICOMviewer session messages (VTK / Qt)\n"
+                        + "\n".join(_versions()) + "\n\n")
+                with open(_note["path"], "w", encoding="utf-8") as f:
+                    f.write(head)
+                _note["size"] = len(head.encode("utf-8"))
+                try:
+                    old = sorted(x for x in os.listdir(folder)
+                                 if x.startswith("session_")
+                                 and x.endswith(".log"))
+                    for x in old[:-NOTE_KEEP]:
+                        os.remove(os.path.join(folder, x))
+                except OSError:
+                    pass
+            t = datetime.datetime.now().strftime("%H:%M:%S.%f")[:-3]
+            rep = f" (×{n})" if n > 1 else ""
+            line = f"{t} [{kind}]{rep} {txt}\n"
+            if _note["size"] + len(line) > NOTE_MAX:
+                line = f"{t} (log full — later messages not kept)\n"
+                _note["full"] = True
+            with open(_note["path"], "a", encoding="utf-8") as f:
+                f.write(line)
+            _note["size"] += len(line.encode("utf-8"))
+    except Exception:                                    # noqa: BLE001
+        pass
+
+
+#: VTK's own errors / warnings (they go to the terminal from C++, past any
+#: Python hook) — VTK writes them to ``vtk_YYYYmmdd_HHMMSS.log`` as well;
+#: stopped once over VTK_LOG_MAX bytes (checked by vtk_log_check); the
+#: newest NOTE_KEEP kept.
+VTK_LOG_MAX = 20_000_000
+_vtk = {"path": ""}
+
+
+def vtk_log_start() -> str:
+    """VTK errors / warnings of this session to a file too. Returns its
+    path ("" when not possible). Never raises."""
+    try:
+        from vtkmodules.vtkCommonCore import vtkLogger
+        folder = log_dir()
+        os.makedirs(folder, exist_ok=True)
+        try:
+            old = sorted(x for x in os.listdir(folder)
+                         if x.startswith("vtk_") and x.endswith(".log"))
+            for x in old[:-(NOTE_KEEP - 1)]:
+                os.remove(os.path.join(folder, x))
+        except OSError:
+            pass
+        stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        path = os.path.join(folder, f"vtk_{stamp}.log")
+        vtkLogger.LogToFile(path, vtkLogger.APPEND,
+                            vtkLogger.VERBOSITY_WARNING)
+        _vtk["path"] = path
+        return path
+    except Exception:                                    # noqa: BLE001
+        return ""
+
+
+def vtk_log_check() -> None:
+    """Stop the VTK log file once it is over VTK_LOG_MAX (a flood of the
+    same GL error on every frame must not fill the disk)."""
+    p = _vtk["path"]
+    if not p:
+        return
+    try:
+        if os.path.getsize(p) > VTK_LOG_MAX:
+            from vtkmodules.vtkCommonCore import vtkLogger
+            vtkLogger.EndLogToFile(p)
+            _vtk["path"] = ""
+            with open(p, "a", encoding="utf-8") as f:
+                f.write("\n(log full — later VTK messages not kept)\n")
+    except Exception:                                    # noqa: BLE001
+        pass
+
+
 def _hook(exc_type, exc, tb) -> None:
     if issubclass(exc_type, KeyboardInterrupt):
         sys.__excepthook__(exc_type, exc, tb)

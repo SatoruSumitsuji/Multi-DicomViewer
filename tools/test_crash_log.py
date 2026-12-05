@@ -117,5 +117,46 @@ src = (ROOT / "multi_dicomviewer" / "app.py").read_text(encoding="utf-8")
 check("app: installed at start, a status-bar note",
       "crash_log.install()" in src and "crash_log.set_notify(" in src)
 
+# ---- VTK / Qt messages kept in session_*.log (user 2026-12-05) -------------
+import glob  # noqa: E402
+
+from multi_dicomviewer import app as app_mod  # noqa: E402
+
+app_mod._install_vtk_log_filter()
+app_mod._install_qt_message_filter()
+vpath = crash_log.vtk_log_start()
+from vtkmodules.vtkImagingCore import vtkImageReslice  # noqa: E402
+
+vtkImageReslice().Update()          # a real VTK error: no input
+vtxt = open(vpath, encoding="utf-8", errors="replace").read() if vpath else ""
+check("VTK's own errors (C++) kept in crash_logs/vtk_*.log",
+      os.path.basename(vpath).startswith("vtk_") and "ERR|" in vtxt
+      and "vtkImageReslice" in vtxt, vtxt[-300:])
+crash_log.VTK_LOG_MAX = 10
+crash_log.vtk_log_check()
+check("… stopped once over its size limit", crash_log._vtk["path"] == ""
+      and "log full" in open(vpath, encoding="utf-8",
+                             errors="replace").read())
+asrc = (ROOT / "multi_dicomviewer/app.py").read_text("utf-8")
+check("app: the VTK log started, size-checked by a timer",
+      "crash_log.vtk_log_start()" in asrc
+      and "crash_log.vtk_log_check" in asrc)
+from PyQt6.QtCore import qWarning  # noqa: E402
+
+qWarning("mdv test qt message")
+for _ in range(500):
+    crash_log.note("vtk", "the same GL error")
+logs = glob.glob(os.path.join(crash_log.log_dir(), "session_*.log"))
+txt = open(logs[0], encoding="utf-8").read() if logs else ""
+check("a session log in crash_logs", len(logs) == 1, logs)
+check("… a Qt message too", "[qt]" in txt and "mdv test qt message" in txt)
+check("… the same message 500×: a few lines, counted",
+      3 <= txt.count("the same GL error") <= 6 and "(×400)" in txt)
+crash_log._note["size"] = crash_log.NOTE_MAX
+crash_log.note("vtk", "one more")
+crash_log.note("vtk", "and more")
+txt = open(logs[0], encoding="utf-8").read()
+check("… stops at its size limit", "log full" in txt and "and more" not in txt)
+
 print("ALL PASS" if not fails else f"{len(fails)} FAILED: {fails}")
 sys.exit(1 if fails else 0)
