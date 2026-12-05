@@ -359,6 +359,19 @@ def main(argv: list[str]) -> int:
         splash.finish(win)
 
     QTimer.singleShot(remaining_ms, _reveal)
+    # The CT viewer module (VTK) is imported on first CT open — ~2 s of a
+    # .territory.json drop on Windows (user 2026-12-05). Import it on a
+    # background thread a moment after start-up instead (no instance is
+    # made; the window stays responsive).
+    if sys.platform != "darwin":
+        def _preload_ct():
+            try:
+                import multi_dicomviewer.viewers.ct_viewer  # noqa: F401
+            except Exception:                            # noqa: BLE001
+                pass
+        import threading as _th
+        QTimer.singleShot(remaining_ms + 1500, lambda: _th.Thread(
+            target=_preload_ct, name="mdv-preload-ct", daemon=True).start())
     from multi_dicomviewer.ui import input_debug   # MDV_INPUT_DEBUG=1 only
     input_debug.install(app)
     return app.exec()

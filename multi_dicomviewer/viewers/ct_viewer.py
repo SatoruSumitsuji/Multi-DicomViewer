@@ -6258,6 +6258,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                     # CoronaryTree priority); unsaved edits → the LV-mode Epi.
                     if not getattr(self, "_lv_dirty", True):
                         self._lvv_epi_file_dict = d
+                        self._lvv_epi_file_surf_id = id(model.epi)
                     self._lvv_epi_ml = None      # re-read from the new dict
                     # Reuse the Epi TRACE mode's valve-clipped region (which
                     # reaches the MV plane) as the Blood/Endo Epi-border source,
@@ -6981,6 +6982,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._lvv_epi_apex = np.asarray(model.epi_axis.apex, float)
         self._lvv_epi_model_dict = data
         self._lvv_epi_file_dict = data       # a loaded EpiLv / FullLv Epi
+        self._lvv_epi_file_surf_id = id(model.epi)   # …of THIS surface
         self._lvv_epi_ml = None                  # new Epi → its own volume
         self._lvv_invalidate_epi_disp()          # new Epi → rebuild the line mask
         if getattr(self, "_lvv_epi_show", False):
@@ -7564,6 +7566,14 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 and self._lvv_epi_disp_bbox is not None
                 and getattr(self, "_lvv_epi_disp_id", None) == id(epi)):
             return True                              # cache matches the Epi
+        # The loaded EpiLv / FullLv Epi already carries this mask (its
+        # "region": the valve-clipped Epi interior) — use it instead of
+        # rasterising again (~5 s of the Windows Territory load, 2026-12-05).
+        m = self._lvv_epi_region_comp()
+        if m is not None:
+            self._lvv_epi_disp_comp, self._lvv_epi_disp_bbox = m
+            self._lvv_epi_disp_id = id(epi)
+            return True
         from PyQt6.QtCore import Qt, QThread
         from PyQt6.QtWidgets import QProgressDialog
         apex = (self._lvv or {}).get("apex")
@@ -7605,6 +7615,36 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._lvv_epi_disp_comp, self._lvv_epi_disp_bbox = m
         self._lvv_epi_disp_id = id(epi)
         return True
+
+    def _lvv_epi_region_comp(self):
+        """(comp, bbox) of the loaded Epi file's stored "region" mask for THIS
+        volume, or None (no region / another volume / unreadable)."""
+        data = getattr(self, "_lvv_epi_file_dict", None)
+        surf = getattr(self, "_lvv_epi_surf", None)
+        if surf is None or getattr(self, "_lvv_epi_file_surf_id",
+                                   None) != id(surf):
+            return None                  # the file's Epi is not the one shown
+        reg = data.get("region") if isinstance(data, dict) else None
+        if not isinstance(reg, dict) or self._vol is None:
+            return None
+        try:
+            import base64
+            import zlib
+            if [int(s) for s in reg.get("vol_shape", [])] != \
+                    [int(s) for s in self._vol.shape]:
+                return None
+            shape = tuple(int(s) for s in reg["shape"])
+            bb = tuple(int(x) for x in reg["bbox"])
+            if (bb[1] - bb[0], bb[3] - bb[2], bb[5] - bb[4]) != shape:
+                return None
+            raw = zlib.decompress(base64.b64decode(reg["packed"]))
+            comp = np.unpackbits(np.frombuffer(raw, np.uint8))[
+                :int(np.prod(shape))].reshape(shape).astype(bool)
+            if not comp.any():
+                return None
+            return comp, bb
+        except Exception:                                # noqa: BLE001
+            return None
 
     def _lvv_invalidate_epi_disp(self) -> None:
         """Drop the cached Epi border mask (the Epi changed / was reloaded)."""
@@ -11163,7 +11203,13 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                     files = {k: v for k, v in files.items()
                              if k not in ("epi", "blood")}
                 else:
-                    files = dict(files, epi=res[0])
+                    epi_d = res[0]
+                    if res[1] and isinstance(epi_d, dict):
+                        # a CONVERTED Epi: its old stored region no longer
+                        # matches the surface → rebuilt from the surface
+                        epi_d = {k: v for k, v in epi_d.items()
+                                 if k != "region"}
+                    files = dict(files, epi=epi_d)
                     epi_conv = res[1]
             if files.get("epi") is not None:
                 self._lvv_apply_epi_data(files["epi"])

@@ -437,6 +437,39 @@ def _filter_series_files(files: list[str], series_uid: str,
     return [p for p, r in zip(files, out) if r is not False]
 
 
+def find_moved_folder(src_dir: str, root: str, max_depth: int = 5) -> str:
+    """*src_dir* (the CT folder saved in a corotree / territory) no longer
+    exists — e.g. made on another PC, or the case folder moved. Find the
+    folder of the SAME NAME below *root* (directory names only, no file is
+    opened). Several → the one whose parent name matches too, else the
+    first. "" when there is none (user 2026-12-05: phase folders of one
+    series UID; read only the CT's own folder)."""
+    name = os.path.basename(os.path.normpath(src_dir or "")).lower()
+    if not name or not root or not os.path.isdir(root):
+        return ""
+    parent = os.path.basename(
+        os.path.dirname(os.path.normpath(src_dir))).lower()
+    root = os.path.normpath(root)
+    base_depth = root.count(os.sep)
+    hits = []
+    if os.path.basename(root).lower() == name:
+        hits.append(root)
+    for dp, dirs, _f in os.walk(root):
+        if dp.count(os.sep) - base_depth >= max_depth:
+            dirs[:] = []
+            continue
+        dirs.sort()
+        for d in dirs:
+            if d.lower() == name:
+                hits.append(os.path.join(dp, d))
+    if not hits:
+        return ""
+    for h in hits:
+        if os.path.basename(os.path.dirname(h)).lower() == parent:
+            return h
+    return hits[0]
+
+
 def index_paths(
     paths: list[str], progress: Optional[Callable[[int, int], None]] = None,
     series_uid: str = "",
@@ -468,6 +501,26 @@ def index_paths(
             seen.add(key)
             all_files.append(p)
 
+    if series_uid:
+        # The CT's OWN folder first (user 2026-12-05: its place is known;
+        # don't open every file below it): the files directly in each
+        # folder; only if the series is not there, the whole tree below.
+        top: list[str] = []
+        for p in paths:
+            if os.path.isdir(p):
+                try:
+                    names = sorted(os.listdir(p))
+                except OSError:
+                    names = []
+                top += [os.path.join(p, n) for n in names
+                        if os.path.isfile(os.path.join(p, n))]
+            elif os.path.isfile(p):
+                top.append(p)
+        hit = _filter_series_files(top, series_uid, progress)
+        if hit is not top:                       # the series is right there
+            _perf_info(f"source-CT scan: {len(top)} files in its folder → "
+                       f"{len(hit)} read (subfolders skipped)")
+            return _build_tree(hit, progress)
     for p in paths:
         if os.path.isdir(p):
             for dp, _d, files in os.walk(p):
@@ -476,8 +529,19 @@ def index_paths(
         elif os.path.isfile(p):
             _add(p)
     if series_uid:
+        n_all = len(all_files)
         all_files = _filter_series_files(all_files, series_uid, progress)
+        _perf_info(f"source-CT scan: {n_all} files (with subfolders) → "
+                   f"{len(all_files)} read")
     return _build_tree(all_files, progress)
+
+
+def _perf_info(text: str) -> None:
+    try:
+        from . import perf_trace
+        perf_trace.info(text)
+    except Exception:                                    # noqa: BLE001
+        pass
 
 
 def _build_tree(
@@ -1947,16 +2011,13 @@ def load_ct(
     files = list(series.files)
     n_files = len(files)
     slices = []
-    # read on a few threads (opening a file is slow on Windows; the
-    # results come back in file order → the same stack, user 2026-12-05)
-    from concurrent.futures import ThreadPoolExecutor
-    with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 2)) as ex:
-        for i, ds in enumerate(ex.map(
-                lambda p: pydicom.dcmread(p, force=True), files)):
-            if "PixelData" in ds:
-                slices.append(ds)
-            if progress is not None and (i % 8 == 0 or i + 1 == n_files):
-                progress("Reading CT slices…", i + 1, n_files)
+    # (read one by one: threads measured slower on the main PC, 2026-12-05)
+    for i, path in enumerate(files):
+        ds = pydicom.dcmread(path, force=True)
+        if "PixelData" in ds:
+            slices.append(ds)
+        if progress is not None and (i % 8 == 0 or i + 1 == n_files):
+            progress("Reading CT slices…", i + 1, n_files)
 
     if not slices:
         raise ValueError("CT series has no pixel data")

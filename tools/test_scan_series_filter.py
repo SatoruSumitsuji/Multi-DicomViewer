@@ -177,7 +177,7 @@ try:
 finally:
     _cf.ThreadPoolExecutor = _real_pool
 gv, rv = np.asarray(got.volume), np.asarray(ref.volume)
-check("load_ct on threads == one by one (volume, spacing)",
+check("load_ct == the one-by-one reference (volume, spacing)",
       gv.shape == rv.shape and np.array_equal(gv, rv)
       and tuple(got.spacing_mm) == tuple(ref.spacing_mm), str(gv.shape))
 means = [float(gv[i].mean()) for i in range(gv.shape[0])]
@@ -202,8 +202,8 @@ check("scan progress: a burst of 1400 steps repaints only a few times "
 from multi_dicomviewer.ui import main_window as mw  # noqa: E402
 src = inspect.getsource(mw.MainWindow.coronary_show_ct)
 check("coronary_show_ct: every folder scan carries series_uid",
-      src.count("case_open_folders(") == 3
-      and src.count("series_uid=series_uid") == 3)
+      src.count("case_open_folders(") == 4
+      and src.count("series_uid=series_uid") == 4)
 lp = inspect.getsource(mw.MainWindow._load_paths)
 check("_load_paths hands series_uid to index_paths",
       "series_uid=series_uid" in lp)

@@ -2812,6 +2812,11 @@ class MainWindow(QMainWindow):
         # The CT is known by UID → only ITS files are read (user 2026-12-05:
         # the whole folder, 7015 files, took 36 s on Windows).
         if src_dir and os.path.isdir(src_dir):
+            try:
+                from multi_dicomviewer.core import perf_trace
+                perf_trace.info("source-CT folder: the saved path")
+            except Exception:                            # noqa: BLE001
+                pass
             self.case_open_folders([src_dir], dicom_only=True,
                                    series_uid=series_uid)
             QTimer.singleShot(300, lambda: _poll_show(0, _ask_ct_folder if prompt
@@ -2819,6 +2824,23 @@ class MainWindow(QMainWindow):
             return t("3DCTを読込中…")
         if not prompt:
             return t("元3DCT未読込")           # auto path: never scan / prompt
+        # The saved CT folder is gone (another PC / moved): its folder of the
+        # SAME NAME below the JSON's folder → read only that one (user
+        # 2026-12-05: 3 phase folders of one series UID, 343 of 1029 needed)
+        if src_dir and cpr_dir and os.path.isdir(cpr_dir):
+            from multi_dicomviewer.core.dicom_io import find_moved_folder
+            moved = find_moved_folder(src_dir, cpr_dir)
+            if moved:
+                try:
+                    from multi_dicomviewer.core import perf_trace
+                    perf_trace.info("source-CT folder: saved path gone → "
+                                    "same-named folder found below the JSON")
+                except Exception:                        # noqa: BLE001
+                    pass
+                self.case_open_folders([moved], dicom_only=True,
+                                       series_uid=series_uid)
+                QTimer.singleShot(300, lambda: _poll_show(0, _ask_ct_folder))
+                return t("3DCTを読込中…")
         # Deliberate action (画像表示 / ツリー読込 / .corotree.json drop): scan the
         # JSON's OWN folder recursively (the source CT usually lives here or in a
         # SUBFOLDER), and if it's NOT found there, ASK the user to pick the folder —

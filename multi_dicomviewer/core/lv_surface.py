@@ -23,7 +23,6 @@ test per axial level, so it is correct for any (convex or concave) ring.
 """
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 
 import numpy as np
@@ -574,19 +573,9 @@ class LVSurface:
                 ins &= ((pts - c) @ n >= 0.0)
             return ins.reshape(zb - za, y1 - y0, x1 - x0)
 
-        # z-slabs on worker threads (numpy releases the GIL): ~2-3× on a
-        # Territory-sized box (user 2026-12-05: 4.9 s of the Windows load)
-        nz_ = z1 - z0
-        nslab = int(min(8, max(1, (os.cpu_count() or 2)), max(1, nz_ // 16)))
-        if nslab <= 1:
-            comp = _slab(z0, z1)
-        else:
-            from concurrent.futures import ThreadPoolExecutor
-            cuts = np.linspace(z0, z1, nslab + 1).round().astype(int)
-            with ThreadPoolExecutor(max_workers=nslab) as ex:
-                parts = list(ex.map(lambda ab: _slab(*ab),
-                                    zip(cuts[:-1], cuts[1:])))
-            comp = np.concatenate(parts, axis=0)
+        # one pass: z-slabs on threads measured SLOWER on the main PC (GIL
+        # contention in the per-level loop, user 2026-12-05: 4.7 → 6.0 s)
+        comp = _slab(z0, z1)
         if not comp.any():
             return None, None
         return comp, (z0, z1, y0, y1, x0, x1)
