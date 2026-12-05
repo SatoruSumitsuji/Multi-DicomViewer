@@ -938,7 +938,11 @@ class _Overlay(QWidget):
         # _vr_basis, so project the tree the same way (keeps the overlay aligned
         # with whichever image is on screen).
         gpu = (v.pane[key].vr_volume is not None
-               and not v._vr_dvr_shown.get(key))
+               and not v._vr_dvr_shown.get(key)
+               and v._vr_terr_surface_src() is None)
+        # (with the 左室 surface on, the picture is the surface + tubes image,
+        # always PARALLEL like the still frame — the perspective MIP camera
+        # made the model grow while rotating, user 2026-12-05)
 
         def project(pts):
             if gpu:
@@ -7877,6 +7881,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         behind while rotating) or None → the flat lines."""
         if not self._vr_on.get(key) or self._vol is None:
             return None
+        if self._vr_terr_surface_src() is not None:
+            gpu = False            # the surface view is always parallel
         shown = self.__dict__.setdefault("_vr_coro_surf_shown", {})
         if not self._vr_coro_vessels() and self._vr_terr_surface_src() is None:
             shown[key] = False
@@ -7938,7 +7944,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                     continue
                 pane = self.pane[key]
                 gpu = (pane.vr_volume is not None
-                       and not self._vr_dvr_shown.get(key))
+                       and not self._vr_dvr_shown.get(key)
+                       and self._vr_terr_surface_src() is None)
                 dragging = self._vr_drag is not None
                 sig = self._vr_coro_view_sig(key, gpu, dragging)
                 try:

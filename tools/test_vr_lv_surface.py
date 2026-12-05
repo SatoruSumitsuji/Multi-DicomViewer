@@ -152,6 +152,40 @@ v._vr_update_territory("B")
 check("the same map again: not rebuilt (cached)", calls == [], calls)
 ctv._vr_terr_surface = _orig
 
+# Flip-H / Flip-V keep the lighting (user 2026-12-05: the surface and the
+# tubes turned dark after a Flip — the mirror reversed the mesh winding)
+def coloured_lum():
+    p.render()
+    w2 = vtkWindowToImageFilter()
+    w2.SetInput(p.ren.GetRenderWindow())
+    w2.ReadFrontBufferOff()
+    w2.Update()
+    im2 = w2.GetOutput()
+    W2, H2, _ = im2.GetDimensions()
+    a2 = vtk_to_numpy(im2.GetPointData().GetScalars()).reshape(
+        H2, W2, -1)[..., :3].astype(float)
+    m2 = a2.max(2) > 12
+    return float(a2[m2].mean()) if m2.any() else 0.0, int(m2.sum())
+
+
+l0, n0 = coloured_lum()
+for kinds, name in ((["fliph"], "Flip-H"), (["flipv"], "Flip-V"),
+                    (["fliph", "flipv"], "Flip-H+V")):
+    for k_ in kinds:
+        v._vr_orient("B", k_)
+    app.processEvents()
+    l1, n1 = coloured_lum()
+    check(f"{name}: the surface stays lit (not darkened)",
+          n1 > 0.5 * n0 and l1 > 0.85 * l0, (round(l0, 1), round(l1, 1)))
+    for k_ in reversed(kinds):
+        v._vr_orient("B", k_)
+    app.processEvents()
+l2, _n2 = coloured_lum()
+check("flipped back: the same brightness as before", abs(l2 - l0) < 2.0,
+      (round(l0, 1), round(l2, 1)))
+check("flipped back: the surface fed straight again (no reversal left)",
+      not v.__dict__.get("_vr_rev_state"), v.__dict__.get("_vr_rev_state"))
+
 # the panel's VR hide / show
 v.set_vr_volume_visible(False) if hasattr(v, "set_vr_volume_visible") else None
 v.set_territory_mask(None)

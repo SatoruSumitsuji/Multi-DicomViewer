@@ -15099,6 +15099,57 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         out += list(getattr(p, "vr_tgt_labels", []))
         return [a for a in out if a is not None]
 
+    def _vr_mirror_winding(self, actor, reflected) -> bool:
+        """Insert (reflected) / remove (not) a winding reversal between *actor*'s
+        polydata and its mapper. Returns True when the actor's winding now
+        matches its matrix (reversed while reflected)."""
+        st = self.__dict__.setdefault("_vr_rev_state", {})
+        rec = st.get(id(actor))
+        if rec is not None and rec[0] is not actor:
+            rec = None                                   # a stale id
+        try:
+            mapper = actor.GetMapper()
+        except Exception:                                # noqa: BLE001
+            return False
+        if mapper is None or not hasattr(mapper, "SetInputConnection"):
+            return False
+        if rec is not None and rec[1] is not mapper:
+            st.pop(id(actor), None)                      # mapper replaced
+            rec = None
+        if reflected:
+            if rec is not None:
+                return True                              # already reversed
+            try:
+                from vtkmodules.vtkFiltersCore import vtkReverseSense
+                rv = vtkReverseSense()
+                rv.ReverseCellsOn()
+                rv.ReverseNormalsOff()      # normals already follow the matrix
+                if mapper.GetNumberOfInputConnections(0) > 0:
+                    orig = ("conn", mapper.GetInputConnection(0, 0))
+                    rv.SetInputConnection(orig[1])
+                else:
+                    data = mapper.GetInput()
+                    if data is None:
+                        return False
+                    orig = ("data", data)
+                    rv.SetInputData(data)
+                mapper.SetInputConnection(rv.GetOutputPort())
+                st[id(actor)] = (actor, mapper, orig, rv)
+                return True
+            except Exception:                            # noqa: BLE001
+                return False
+        if rec is not None:
+            _a, _m, orig, _rv = rec
+            try:
+                if orig[0] == "conn":
+                    mapper.SetInputConnection(orig[1])
+                else:
+                    mapper.SetInputData(orig[1])
+            except Exception:                            # noqa: BLE001
+                pass
+            st.pop(id(actor), None)
+        return True
+
     @staticmethod
     def _np_to_vtkmatrix(M):
         vm = vtkMatrix4x4()
@@ -15123,18 +15174,29 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             return
         p = self.pane[key]
         reflected = float(np.linalg.det(M[:3, :3])) < 0.0
-        # The halo tube shows its SILHOUETTE by culling front faces (so only the
-        # back-facing rim draws). A reflection flips winding, which would make it
-        # cull the back and draw the WHOLE tube as a black 50% overlay — the
-        # "coronary lines go dark after Flip" the user saw. Flip the cull to match
-        # so the rim stays a thin outline and the colour reads at full brightness.
-        halo = getattr(p, "vr_coro_halo_actor", None)
-        if halo is not None:
-            hp = halo.GetProperty()
-            hp.SetFrontfaceCulling(not reflected)
-            hp.SetBackfaceCulling(reflected)
         vm = self._np_to_vtkmatrix(M)
         vol = getattr(p, "vr_volume", None)
+        # A reflection (odd number of Flip-H/V) reverses every mesh's winding:
+        # VTK then lights the surface / tubes from BEHIND — they turned dark
+        # (near black) after a Flip (user 2026-12-05). Feed each mesh through
+        # a winding reversal while reflected, so it lights as before.
+        halo = getattr(p, "vr_coro_halo_actor", None)
+        halo_rev = False
+        for a in self._vr_actors(key):
+            if a is vol:
+                continue
+            ok = self._vr_mirror_winding(a, reflected)
+            if a is halo:
+                halo_rev = ok
+        # The halo tube shows its SILHOUETTE by culling front faces (so only the
+        # back-facing rim draws). Its winding is restored above; only if that
+        # failed is the cull flipped to match (else the WHOLE tube draws as a
+        # black 50% overlay — "coronary lines go dark after Flip").
+        if halo is not None:
+            eff = reflected and not halo_rev
+            hp = halo.GetProperty()
+            hp.SetFrontfaceCulling(not eff)
+            hp.SetBackfaceCulling(eff)
         for a in self._vr_actors(key):
             if a is vol:
                 continue                                 # volume handled below

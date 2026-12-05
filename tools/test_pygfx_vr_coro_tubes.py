@@ -247,6 +247,20 @@ if simg is not None:
     fx, fy, _d = v._vr_project_pts(key, far_arc[[15]])
     check("the far-side tube is hidden by the surface",
           not tube_hit(simg, fx[0], fy[0], (0xff, 0xd9, 0x33)))
+# rotating (GPU MIP on screen) with the surface on: still the PARALLEL
+# view, so the model keeps its size (it grew while rotating, user 12-05)
+seen = []
+_orig_r = v._vr_coro_render
+v._vr_coro_render = lambda k, g, d: seen.append(g) or _orig_r(k, g, d)
+_dvr_was = v._vr_dvr_shown.get(key)
+v._vr_dvr_shown[key] = False
+v._vr_coro_img = {}
+v._vr_coro_tube_image(key, gpu=True, dragging=True)
+v._vr_coro_flush()
+v._vr_coro_render = _orig_r
+v._vr_dvr_shown[key] = _dvr_was
+check("surface on + rotating: rendered with the parallel view (no grow)",
+      seen and not any(seen), str(seen))
 v._vr_coro_img = {}
 v._vr_refresh(key)
 pump(5)
