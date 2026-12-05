@@ -219,6 +219,48 @@ v._vr_refresh(key)
 pump(5)
 shot = ow.grab()
 check("overlay paints with the tubes", not shot.isNull())
+
+# ---- 3. the VR 左室 as a smooth lit surface (stage 2, Windows look) -------
+lab = np.zeros((NZ, NY, NX), np.uint8)
+shell = (r < 29) & (r > 21)
+lab[shell & (X >= 0)] = 1
+lab[shell & (X < 0)] = 2
+tcol = [(0.36, 0.62, 0.94, 0.4), (0.93, 0.35, 0.35, 0.4)]
+v.set_territory_mask(lab, tcol)
+pump(10)
+simg = v._vr_coro_render(key, gpu=False, dragging=False)
+rr = v.__dict__.get("_vr_coro_r", {}).get(key)
+check("territory pushed → the 左室 surface is built",
+      rr is not None and rr.has_surface())
+check("a surface + tube image is made", simg is not None)
+if simg is not None:
+    simg = simg.scaled(W, H)
+    # a point inside label 1 (X > 0), away from the 1|2 border
+    cx_, cy_, _d = v._vr_project_pts(key, (C + [12.0, 4.0, 0.0])[None, :])
+    c0 = at(simg, cx_[0], cy_[0])
+    check("the surface is opaque on the heart", c0[3] > 240, str(c0))
+    check("the surface shows a territory colour (blue or red)",
+          max(c0[2], c0[0]) > 80 and abs(c0[2] - c0[0]) > 40, str(c0))
+    sx, sy, _d = v._vr_project_pts(key, near_arc[[15]])
+    check("the near-side tube stays visible on the surface (lifted)",
+          tube_hit(simg, sx[0], sy[0], near_rgb))
+    fx, fy, _d = v._vr_project_pts(key, far_arc[[15]])
+    check("the far-side tube is hidden by the surface",
+          not tube_hit(simg, fx[0], fy[0], (0xff, 0xd9, 0x33)))
+v._vr_coro_img = {}
+v._vr_refresh(key)
+pump(5)
+ow.grab()                      # the paint schedules the offscreen render
+v._vr_coro_flush()
+pump(5)
+shot = ow.grab()               # … and the next paint draws it
+check("overlay paints the surface view",
+      bool(v.__dict__.get("_vr_coro_surf_shown", {}).get(key)))
+v.set_territory_mask(None)
+pump(5)
+v._vr_coro_render(key, gpu=False, dragging=False)
+check("territory cleared → the surface is removed",
+      not v._vr_coro_r[key].has_surface())
 if len(sys.argv) > 1:
     shot.save(sys.argv[1])
     print("saved", sys.argv[1])

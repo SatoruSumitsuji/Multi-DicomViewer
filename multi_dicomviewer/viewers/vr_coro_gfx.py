@@ -39,6 +39,22 @@ LIGHT = 2.6
 SHININESS = 45.0
 SPECULAR = (0.4, 0.4, 0.4)
 
+#: VR 左室 surface (Windows _vr_terr_material, sample C: matte) — tuned side
+#: by side against the VTK surface; user 2026-12-05 sample D: a bit brighter,
+#: a soft broad highlight like the Windows one
+SURF_SHININESS = 11.0
+SURF_SPECULAR = (0.42, 0.42, 0.42)
+#: the surface has its OWN lights (a separate scene drawn first, sharing the
+#: depth buffer): Windows' ambient 0.26 / diffuse 0.80 is far less ambient
+#: than the tubes' — fitted to the VTK render (tools sample, mean |Δ|)
+SURF_GAIN = 1.0
+SURF_AMBIENT = 0.06
+SURF_LIGHT = 3.4
+#: with the surface on, the tubes float this far toward the camera so a
+#: centreline a few mm inside the epicardium is not buried (Windows:
+#: _VR_CORO_LIFT_MM); the far-side tree stays behind the heart
+LIFT_MM = 7.0
+
 
 def occluder_mesh(mask, dims, inset_mm: float = OCC_INSET_MM,
                   grid_mm: float = OCC_GRID_MM):
@@ -136,6 +152,22 @@ class VrCoroRenderer:
         self.scene = gfx.Scene()
         self.group = gfx.Group()                 # mirrored for Flip-H / V
         self.scene.add(self.group)
+        self.tgroup = gfx.Group()                # tubes: mirror + lift
+        self.scene.add(self.tgroup)
+        self.surf = None
+        self._surf_key = None
+        self._mirror_m = np.eye(4)
+        # the 左室 surface: its own scene + lights, rendered before the tubes
+        self.sscene = gfx.Scene()
+        self.sgroup = gfx.Group()
+        self.sscene.add(self.sgroup)
+        self.s_amb = gfx.AmbientLight(intensity=SURF_AMBIENT)
+        self.sscene.add(self.s_amb)
+        self.s_light = gfx.DirectionalLight(intensity=SURF_LIGHT)
+        self.sscene.add(self.s_light)
+        self.s_light_target = gfx.WorldObject()
+        self.sscene.add(self.s_light_target)
+        self.s_light.target = self.s_light_target
         self.scene.add(gfx.AmbientLight(intensity=AMBIENT))
         self.light = gfx.DirectionalLight(intensity=LIGHT)
         self.scene.add(self.light)
@@ -157,7 +189,7 @@ class VrCoroRenderer:
         if self.occ is not None:
             self.group.remove(self.occ)
             self.occ = None
-        mm = occluder_mesh(mask, dims)
+        mm = occluder_mesh(mask, dims) if mask is not None else None
         if mm is None:
             return
         pos, idx = mm
@@ -165,6 +197,7 @@ class VrCoroRenderer:
                                     depth_write=True, side="both")
         mat.render_queue = 1000                  # before the tubes
         self.occ = gfx.Mesh(gfx.Geometry(positions=pos, indices=idx), mat)
+        self.occ.visible = self.surf is None
         self.group.add(self.occ)
 
     def set_tubes(self, key, tube, halo, halo_rgba) -> None:
@@ -175,7 +208,7 @@ class VrCoroRenderer:
         self._tube_key = full_key
         for node in (self.tube, self.halo):
             if node is not None:
-                self.group.remove(node)
+                self.tgroup.remove(node)
         self.tube = self.halo = None
         if halo is not None and halo_rgba[3] > 0:
             pos, nor, _c, idx = halo
@@ -184,7 +217,7 @@ class VrCoroRenderer:
             mat.render_queue = 2500
             self.halo = gfx.Mesh(
                 gfx.Geometry(positions=pos, normals=nor, indices=idx), mat)
-            self.group.add(self.halo)
+            self.tgroup.add(self.halo)
         if tube is not None:
             pos, nor, col, idx = tube
             mat = gfx.MeshPhongMaterial(
@@ -193,11 +226,44 @@ class VrCoroRenderer:
             mat.render_queue = 2000
             self.tube = gfx.Mesh(gfx.Geometry(
                 positions=pos, normals=nor, colors=col, indices=idx), mat)
-            self.group.add(self.tube)
+            self.tgroup.add(self.tube)
+        self._apply_sides()
+
+    def set_surface(self, key, surf) -> None:
+        """The VR 左室 surface (core.vr_surface.lv_surface output) or None.
+        *key*: hashable — unchanged → nothing rebuilt. While a surface is on
+        it occludes the far-side tree itself (the inset occluder is off)."""
+        if key == self._surf_key:
+            return
+        self._surf_key = key
+        if self.surf is not None:
+            self.sgroup.remove(self.surf)
+            self.surf = None
+        if surf is not None:
+            pos, nor, rgba, idx = surf
+            col = np.empty_like(rgba)
+            col[:, :3] = (np.clip(rgba[:, :3] * SURF_GAIN, 0, 1)) ** 2.2
+            col[:, 3] = rgba[:, 3]
+            see_through = bool((rgba[:, 3] < 0.999).any())
+            mat = gfx.MeshPhongMaterial(
+                color_mode="vertex", shininess=SURF_SHININESS,
+                specular=SURF_SPECULAR, side="front",
+                alpha_mode="blend" if see_through else "solid")
+            mat.render_queue = 2600 if see_through else 1500
+            self.surf = gfx.Mesh(gfx.Geometry(
+                positions=pos, normals=nor,
+                colors=np.ascontiguousarray(col, np.float32), indices=idx),
+                mat)
+            self.sgroup.add(self.surf)
+        if self.occ is not None:
+            self.occ.visible = self.surf is None
         self._apply_sides()
 
     def has_tubes(self) -> bool:
         return self.tube is not None
+
+    def has_surface(self) -> bool:
+        return self.surf is not None
 
     def _apply_sides(self) -> None:
         # a mirror (odd number of flipped axes) reverses the winding
@@ -206,6 +272,8 @@ class VrCoroRenderer:
             self.tube.material.side = "back" if odd else "front"
         if self.halo is not None:
             self.halo.material.side = "front" if odd else "back"
+        if self.surf is not None:
+            self.surf.material.side = "back" if odd else "front"
 
     def set_mirror(self, fh: bool, fv: bool, cx: float, cy: float) -> None:
         """Mirror the content about x = cx / y = cy (the GPU MIP's Flip-H/V)."""
@@ -215,6 +283,9 @@ class VrCoroRenderer:
         if fv:
             M[1, 1], M[1, 3] = -1.0, 2.0 * cy
         self.group.local.matrix = M
+        self.sgroup.local.matrix = M
+        self.tgroup.local.matrix = M
+        self._mirror_m = M
         self._mirror = int(bool(fh)) + int(bool(fv))
         self._apply_sides()
 
@@ -224,8 +295,24 @@ class VrCoroRenderer:
         self.canvas.set_pixel_ratio(float(ratio))
         self.light.local.position = tuple(float(c) for c in eye)
         self.light_target.local.position = tuple(float(c) for c in target)
-        self.canvas.request_draw(
-            lambda: self.renderer.render(self.scene, cam))
+        # tubes: mirror, then lift toward the camera when the surface is on
+        T = np.eye(4)
+        if self.surf is not None:
+            d = np.asarray(eye, float) - np.asarray(target, float)
+            ln = float(np.linalg.norm(d))
+            if ln > 1e-9:
+                T[:3, 3] = d / ln * LIFT_MM
+        self.tgroup.local.matrix = T @ self._mirror_m
+        self.s_amb.intensity = SURF_AMBIENT
+        self.s_light.intensity = SURF_LIGHT
+        self.s_light.local.position = tuple(float(c) for c in eye)
+        self.s_light_target.local.position = tuple(float(c) for c in target)
+
+        def _draw():
+            if self.surf is not None:
+                self.renderer.render(self.sscene, cam, flush=False)
+            self.renderer.render(self.scene, cam)
+        self.canvas.request_draw(_draw)
         return np.asarray(self.canvas.draw())
 
     def render_ortho(self, ctr, right, up, back, half_w, half_h, w, h,

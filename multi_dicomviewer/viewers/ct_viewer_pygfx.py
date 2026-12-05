@@ -1082,6 +1082,10 @@ class _Overlay(QWidget):
         except Exception:                                # noqa: BLE001
             timg = None
         if timg is not None:
+            if v.__dict__.get("_vr_coro_surf_shown", {}).get(key):
+                # the 左室 surface (with the tubes) IS the VR picture now —
+                # like Windows, it replaces the territory volume colours
+                p.fillRect(self.rect(), QColor(0, 0, 0))
             p.drawImage(self.rect(), timg)
         spec = getattr(v, "_coro_overlay", None)
         if spec:
@@ -6884,10 +6888,14 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         back = _norm(la.vec_transform_quat(np.array([0.0, 0.0, 1.0]), q))
         up = _norm(la.vec_transform_quat(np.array([0.0, 1.0, 0.0]), q))
         right = _norm(la.vec_transform_quat(np.array([1.0, 0.0, 0.0]), q))
-        # Flip-H / Flip-V: the GPU mirrors the texture data; for the parallel CPU
-        # view, mirror the image axis instead (negate right / up) — about the same
-        # centre, so the DVR AND the coronary (both use this basis) mirror together
-        # and match the GPU MIP.
+        # Pan: the GPU slides the camera by right*px + up*py; shift the image
+        # centre the opposite way so the parallel view pans to match. Taken in
+        # the UNFLIPPED axes: a flip mirrors the panned view as a whole.
+        px, py = self._vr_pan.get(key, [0.0, 0.0])
+        ctr = ctr + right * float(px) + up * float(py)
+        # Flip-H / Flip-V: the screen mirror of that view — negate right / up
+        # (the DVR and the coronary use this basis; the GPU camera does the
+        # same mirror with its M·Q·S frame, see _vr_config_cam_gpu).
         fh, fv = self._vr_flip.get(key, [False, False])
         if fh:
             right = -right
@@ -6901,10 +6909,6 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         zoom = max(0.3, min(6.0, self._vr_zoom.get(key, 1.0)))
         halfH = (diag * 0.5) * _VR_VIEW_SCALE / zoom
         halfW = halfH * (pw / ph)
-        # Pan: the GPU slides the camera by right*px + up*py; shift the image
-        # centre the opposite way so the parallel view pans to match.
-        px, py = self._vr_pan.get(key, [0.0, 0.0])
-        ctr = ctr + right * float(px) + up * float(py)
         return ctr, right, up, back, halfW, halfH, pw, ph
 
     def _vr_project_pts(self, key, pts3d):
@@ -7104,6 +7108,32 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                       (fb[4] + fb[5]) * 0.5)
         hr = 0.5 * math.sqrt((fb[1] - fb[0]) ** 2 + (fb[3] - fb[2]) ** 2
                              + (fb[5] - fb[4]) ** 2) or 1.0
+        right = la.vec_transform_quat(np.array([1.0, 0.0, 0.0]), q)
+        px, py = self._vr_pan[key]
+        off = right * px + up * py
+        # Flip-H / V = the SCREEN mirror of the view the quaternion describes
+        # (what the DVR stop-frame shows: _vr_basis negates right / up). The
+        # texture holds the volume mirrored in X / Y (M, about the volume
+        # centre); a camera whose frame is M·Q·S (S = the screen flips) then
+        # shows exactly the screen mirror of Q's view, at EVERY angle — the
+        # old camera (plain Q) on the mirrored data only matched head-on, so
+        # a rotation after a flip moved the model the wrong way and the
+        # MIP↔DVR swap jumped (user 2026-12-05).
+        fh, fv = self._vr_flip.get(key, [False, False])
+        if fh or fv:
+            sx, sy, _sz = (float(d) for d in self._dims)
+            mx = -1.0 if fh else 1.0
+            my = -1.0 if fv else 1.0
+            Mv = np.array([mx, my, 1.0])
+            ccx = (self._vol.shape[2] - 1) * sx * 0.5
+            ccy = (self._vol.shape[1] - 1) * sy * 0.5
+            if fh:
+                cx = 2.0 * ccx - cx
+            if fv:
+                cy = 2.0 * ccy - cy
+            back = back * Mv                       # M·Q·e_z
+            up = up * Mv * my                      # M·Q·(S·e_y)
+            off = off * Mv                         # M·(pan offset)
         try:
             p.vr_cam.show_object(
                 (float(cx), float(cy), float(cz), float(hr)),
@@ -7111,10 +7141,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 up=tuple(float(c) for c in up), scale=scale)
             # Pan (Alt+Left): slide the camera laterally in its own right/up so
             # the framed volume shifts on screen.
-            px, py = self._vr_pan[key]
             if px or py:
-                right = la.vec_transform_quat(np.array([1.0, 0.0, 0.0]), q)
-                off = right * px + up * py
                 pos = np.asarray(p.vr_cam.local.position, float) + off
                 p.vr_cam.local.position = tuple(float(c) for c in pos)
         except Exception:                                # noqa: BLE001
@@ -7351,6 +7378,18 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         pw = max(1, p.canvas.width())
         ph = max(1, p.canvas.height())
         q = self._vr_rot[key]
+        # A flipped view is the screen mirror of the quaternion's view, so a
+        # drag acts on that view with its deltas mirrored the same way — the
+        # model then follows the cursor exactly as before the flip.
+        _fh, _fv = self._vr_flip.get(key, [False, False])
+        if mode == "spin":
+            if bool(_fh) != bool(_fv):
+                dx = -dx          # one mirror reverses the roll (two = 180°)
+        elif mode not in ("zoom", "wl"):         # move / trackball rotate
+            if _fh:
+                dx = -dx
+            if _fv:
+                dy = -dy
         if mode == "move":
             # Pan in world mm (screen px × world-per-px). For a true 1:1 grab the
             # world-mm moved per screen-px must equal the on-screen world-per-px,
@@ -7428,6 +7467,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             q = self._vr_rot[key]
             back = la.vec_transform_quat(np.array([0.0, 0.0, 1.0]), q)
             ang = -math.pi / 2 if kind == "rt90" else math.pi / 2
+            fl_ = self._vr_flip.get(key, [False, False])
+            if bool(fl_[0]) != bool(fl_[1]):
+                ang = -ang         # a mirrored view rolls the other way
             q = la.quat_mul(la.quat_from_axis_angle(back, ang), q)
             self._vr_rot[key] = q / (np.linalg.norm(q) or 1.0)
             self._vr_config_cam_gpu(key)
@@ -7795,6 +7837,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         return (id(getattr(self, "_vr_coro_spec", None)),
                 id(getattr(self, "_coro_overlay", None)), id(self._vol),
                 id(self._vr_mask),
+                id(getattr(self, "_terr_mask_vol", None)),
+                repr(getattr(self, "_terr_colors", None)),
                 tuple(sorted((str(k), str(v_)) for k, v_ in cp.items())))
 
     def _vr_coro_view_sig(self, key, gpu: bool, dragging: bool):
@@ -7833,20 +7877,39 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         behind while rotating) or None → the flat lines."""
         if not self._vr_on.get(key) or self._vol is None:
             return None
-        if not self._vr_coro_vessels():
+        shown = self.__dict__.setdefault("_vr_coro_surf_shown", {})
+        if not self._vr_coro_vessels() and self._vr_terr_surface_src() is None:
+            shown[key] = False
             return None
         sig = self._vr_coro_view_sig(key, gpu, dragging)
         cache = self.__dict__.setdefault("_vr_coro_img", {})
         hit = cache.get(key)
         if hit is not None and hit[0] == sig:
+            shown[key] = bool(len(hit) > 3 and hit[3])
             return hit[2]
         pend = self.__dict__.setdefault("_vr_coro_pending", set())
         if not pend:
             QTimer.singleShot(0, self._vr_coro_flush)
         pend.add(key)
         if hit is not None and hit[1] == sig[-1]:
+            shown[key] = bool(len(hit) > 3 and hit[3])
             return hit[2]
+        shown[key] = False
         return None
+
+    def _vr_terr_surface_src(self):
+        """(label volume, colours) for the VR 左室 surface, or None (no
+        territory pushed)."""
+        lab = getattr(self, "_terr_mask_vol", None)
+        colors = getattr(self, "_terr_colors", None)
+        if lab is None or not colors or self._vol is None:
+            return None
+        try:
+            if tuple(np.shape(lab)) != tuple(self._vol.shape):
+                return None
+        except Exception:                        # noqa: BLE001
+            return None
+        return lab, colors
 
     def _vr_coro_flush(self) -> None:
         """Timer slot: render the pending tube images (outside any paint),
@@ -7882,7 +7945,10 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                     img = self._vr_coro_render(key, gpu, dragging)
                 except Exception:                # noqa: BLE001
                     img = None
-                cache[key] = (sig, sig[-1], img)
+                r_ = self.__dict__.get("_vr_coro_r", {}).get(key)
+                surf = bool(img is not None and r_ is not None
+                            and r_.has_surface())
+                cache[key] = (sig, sig[-1], img, surf)
                 try:
                     self._overlay[key].update()
                 except Exception:                # noqa: BLE001
@@ -7898,7 +7964,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         if not self._vr_on.get(key) or self._vol is None:
             return None
         vessels = self._vr_coro_vessels()
-        if not vessels:
+        src = self._vr_terr_surface_src()
+        if not vessels and src is None:
             return None
         try:
             from multi_dicomviewer.viewers import vr_coro_gfx
@@ -7923,7 +7990,22 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         ha = max(0.0, min(1.0, float(cp.get("halo_opacity", 0.5))))
         r.set_tubes(tkey, tube, halo,
                     (hrgb[0] / 255.0, hrgb[1] / 255.0, hrgb[2] / 255.0, ha))
-        if not r.has_tubes():
+        # the VR 左室 as a smooth lit surface (Windows look; stage 2)
+        skey = None
+        if src is not None:
+            lab, colors = src
+            skey = (id(lab), repr(colors), tuple(float(d) for d in self._dims))
+        if skey != getattr(r, "_surf_built_key", None):
+            surf = None
+            if src is not None:
+                try:
+                    from multi_dicomviewer.core.vr_surface import lv_surface
+                    surf = lv_surface(src[0], src[1], self._dims)
+                except Exception:                # noqa: BLE001
+                    surf = None
+            r.set_surface(skey, surf)
+            r._surf_built_key = skey
+        if not r.has_tubes() and not r.has_surface():
             return None
         r.set_occluder(self._vr_mask, self._dims)
         pane = self.pane[key]
