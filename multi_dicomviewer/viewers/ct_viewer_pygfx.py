@@ -838,6 +838,22 @@ class _Overlay(QWidget):
         except RuntimeError:
             return
         p = QPainter(self)
+        try:
+            self._paint_with(p)
+        finally:
+            # End the painter HERE, explicitly. A paint helper's closure in a
+            # reference cycle (the recursive _block of _paint_vr_readouts)
+            # kept `p` alive — and ACTIVE — past paintEvent until the cyclic
+            # GC ran: "QBackingStore::endPaint() called with active painter"
+            # ×3, then "QPainter::begin: A paint device can only be painted
+            # by one painter at a time" → SIGSEGV in QBackingStore::flush
+            # (Mac crash 2026-12-05 ×4, Territory VR, which draws readouts).
+            if p.isActive():
+                p.end()
+
+    def _paint_with(self, p) -> None:
+        """The overlay paint body (paintEvent owns and ends *p*)."""
+        v, key = self._v, self._key
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         w, h = self.width(), self.height()
         # Volume Rendering: the GPU draws the volume on the canvas UNDERNEATH, so
@@ -1226,17 +1242,23 @@ class _Overlay(QWidget):
         yellow = QColor(255, 217, 0)
 
         def _block(text, bold, pt, corner):
+            # (a loop, not recursion: a self-referencing closure is a
+            # reference cycle that kept the painter `p` alive past the paint)
             if not text:
                 return
-            fb = QFont("monospace", pt)
-            fb.setBold(bold)
-            p.setFont(fb)
-            fm = p.fontMetrics()
             lines = text.split("\n")
-            maxw = max((fm.horizontalAdvance(s) for s in lines), default=0)
-            if maxw > w - 16 and pt > 8:             # narrow pane: shrink to fit
-                _block(text, bold, max(8, int(pt * (w - 16) / maxw)), corner)
-                return
+            while True:
+                fb = QFont("monospace", pt)
+                fb.setBold(bold)
+                p.setFont(fb)
+                fm = p.fontMetrics()
+                maxw = max((fm.horizontalAdvance(s) for s in lines),
+                           default=0)
+                if maxw > w - 16 and pt > 8:         # narrow pane: shrink
+                    npt = max(8, int(pt * (w - 16) / maxw))
+                    pt = npt if npt < pt else pt - 1
+                    continue
+                break
             lh = fm.lineSpacing()
             bh = lh * len(lines) + 4
             if corner == "TR":
