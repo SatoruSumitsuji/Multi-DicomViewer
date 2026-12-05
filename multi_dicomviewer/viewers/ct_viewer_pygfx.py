@@ -11279,7 +11279,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # "Resume trace" only un-commits the polyline without rebuilding the
         # cross-section. _enter_cpr (same call the outline menu uses) rebuilds it.
         if m["type"] == "polyline" and m.get("_cpr_src"):
-            cpr_edit_act = menu.addAction(t("このCPR線を短軸で再計算 (ReCalc)"))
+            cpr_edit_act = menu.addAction(t("CPR線短軸再計算"))
         # Right-click on a polyline END vertex (the 断端) → "Resume trace": un-commit
         # it so the user can keep clicking points to EXTEND that end (Add point only
         # inserts BETWEEN existing vertices, never past an end). Offered for a
@@ -11304,6 +11304,10 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                     if self._cpr_line_menu_hide_ok(which, mi) else None)
         desel_act = self._cpr_edit_deselect_add(menu, which, mi)
         copy_act = menu.addAction(t("Copy (Ctrl+V to paste)"))
+        # CPR line: 選択を解除 ─ CPR線短軸再計算 / トレース再開 / 点の削除 /
+        # 遠位点全削除 / 複数点の削除 / ここでCPR線を分割 (user 2026-12-05)
+        self._cpr_menu_order(menu, which, mi, desel_act, [
+            cpr_edit_act, resume_act, del_pt, cut_act, multi_del, split_act])
         if m["type"] in ("polyline", "polygon"):
             del_res = menu.addAction(t("Delete result"))
         else:
@@ -11418,7 +11422,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 # A CONFIRMED CPR centreline (_cpr_src) already HAS a short-axis, so
                 # label it as an EDIT (Resume) rather than "作成" — same _enter_cpr.
                 cpr_act = menu.addAction(
-                    t("このCPR線を短軸で再計算 (ReCalc)") if m.get("_cpr_src")
+                    t("CPR線短軸再計算") if m.get("_cpr_src")
                     else t("この線で短軸CPRを作成 (Coronary)"))
         # Resume trace / Auto-Trace / Save on the CPR line (shared, CPRMixin).
         line_acts = self._cpr_line_menu_add(menu, which, mi)
@@ -11441,6 +11445,12 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                     if self._cpr_line_menu_hide_ok(which, mi) else None)
         desel_act = self._cpr_edit_deselect_add(menu, which, mi)
         copy_act = menu.addAction(t("Copy (Ctrl+V to paste)"))
+        # CPR line: 選択を解除 ─ CPR線短軸再計算 / トレース再開 / 点の追加 /
+        # 点の削除 / 遠位点全削除 / 複数点の削除 / ここでCPR線を分割
+        # (user 2026-12-05)
+        self._cpr_menu_order(menu, which, mi, desel_act, [
+            cpr_act, line_acts.get("resume"), add_pt, del_near, cut_act,
+            multi_del, split_act])
         del_act = menu.addAction(t("Delete"))
         try:
             chosen = menu.exec(self.pane[which].canvas.mapToGlobal(
@@ -14239,11 +14249,13 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             else self._lv_toggle_valve_visibility(self._lv_valve_edit))
         self._lv_ve_exit_btn = FitButton(t("Exit"))
         self._lv_ve_exit_btn.clicked.connect(self._lv_exit_valve)
+        # Save / Load / Exit, then Clear / Hide (user 2026-12-05: as in
+        # the other LV rows)
         for b in (self._lv_ve_auto_btn, self._lv_ve_draw_btn, self._lv_ve_confirm_btn,
                   self._lv_ve_apex_set_btn,
                   self._lv_ve_save_btn, self._lv_ve_load_btn,
-                  self._lv_ve_clear_btn, self._lv_ve_show_btn,
-                  self._lv_ve_exit_btn):
+                  self._lv_ve_exit_btn,
+                  self._lv_ve_clear_btn, self._lv_ve_show_btn):
             b.setStyleSheet(self._BTN_DIS)
             r2ve.addWidget(b)
         self._lv_grp_r2_valve_edit.setVisible(False)

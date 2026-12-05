@@ -70,6 +70,9 @@ class FakeAct:
     def setVisible(self, _b):
         pass
 
+    def isSeparator(self):
+        return False
+
     def setCheckable(self, _b):
         pass
 
@@ -101,6 +104,16 @@ class FakeMenu:
 
     def addSeparator(self):
         pass
+
+    # (the CPR line menu is re-ordered: _cpr_menu_order, user 2026-12-05)
+    def actions(self):
+        return list(self.items)
+
+    def removeAction(self, a):
+        self.items.remove(a)
+
+    def insertAction(self, before, a):
+        self.items.insert(self.items.index(before), a)
 
     def exec(self, *_a):
         FakeMenu.seen.append([a.text for a in self.items])
@@ -285,7 +298,7 @@ for fname in ("ct_viewer.py", "ct_viewer_pygfx.py"):
                 "Copy (Ctrl+V to paste)", "Delete"):
         check(f"{nm}: CPR edit menu keeps {lbl}", t(lbl) in cpr_items)
     check(f"{nm}: CPR edit menu keeps Create/ReCalc short-axis",
-          t("このCPR線を短軸で再計算 (ReCalc)") in cpr_items
+          t("CPR線短軸再計算") in cpr_items
           or t("この線で短軸CPRを作成 (Coronary)") in cpr_items, f"{cpr_items}")
     for lbl in ("Auto-Trace", "Snap trace to lumen", "Auto-snap to lumen", "Hide"):
         check(f"{nm}: CPR edit menu has no {lbl}", t(lbl) not in cpr_items)

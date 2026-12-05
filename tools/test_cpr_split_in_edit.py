@@ -135,7 +135,7 @@ def pick(label):
 
 
 # ---- the edit-point menu: right below 「複数点の削除」, cut at that point --
-QMenu.exec = pick(t("ここでCPR線を分割する"))
+QMenu.exec = pick(t("ここでCPR線を分割"))
 k = 3                                       # the edit point at x = 32
 P2 = m["pts"][k]
 scr = v._cpr_screen_xy(pane, P2)
@@ -145,7 +145,7 @@ labels = seen[-1]
 i_md = labels.index(t("Delete multiple points")) \
     if t("Delete multiple points") in labels else -9
 check("edit-point menu: 「ここでCPR線を分割する」 right below 「複数点の削除」",
-      i_md >= 0 and labels[i_md + 1] == t("ここでCPR線を分割する"), labels)
+      i_md >= 0 and labels[i_md + 1] == t("ここでCPR線を分割"), labels)
 check("… saved first (no re-arm), cut, the line reopened for editing",
       [c[0] for c in calls] == ["save", "split", "resume"]
       and calls[1][1] == "lad" and calls[2][1] == "lad", calls)
@@ -171,14 +171,14 @@ pp = m["pts"]
 a2 = np.asarray(v._cpr_screen_xy(pane, pp[0]), float)
 b2 = np.asarray(v._cpr_screen_xy(pane, pp[1]), float)
 mid = 0.5 * (a2 + b2)                       # between the first two points
-QMenu.exec = pick(t("ここでCPR線を分割する"))
+QMenu.exec = pick(t("ここでCPR線を分割"))
 v._outline_right(pane, mi, float(mid[0]), float(mid[1]))
 QMenu.exec = orig_exec
 labels = seen[-1]
 i_md = labels.index(t("Delete multiple points")) \
     if t("Delete multiple points") in labels else -9
 check("outline menu: 「ここでCPR線を分割する」 right below 「複数点の削除」",
-      i_md >= 0 and labels[i_md + 1] == t("ここでCPR線を分割する"), labels)
+      i_md >= 0 and labels[i_md + 1] == t("ここでCPR線を分割"), labels)
 p0 = np.asarray(m["pts3d"][0], float)
 p1 = np.asarray(m["pts3d"][1], float)
 check("… cut between the two points clicked between",
@@ -194,7 +194,7 @@ n_before = len(tree.vessels)
 v._cpr_register_to_tree = lambda save_as=False, rearm=True: (
     calls.append(("save", rearm)) or False)
 pane, mi, m = open_edit()
-QMenu.exec = pick(t("ここでCPR線を分割する"))
+QMenu.exec = pick(t("ここでCPR線を分割"))
 v._handle_right(pane, (mi, 1), *v._cpr_screen_xy(pane, m["pts"][1]))
 QMenu.exec = orig_exec
 check("save cancelled: nothing cut, still editing the same line",
@@ -208,7 +208,7 @@ QMenu.exec = pick("")
 v._outline_right(pane, mi, float(mid[0]), float(mid[1]))
 QMenu.exec = orig_exec
 check("a line not open for editing: no 「ここでCPR線を分割する」",
-      seen and t("ここでCPR線を分割する") not in seen[-1], seen[-1:])
+      seen and t("ここでCPR線を分割") not in seen[-1], seen[-1:])
 
 # both viewers wired the same way
 for f in ("ct_viewer.py", "ct_viewer_pygfx.py"):

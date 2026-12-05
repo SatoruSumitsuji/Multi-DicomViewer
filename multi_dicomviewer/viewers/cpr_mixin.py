@@ -5087,6 +5087,37 @@ class CPRMixin:
             menu.addAction(a)
         return a
 
+    def _cpr_menu_order(self, menu, which, mi, desel, order) -> None:
+        """The CPR line's right-click menu (user 2026-12-05): right after
+        「選択を解除」 and its separator (else at the top) — CPR線短軸再計算,
+        トレース再開, 点の追加, 点の削除, 遠位点全削除, 複数点の削除, ここで
+        CPR線を分割 (*order*, None skipped); the rest as it was. A plain
+        polyline's menu is left as it is."""
+        try:
+            m = self._measures[which][mi]
+        except (KeyError, IndexError, TypeError):
+            return
+        if not (m.get("_cpr_src") or self._cpr_is_cpr_line(m)
+                or self._cpr_is_src(which, mi)):
+            return
+        acts = [a for a in order if a is not None]
+        if not acts:
+            return
+        for a in acts:
+            menu.removeAction(a)
+        cur = menu.actions()
+        i = 0
+        if desel is not None and desel in cur:
+            i = cur.index(desel) + 1
+            if i < len(cur) and cur[i].isSeparator():
+                i += 1
+        before = cur[i] if i < len(cur) else None
+        for a in acts:
+            if before is not None:
+                menu.insertAction(before, a)
+            else:
+                menu.addAction(a)
+
     # ---- 「この点以降の遠位点全削除」 (user 2026-12-05): right-click ▸
     # below 「点の削除」 — every edit point DISTAL to this one goes (the
     # line runs proximal → distal: AoRoute set). One Ctrl+Z.
@@ -5160,7 +5191,7 @@ class CPRMixin:
         if shell is None or not hasattr(shell, "coronary_split_vessel"):
             return None
         from PyQt6.QtGui import QAction
-        a = QAction(t("ここでCPR線を分割する"), menu)
+        a = QAction(t("ここでCPR線を分割"), menu)
         a.setToolTip(t(
             "編集中の CPR 線をここで2本に分けます（編集内容は先に保存されます）。"
             "手前側が元の線のまま編集を続け、先の側は連番の新しい線になります"))
