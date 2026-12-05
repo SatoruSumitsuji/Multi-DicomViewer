@@ -101,6 +101,44 @@ finally:
     cvg._PygfxPane._DEFER -= 1
 check("explicit defer scope honoured", calls["force"] == 0)
 
+# A render while a painter is already active on the canvas (inside its
+# paint) must not repaint it again.
+reset()
+c = v.pane["A"].canvas
+c.paintingActive = lambda: True
+v.pane["A"].render()
+del c.paintingActive
+check("inside the canvas's own paint render only requests a draw",
+      calls["force"] == 0 and calls["request"] == 1, str(calls))
+
+# The busy sheet: timers fire inside dlg.exec() — simulate one render there.
+from PyQt6.QtWidgets import QProgressDialog  # noqa: E402
+seen = {}
+_orig_exec = QProgressDialog.exec
+
+
+def fake_exec(self_):
+    reset()
+    v.pane["B"].render()                     # a timer tick under the sheet
+    seen.update(calls)
+    seen["defer"] = cvg._PygfxPane._DEFER
+    return 0
+
+
+QProgressDialog.exec = fake_exec
+cvg.QApplication.activeModalWidget = staticmethod(lambda: None)  # a sheet
+try:
+    r = v._run_busy("t", "m", lambda: 42)
+finally:
+    QProgressDialog.exec = _orig_exec
+    cvg.QApplication.activeModalWidget = real
+check("busy sheet: renders inside exec() only request a draw (even when "
+      "the sheet is not reported as modal)",
+      seen.get("force") == 0 and seen.get("request") == 1
+      and seen.get("defer", 0) >= 1, str(seen))
+check("busy result returned and the defer scope closed",
+      r == 42 and cvg._PygfxPane._DEFER == 0)
+
 print("ALL PASS" if not FAILED else f"FAILED: {FAILED}")
 sys.stdout.flush()
 os._exit(1 if FAILED else 0)

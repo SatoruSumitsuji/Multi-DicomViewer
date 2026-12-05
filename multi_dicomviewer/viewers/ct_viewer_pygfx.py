@@ -739,6 +739,13 @@ class _PygfxPane:
         defer = _PygfxPane._DEFER > 0
         if not defer:
             try:
+                # a painter already active on this canvas (we are inside
+                # its paint) — a repaint now is the nested-paint crash
+                defer = bool(self.canvas.paintingActive())
+            except Exception:                            # noqa: BLE001
+                defer = False
+        if not defer:
+            try:
                 defer = QApplication.activeModalWidget() is not None
             except Exception:                            # noqa: BLE001
                 defer = False
@@ -17390,7 +17397,16 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         w = _BusyWorker()
         w.finished.connect(dlg.reset)
         w.start()
-        dlg.exec()
+        # While the busy sheet's exec() runs the loop, every pane render only
+        # REQUESTS a draw (Mac crash 2026-12-05 ×3: forced repaints under the
+        # VR-build sheet nested a paint inside a paint — "QBackingStore::
+        # endPaint() called with active painter" → SIGSEGV). An explicit
+        # scope: activeModalWidget() may not report a macOS sheet.
+        _PygfxPane._DEFER += 1
+        try:
+            dlg.exec()
+        finally:
+            _PygfxPane._DEFER -= 1
         w.wait()
         w.deleteLater()
         if "err" in box:
