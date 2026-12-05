@@ -7727,11 +7727,113 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 halo=_VR_CORO_HALO_MM))
         return out
 
+    def _vr_coro_content_key(self):
+        """Cheap identity of what the tubes show (the pushed spec objects are
+        replaced on every change, so their ids are enough)."""
+        cp = getattr(self, "_coro_params", None) or {}
+        return (id(getattr(self, "_vr_coro_spec", None)),
+                id(getattr(self, "_coro_overlay", None)), id(self._vol),
+                id(self._vr_mask),
+                tuple(sorted((str(k), str(v_)) for k, v_ in cp.items())))
+
+    def _vr_coro_view_sig(self, key, gpu: bool, dragging: bool):
+        """Everything the tube image depends on for VR pane *key* — when it
+        changes the image is stale and is rendered again."""
+        pane = self.pane[key]
+        try:
+            size = (pane.canvas.width(), pane.canvas.height())
+        except RuntimeError:
+            size = (0, 0)
+        if gpu and pane.vr_cam is not None:
+            try:
+                view = np.asarray(pane.vr_cam.camera_matrix,
+                                  float).round(6).tobytes()
+            except Exception:                    # noqa: BLE001
+                view = None
+        else:
+            try:
+                ctr, right, up, back, hw, hh, _pw, _ph = self._vr_basis(key)
+                view = np.concatenate(
+                    [ctr, right, up, back, [hw, hh]]).round(6).tobytes()
+            except Exception:                    # noqa: BLE001
+                view = None
+        return (bool(gpu), bool(dragging), size, view,
+                tuple(self._vr_flip.get(key, [False, False])),
+                self._vr_coro_content_key())
+
     def _vr_coro_tube_image(self, key, gpu: bool, dragging: bool):
-        """QImage of the lit coronary tubes for VR pane *key* (transparent
-        around them), seen through the GPU MIP camera (*gpu*) or the parallel
-        DVR basis — or None (no tubes / pygfx offscreen unavailable → the
-        overlay keeps its flat lines)."""
+        """The overlay's tube image for VR pane *key* — NEVER rendered inside
+        the paint event (Mac crash 2026-12-05: a pygfx/Metal offscreen render
+        inside the main window's repaint, under the VR-build busy sheet, took
+        the process down in QBackingStore::flush). Returns the cached image;
+        when the view or content changed it schedules a render outside the
+        paint (a zero-delay timer, held back while a modal window is up) and
+        meanwhile returns the previous image of the same content (one frame
+        behind while rotating) or None → the flat lines."""
+        if not self._vr_on.get(key) or self._vol is None:
+            return None
+        if not self._vr_coro_vessels():
+            return None
+        sig = self._vr_coro_view_sig(key, gpu, dragging)
+        cache = self.__dict__.setdefault("_vr_coro_img", {})
+        hit = cache.get(key)
+        if hit is not None and hit[0] == sig:
+            return hit[2]
+        pend = self.__dict__.setdefault("_vr_coro_pending", set())
+        if not pend:
+            QTimer.singleShot(0, self._vr_coro_flush)
+        pend.add(key)
+        if hit is not None and hit[1] == sig[-1]:
+            return hit[2]
+        return None
+
+    def _vr_coro_flush(self) -> None:
+        """Timer slot: render the pending tube images (outside any paint),
+        then repaint those overlays. Held back while a modal window (a busy
+        sheet, a dialog) is up, and never re-entered."""
+        pend = self.__dict__.setdefault("_vr_coro_pending", set())
+        if not pend:
+            return
+        if getattr(self, "_vr_coro_flushing", False):
+            return
+        try:
+            modal = QApplication.activeModalWidget()
+        except Exception:                        # noqa: BLE001
+            modal = None
+        if modal is not None:
+            QTimer.singleShot(250, self._vr_coro_flush)
+            return
+        keys = list(pend)
+        pend.clear()
+        self._vr_coro_flushing = True
+        try:
+            cache = self.__dict__.setdefault("_vr_coro_img", {})
+            for key in keys:
+                if not self._vr_on.get(key) or self._vol is None:
+                    cache.pop(key, None)
+                    continue
+                pane = self.pane[key]
+                gpu = (pane.vr_volume is not None
+                       and not self._vr_dvr_shown.get(key))
+                dragging = self._vr_drag is not None
+                sig = self._vr_coro_view_sig(key, gpu, dragging)
+                try:
+                    img = self._vr_coro_render(key, gpu, dragging)
+                except Exception:                # noqa: BLE001
+                    img = None
+                cache[key] = (sig, sig[-1], img)
+                try:
+                    self._overlay[key].update()
+                except Exception:                # noqa: BLE001
+                    pass
+        finally:
+            self._vr_coro_flushing = False
+
+    def _vr_coro_render(self, key, gpu: bool, dragging: bool):
+        """Render the lit coronary tubes for VR pane *key* (transparent
+        around them) through the GPU MIP camera (*gpu*) or the parallel DVR
+        basis → QImage, or None (no tubes / pygfx offscreen unavailable).
+        Call only from _vr_coro_flush (never inside a paint event)."""
         if not self._vr_on.get(key) or self._vol is None:
             return None
         vessels = self._vr_coro_vessels()

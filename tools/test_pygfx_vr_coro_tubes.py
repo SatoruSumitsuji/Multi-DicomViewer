@@ -147,7 +147,7 @@ def tube_hit(img, sx, sy, rgb):
 
 ow = v._overlay[key]
 W, H = ow.width(), ow.height()
-img = v._vr_coro_tube_image(key, gpu=False, dragging=False)
+img = v._vr_coro_render(key, gpu=False, dragging=False)
 check("DVR stop-frame: a tube image is made", img is not None)
 if img is not None:
     img = img.scaled(W, H)
@@ -165,19 +165,19 @@ if img is not None:
 # GPU MIP camera
 if v.pane[key].vr_cam is not None:
     v._vr_config_cam_gpu(key)
-    gimg = v._vr_coro_tube_image(key, gpu=True, dragging=False)
+    gimg = v._vr_coro_render(key, gpu=True, dragging=False)
     check("GPU MIP: a tube image is made", gimg is not None)
     if gimg is not None:
         gimg = gimg.scaled(W, H)
         r_ = v._vr_project_pts_gpu(key, near_arc[[15]])
         check("GPU MIP: the near-side vessel draws where it projects",
               r_ is not None and tube_hit(gimg, r_[0][0], r_[1][0], near_rgb))
-        dimg = v._vr_coro_tube_image(key, gpu=True, dragging=True)
+        dimg = v._vr_coro_render(key, gpu=True, dragging=True)
         check("drag frame (lighter) still made", dimg is not None)
 
 # Flip-H: DVR image mirrored with the basis
 v._vr_flip[key] = [True, False]
-fimg = v._vr_coro_tube_image(key, gpu=False, dragging=False)
+fimg = v._vr_coro_render(key, gpu=False, dragging=False)
 if fimg is not None:
     fimg = fimg.scaled(W, H)
     sx, sy, _d = v._vr_project_pts(key, near_arc[[15]])
@@ -186,6 +186,33 @@ if fimg is not None:
 else:
     check("Flip-H: tube image made", False)
 v._vr_flip[key] = [False, False]
+
+# Never rendered inside a paint (Mac crash 2026-12-05): the paint-time
+# lookup only schedules; the render happens in the timer slot, and is held
+# back while a modal window (the VR-build busy sheet) is up.
+import multi_dicomviewer.viewers.ct_viewer_pygfx as _m  # noqa: E402
+calls = []
+_orig_render = v._vr_coro_render
+v._vr_coro_render = lambda *a, **k: (calls.append(a), _orig_render(*a, **k))[1]
+v._vr_coro_img = {}
+v._vr_coro_pending = set()
+first = v._vr_coro_tube_image(key, gpu=False, dragging=False)
+check("paint-time lookup does not render (only schedules)",
+      first is None and not calls and key in v._vr_coro_pending)
+_real_modal = _m.QApplication.activeModalWidget
+_m.QApplication.activeModalWidget = staticmethod(lambda: object())
+v._vr_coro_flush()
+check("held back while a modal window is up", not calls
+      and key in v._vr_coro_pending)
+_m.QApplication.activeModalWidget = _real_modal
+v._vr_coro_flush()
+check("rendered in the timer slot once no modal is up", len(calls) == 1)
+gpu_now = (v.pane[key].vr_volume is not None
+           and not v._vr_dvr_shown.get(key))
+second = v._vr_coro_tube_image(key, gpu=gpu_now, dragging=False)
+check("the next paint uses the cached image (no new render)",
+      second is not None and len(calls) == 1)
+v._vr_coro_render = _orig_render
 
 # overlay paints (DVR frame + tubes) without error
 v._vr_refresh(key)
