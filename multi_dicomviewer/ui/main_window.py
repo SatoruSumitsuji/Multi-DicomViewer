@@ -4237,17 +4237,23 @@ class MainWindow(QMainWindow):
                       "リンク先ファイルで置き換えます。続行しますか？")) \
                     != QMessageBox.StandardButton.Yes:
                 return False
-        if not w.load_territory(data, coro, full, path=path,
-                                coro_path=coro_path, lv_path=lv_path):
-            perf_trace.finish("load_territory failed")
-            return False
-        perf_trace.mark("load_territory (tree + FullLv + Targets + compute)")
-        if hasattr(w, "_set_overlay") and w._tree.vessels:
-            w._set_overlay(True)
-        if getattr(viewer, "_territory_display", False):
-            self.ct_territory_tint_off(viewer)       # re-push the new result
-        perf_trace.mark("tree overlay on")
-        ok = self._ct_territory_open(viewer, full)
+        # Every pane render of the steps below is held and each pane drawn
+        # ONCE at the end: the load drew the panes ~150 times (5.4 s on the
+        # main PC, user 2026-12-05) — half-built frames nobody needs to see.
+        import contextlib
+        batch = getattr(viewer, "_render_batch", None)
+        with (batch() if callable(batch) else contextlib.nullcontext()):
+            if not w.load_territory(data, coro, full, path=path,
+                                    coro_path=coro_path, lv_path=lv_path):
+                perf_trace.finish("load_territory failed")
+                return False
+            perf_trace.mark("load_territory (tree + FullLv + Targets + compute)")
+            if hasattr(w, "_set_overlay") and w._tree.vessels:
+                w._set_overlay(True)
+            if getattr(viewer, "_territory_display", False):
+                self.ct_territory_tint_off(viewer)   # re-push the new result
+            perf_trace.mark("tree overlay on")
+            ok = self._ct_territory_open(viewer, full)
         self.refresh_ct_mode_bars()
         perf_trace.mark("mode bars refreshed (VR shown)")
         # deferred renders / the Rotate timer still land in the profile
@@ -9157,6 +9163,15 @@ class MainWindow(QMainWindow):
         if entry is None:
             return
         dlg = entry[1]
+        # at most ~8 repaints a second: each setValue repaints the dialog
+        # (201 updates = 1.7 s of a Territory drop on Windows, 2026-12-05)
+        import time as _time
+        now = _time.monotonic()
+        last = getattr(dlg, "_mdv_last_prog", None)
+        if (last is not None and done != total and done != 0
+                and dlg.maximum() == total and now - last < 0.12):
+            return
+        dlg._mdv_last_prog = now
         if total and dlg.maximum() != total:
             dlg.setMaximum(total)
         dlg.setValue(done)

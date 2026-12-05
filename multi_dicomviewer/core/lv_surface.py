@@ -23,6 +23,7 @@ test per axial level, so it is correct for any (convex or concave) ring.
 """
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 
 import numpy as np
@@ -558,17 +559,34 @@ class LVSurface:
         z1 = min(nz, int(np.ceil(hi[2] / sz)) + 1)
         if x1 <= x0 or y1 <= y0 or z1 <= z0:
             return None, None
-        zz, yy, xx = np.meshgrid(np.arange(z0, z1), np.arange(y0, y1),
-                                 np.arange(x0, x1), indexing="ij")
-        pts = np.column_stack([xx.ravel() * sx, yy.ravel() * sy,
-                               zz.ravel() * sz])
-        inside = self.contains(pts, extend_base=False)
-        for (c, nrm) in planes:                        # keep the apex side
-            n = nrm / (np.linalg.norm(nrm) or 1.0)
-            if float(np.dot(apex - c, n)) < 0.0:
-                n = -n
-            inside &= ((pts - c) @ n >= 0.0)
-        comp = inside.reshape(z1 - z0, y1 - y0, x1 - x0)
+        def _slab(za, zb):
+            """The mask of slices za..zb-1 (a voxel's answer depends on that
+            voxel only, so slabs are independent — the same result)."""
+            zz, yy, xx = np.meshgrid(np.arange(za, zb), np.arange(y0, y1),
+                                     np.arange(x0, x1), indexing="ij")
+            pts = np.column_stack([xx.ravel() * sx, yy.ravel() * sy,
+                                   zz.ravel() * sz])
+            ins = self.contains(pts, extend_base=False)
+            for (c, nrm) in planes:                    # keep the apex side
+                n = nrm / (np.linalg.norm(nrm) or 1.0)
+                if float(np.dot(apex - c, n)) < 0.0:
+                    n = -n
+                ins &= ((pts - c) @ n >= 0.0)
+            return ins.reshape(zb - za, y1 - y0, x1 - x0)
+
+        # z-slabs on worker threads (numpy releases the GIL): ~2-3× on a
+        # Territory-sized box (user 2026-12-05: 4.9 s of the Windows load)
+        nz_ = z1 - z0
+        nslab = int(min(8, max(1, (os.cpu_count() or 2)), max(1, nz_ // 16)))
+        if nslab <= 1:
+            comp = _slab(z0, z1)
+        else:
+            from concurrent.futures import ThreadPoolExecutor
+            cuts = np.linspace(z0, z1, nslab + 1).round().astype(int)
+            with ThreadPoolExecutor(max_workers=nslab) as ex:
+                parts = list(ex.map(lambda ab: _slab(*ab),
+                                    zip(cuts[:-1], cuts[1:])))
+            comp = np.concatenate(parts, axis=0)
         if not comp.any():
             return None, None
         return comp, (z0, z1, y0, y1, x0, x1)

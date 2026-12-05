@@ -369,6 +369,20 @@ _HEAD_CHUNK = 16384
 _HEAD_MAX = 2 * 1024 * 1024
 
 
+def _has_whole_uid(buf: bytes, needle: bytes) -> bool:
+    """*needle* occurs in *buf* as a WHOLE UID — not the head of a longer one
+    (vendors number sibling series …1.5, …1.51, …1.52: the main-PC scan
+    kept 1409 files for a 343-slice CT, user 2026-12-05). A UID value ends
+    in a NUL pad or the next element's tag, never in a digit or '.'."""
+    i = buf.find(needle)
+    while i >= 0:
+        j = i + len(needle)
+        if j >= len(buf) or buf[j] not in b"0123456789.":
+            return True
+        i = buf.find(needle, i + 1)
+    return False
+
+
 def _head_has_series(path: str, needle: bytes):
     """Does file *path* belong to the series whose UID bytes are *needle*?
     Reads only the head of the file. True: the UID is there (a reference to
@@ -384,7 +398,7 @@ def _head_has_series(path: str, needle: bytes):
                 if not chunk:
                     return False                 # whole file, no such UID
                 buf += chunk
-                if needle in buf:
+                if _has_whole_uid(buf, needle):
                     return True
                 s = min((i for i in (buf.find(t) for t in _SERIES_TAGS)
                          if i >= 0), default=-1)
@@ -1933,12 +1947,16 @@ def load_ct(
     files = list(series.files)
     n_files = len(files)
     slices = []
-    for i, path in enumerate(files):
-        ds = pydicom.dcmread(path, force=True)
-        if "PixelData" in ds:
-            slices.append(ds)
-        if progress is not None and (i % 8 == 0 or i + 1 == n_files):
-            progress("Reading CT slices…", i + 1, n_files)
+    # read on a few threads (opening a file is slow on Windows; the
+    # results come back in file order → the same stack, user 2026-12-05)
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 2)) as ex:
+        for i, ds in enumerate(ex.map(
+                lambda p: pydicom.dcmread(p, force=True), files)):
+            if "PixelData" in ds:
+                slices.append(ds)
+            if progress is not None and (i % 8 == 0 or i + 1 == n_files):
+                progress("Reading CT slices…", i + 1, n_files)
 
     if not slices:
         raise ValueError("CT series has no pixel data")

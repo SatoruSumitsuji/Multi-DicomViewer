@@ -76,7 +76,7 @@ def write(path, series, n, big_private=False):
     ds.PixelRepresentation = 1
     ds.SamplesPerPixel = 1
     ds.PhotometricInterpretation = "MONOCHROME2"
-    ds.PixelData = np.zeros((8, 8), np.int16).tobytes()
+    ds.PixelData = np.full((8, 8), n * 10, np.int16).tobytes()
     pydicom.dcmwrite(path, ds, enforce_file_format=True)
 
 
@@ -133,9 +133,70 @@ check("unknown UID → the full scan (nothing lost)", unk == full)
 files_only = dicom_io._filter_series_files(
     [os.path.join(D, n) for n in sorted(os.listdir(D))
      if os.path.isfile(os.path.join(D, n))], CT)
-check("filter keeps the CT + its UID-prefix neighbour only (read fully)",
+check("filter keeps the CT only — not a sibling whose UID starts with "
+      "the CT's (…1.5 vs …1.59; main PC: 1409 kept for 343, 2026-12-05)",
       sorted(os.path.basename(p) for p in files_only)
-      == sorted([os.path.basename(p) for p in ct_files] + ["IM0900"]))
+      == sorted(os.path.basename(p) for p in ct_files))
+check("head: the sibling UID-prefix series → False",
+      dicom_io._head_has_series(os.path.join(D, "IM0900"), nd) is False)
+check("whole-UID match: end of buffer / NUL pad / next tag ok, digit or '.' "
+      "not", dicom_io._has_whole_uid(b"xx1.2.3", b"1.2.3")
+      and dicom_io._has_whole_uid(b"1.2.3\x00 \x00", b"1.2.3")
+      and dicom_io._has_whole_uid(b"1.2.34 1.2.3\x20\x00", b"1.2.3")
+      and not dicom_io._has_whole_uid(b"1.2.34\x00", b"1.2.3")
+      and not dicom_io._has_whole_uid(b"1.2.3.4\x00", b"1.2.3"))
+
+# ---- load_ct reads the slices on threads: the same volume ---------------
+import concurrent.futures as _cf  # noqa: E402
+tree = dicom_io.index_paths([D], series_uid=CT)
+se = next(s for pa in tree.values() for st in pa.studies.values()
+          for s in st.series.values() if s.series_uid == CT)
+se.files = list(reversed(se.files))                  # any file order
+got = dicom_io.load_ct(se)
+
+
+class _Seq:
+    """A sequential stand-in for ThreadPoolExecutor (the old loop)."""
+    def __init__(self, *a, **k):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def map(self, fn, it, **k):
+        return map(fn, it)
+
+
+_real_pool = _cf.ThreadPoolExecutor
+_cf.ThreadPoolExecutor = _Seq
+try:
+    ref = dicom_io.load_ct(se)
+finally:
+    _cf.ThreadPoolExecutor = _real_pool
+gv, rv = np.asarray(got.volume), np.asarray(ref.volume)
+check("load_ct on threads == one by one (volume, spacing)",
+      gv.shape == rv.shape and np.array_equal(gv, rv)
+      and tuple(got.spacing_mm) == tuple(ref.spacing_mm), str(gv.shape))
+means = [float(gv[i].mean()) for i in range(gv.shape[0])]
+check("… slices stacked in position order", means == sorted(means)
+      or means == sorted(means, reverse=True), str(means))
+
+# ---- the scan progress dialog is not repainted for every step -----------
+from PyQt6.QtWidgets import QApplication, QProgressDialog  # noqa: E402
+_app = QApplication.instance() or QApplication([])
+from multi_dicomviewer.ui import main_window as _mw  # noqa: E402
+dlg = QProgressDialog()
+sets = []
+dlg.setValue = lambda v: sets.append(v)
+fake = type("F", (), {"_scan_entry_for_sender": lambda self: (None, (None, dlg))})()
+for d in range(0, 1401):
+    _mw.MainWindow._on_scan_progress(fake, d, 1400)
+check("scan progress: a burst of 1400 steps repaints only a few times "
+      "(first + last kept)", len(sets) <= 20 and sets[0] == 0
+      and sets[-1] == 1400, f"{len(sets)} repaints")
 
 # ---- the source-CT find passes the UID ------------------------------------
 from multi_dicomviewer.ui import main_window as mw  # noqa: E402

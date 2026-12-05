@@ -193,6 +193,50 @@ app.processEvents()
 check("territory cleared: the surface gone, the volume back",
       not ac.GetVisibility() and p.vr_volume.GetVisibility()
       or not hasattr(v, "set_vr_volume_visible"))
+# Territory load (user 2026-12-05, 5.4 s of ~150 renders): VR on + the
+# territory surface inside ONE render batch → nothing drawn meanwhile, each
+# pane drawn once at the end, and the VR comes up coloured (not black).
+v._vr_set("B", False)
+app.processEvents()
+draws = []
+_real_rw = p.canvas.GetRenderWindow
+
+
+class _RW:
+    def __init__(self, rw):
+        self._rw = rw
+
+    def Render(self):
+        draws.append(1)
+        return self._rw.Render()
+
+    def __getattr__(self, n):
+        return getattr(self._rw, n)
+
+
+with v._render_batch():
+    p.canvas.GetRenderWindow = lambda: _RW(_real_rw())
+    v._vr_set("B", True)
+    v.set_territory_mask(lab, colors)
+    v._refresh()
+    n_in = len(draws)
+n_end = len(draws) - n_in
+p.canvas.GetRenderWindow = _real_rw
+app.processEvents()
+w2i = vtkWindowToImageFilter()
+w2i.SetInput(p.ren.GetRenderWindow())
+w2i.ReadFrontBufferOff()
+w2i.Update()
+im = w2i.GetOutput()
+W, H, _ = im.GetDimensions()
+img = vtk_to_numpy(im.GetPointData().GetScalars()).reshape(H, W, -1)[..., :3]
+lum = img.astype(float).mean(2)
+blue = (img[..., 2] > img[..., 0] + 30) & (lum > 15)
+check("batched Territory steps: no pane render inside, one at the end",
+      n_in == 0 and n_end == 1, f"inside {n_in}, at end {n_end}")
+check("… the VR comes up with the coloured surface (not black)",
+      int(blue.sum()) > 500, int(blue.sum()))
+
 SRC = (ROOT / "multi_dicomviewer/viewers/ct_viewer.py").read_text("utf-8")
 check("the flat DVR kept as the fall-back (switch / failure)",
       "_VR_TERR_SURFACE = True" in SRC
