@@ -93,6 +93,8 @@ class Vessel:
     draw_mode: str = ""
     #: set with Draw(範囲内) / (延長) and saved, 側枝抽出 not run on it yet
     batch_pending: bool = False
+    #: 中心点補正 done, a flag per ctrl point (user 2026-12-05); None = none
+    recentred: list | None = None
 
     def __post_init__(self):
         self.points = np.asarray(self.points, float).reshape(-1, 3)
@@ -685,6 +687,9 @@ class CoronaryTree:
                 d["draw_mode"] = v.draw_mode
             if v.batch_pending:
                 d["batch_pending"] = True
+            if v.recentred and v.ctrl is not None \
+                    and len(v.recentred) == len(v.ctrl):
+                d["recentred"] = [bool(x) for x in v.recentred]
             vessels.append(d)
         out = {"format": "MDV-CoroTree", "version": 1,
                "type": "coronary-tree", "snap_tol_mm": float(snap_tol_mm),
@@ -725,7 +730,9 @@ class CoronaryTree:
                 draw_mode=(d.get("draw_mode")
                            if d.get("draw_mode") in ("range", "extend")
                            else ""),
-                batch_pending=bool(d.get("batch_pending", False)))
+                batch_pending=bool(d.get("batch_pending", False)),
+                recentred=([bool(x) for x in d["recentred"]]
+                           if isinstance(d.get("recentred"), list) else None))
         # The tree's FixName; an older file kept it per vessel → the first one.
         fx = (data or {}).get("fix_name")
         if not (isinstance(fx, str) and fx.strip()):

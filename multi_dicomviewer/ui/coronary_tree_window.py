@@ -1130,6 +1130,8 @@ class CoronaryTreeWindow(SnapDock):
             out["draw_mode"] = v.draw_mode
             if getattr(v, "batch_pending", False):
                 out["batch_pending"] = True
+        if getattr(v, "recentred", None):        # 中心点補正 record
+            out["recentred"] = [bool(x) for x in v.recentred]
         return out
 
     def _show_confirmed(self, vids) -> None:
@@ -1773,6 +1775,10 @@ class CoronaryTreeWindow(SnapDock):
         md = data.get("draw_mode")
         v.draw_mode = md if md in ("range", "extend") else ""
         v.batch_pending = bool(v.draw_mode and data.get("batch_pending"))
+        # 中心点補正 record: the file is the record (a flag per ctrl point)
+        rc = data.get("recentred")
+        v.recentred = ([bool(x) for x in rc] if isinstance(rc, list) and rc
+                       else None)
         for key in ("detail_name", "fix_name"):
             val = data.get(key)
             if isinstance(val, str) and val.strip():

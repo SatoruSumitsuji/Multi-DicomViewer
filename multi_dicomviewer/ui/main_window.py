@@ -2996,6 +2996,17 @@ class MainWindow(QMainWindow):
             ev = getattr(v, "_coro_edit_vid", "") or ""
             if ev and getattr(v, "_cpr", None) is not None and this_spec:
                 this_spec = [e for e in this_spec if e.get("vid") != ev]
+            # トレース再開 of that vessel (user 2026-12-05): its saved line
+            # (with the edit points deleted since) stays hidden while the
+            # resumed trace is shown
+            rv = ""
+            if hasattr(v, "_coro_resume_hidden_vid"):
+                try:
+                    rv = v._coro_resume_hidden_vid() or ""
+                except Exception:                        # noqa: BLE001
+                    rv = ""
+            if rv and this_spec:
+                this_spec = [e for e in this_spec if e.get("vid") != rv]
             try:
                 v.set_coronary_overlay(this_spec)
             except Exception:                            # noqa: BLE001

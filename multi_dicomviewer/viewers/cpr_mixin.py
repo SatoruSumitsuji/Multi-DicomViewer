@@ -447,6 +447,25 @@ class CPRMixin:
             self._cpr_resume_origin = {"path": path, "vid": vid,
                                        "id": int(m["id"])}
 
+    def _coro_resume_hidden_vid(self) -> str:
+        """The tree vessel a トレース再開 is resuming (user 2026-12-05): its
+        saved line — still with the edit points deleted since — is left
+        out of the tree overlay while the resumed line (the draft, or the
+        line it was committed as) is on screen. "" = none."""
+        org = getattr(self, "_cpr_resume_origin", None)
+        if not org or not org.get("vid"):
+            return ""
+        rid = org.get("id")
+        d = getattr(self, "_draft", None)
+        if isinstance(d, dict) and d.get("resume_id") == rid:
+            return org["vid"]
+        ms = getattr(self, "_measures", None) or {}
+        for k in ("A", "B"):
+            for m in ms.get(k, []) or []:
+                if isinstance(m, dict) and m.get("id") == rid:
+                    return org["vid"]
+        return ""
+
     def _cpr_resume_origin_ask(self, m):
         """Saving a resumed line whose original file exists: the original is
         replaced — same file name / tree vessel, the old shape is gone — with
@@ -918,6 +937,14 @@ class CPRMixin:
         if m is not None and m.get("_cpr_autoext") \
                 and not out.get("fin_traced"):
             out["auto_ext"] = True               # 状況 △ (user 2026-12-03)
+        if m is not None and m.get("_cpr_rc"):   # 中心点補正 record
+            try:
+                fl = self._cpr_rc_flags(m)
+                n_ctrl = len(ctrl) if ctrl is not None else len(fl)
+                if any(fl) and len(fl) == n_ctrl:
+                    out["recentred"] = [bool(x) for x in fl]
+            except Exception:                    # noqa: BLE001
+                pass
         return out
 
     @staticmethod
@@ -961,6 +988,11 @@ class CPRMixin:
             m["_cpr_fin_ctrl"] = data.get("ctrl")    # the line as it was marked
         if data.get("auto_ext"):
             m["_cpr_autoext"] = True             # 状況 △
+        rc, ctrl = data.get("recentred"), data.get("ctrl")
+        if isinstance(rc, list) and isinstance(ctrl, list) \
+                and len(rc) == len(ctrl) and rc:
+            m["_cpr_rc"] = {"ref": [list(map(float, q)) for q in ctrl],
+                            "done": [bool(x) for x in rc]}
 
     def _cpr_plan_confirm(self, pane, m) -> None:
         """A Draw(範囲内) / (延長) line finished (user 2026-11-29: no waiting
@@ -4047,12 +4079,22 @@ class CPRMixin:
             return None
         return shell.coronary_batch_extend(self)
 
-    def _coro_recentre(self):
+    def _coro_recentre(self, all_pts=None):
         """「中心点補正」 (user 2026-12-01): the line open in the short-axis
         (a Draw confirmed with a right-click, not saved yet — or a line
         opened with 編集) — its hand-placed points onto their lumen centre,
         shown point by point (_cpr_recentre_open). The lines of the list
-        (状況 ×) are no longer corrected in one go."""
+        (状況 ×) are no longer corrected in one go. A click corrects only the
+        points not corrected yet; Shift+click (or *all_pts*) every point
+        (user 2026-12-05)."""
+        if all_pts is None:
+            try:
+                from PyQt6.QtCore import Qt as _Qt
+                from PyQt6.QtWidgets import QApplication as _QA
+                all_pts = bool(_QA.keyboardModifiers()
+                               & _Qt.KeyboardModifier.ShiftModifier)
+            except Exception:                            # noqa: BLE001
+                all_pts = False
         if getattr(self, "_coronary_mpr_pending", False):
             d = getattr(self, "_draft", None)
             if isinstance(d, dict) and len(d.get("pts") or []) >= 1:
@@ -4066,7 +4108,51 @@ class CPRMixin:
                 "中心点補正：Draw で線を右クリック確定するか、線を「編集」で"
                 "開いてから押してください（短軸で開いている線を補正します）。"))
             return None
-        return self._cpr_recentre_open()
+        return self._cpr_recentre_open(all_pts=bool(all_pts))
+
+    # ---- 中心点補正 record (user 2026-12-05): which edit points were
+    # corrected. Kept on the line as m["_cpr_rc"] = {"ref": the points as
+    # last seen, "done": a flag per point}; matched again to the points as
+    # they are now (_cpr_rc_flags) — a point moved by hand afterwards stays
+    # corrected, an added point is not, a deleted one drops out. Undo /
+    # redo restore it with the line (it is part of the measure).
+    @staticmethod
+    def _cpr_rc_key(q):
+        return tuple(round(float(c), 3) for c in q)
+
+    def _cpr_rc_flags(self, m) -> list:
+        """A corrected-flag per edit point of line *m* (as it is now)."""
+        import difflib
+        cur = (m.get("pts3d") or []) if isinstance(m, dict) else []
+        rc = m.get("_cpr_rc") if isinstance(m, dict) else None
+        if not isinstance(rc, dict) or not rc.get("ref"):
+            return [False] * len(cur)
+        ref = rc["ref"]
+        done = [bool(x) for x in (rc.get("done") or [])]
+        if len(done) != len(ref):
+            return [False] * len(cur)
+        a = [self._cpr_rc_key(q) for q in ref]
+        b = [self._cpr_rc_key(q) for q in cur]
+        if a == b:
+            return done
+        if a[::-1] == b:                         # the line turned round
+            out = done[::-1]
+        else:
+            out = [False] * len(cur)
+            sm = difflib.SequenceMatcher(None, a, b, autojunk=False)
+            for tag, i1, i2, j1, j2 in sm.get_opcodes():
+                # unchanged, or the same number of points moved (by hand)
+                if tag == "equal" or (tag == "replace"
+                                      and i2 - i1 == j2 - j1):
+                    out[j1:j2] = done[i1:i2]
+        self._cpr_rc_store(m, out)
+        return out
+
+    @staticmethod
+    def _cpr_rc_store(m, done) -> None:
+        m["_cpr_rc"] = {"ref": [list(map(float, q))
+                                for q in (m.get("pts3d") or [])],
+                        "done": [bool(x) for x in done]}
 
     #: 中心点補正: each point's search shown this long (s) — the yellow point
     #: and the cyan + apart — before it is put on the lumen centre (user
@@ -4097,7 +4183,7 @@ class CPRMixin:
             return np.asarray(lk["moved_to"], float)
         return np.asarray(lk["Q"], float) if lk.get("Q") is not None else P
 
-    def _cpr_recentre_open(self):
+    def _cpr_recentre_open(self, all_pts=False):
         """中心点補正 of the short-axis open now (user 2026-12-01): for each
         hand-placed point in turn the short-axis is paged to it and shows
         Auto-Track's search circle (orange, 5 mm), the lumen candidates in
@@ -4117,6 +4203,16 @@ class CPRMixin:
         p3 = [np.asarray(q, float) for q in (m.get("pts3d") or [])]
         if not p3:
             return None
+        # only the points not corrected yet (user 2026-12-05); Shift: all
+        done = self._cpr_rc_flags(m)
+        todo = (list(range(len(p3))) if all_pts
+                else [k for k in range(len(p3)) if not done[k]])
+        skipped = len(p3) - len(todo)
+        if not todo:
+            self._cpr_autotrack_hint(t(
+                "中心点補正：{n} 点ともすでに補正済みです（Shift+クリックで"
+                "全点を補正し直します）", n=len(p3)))
+            return {"n": 0, "moved": 0, "max_mm": 0.0, "skipped": skipped}
         cl = c["cl"]
         pts = np.asarray(cl.points, float)
         tans = np.asarray(cl.tangents, float)
@@ -4125,7 +4221,7 @@ class CPRMixin:
         T = [tans[i] for i in idx_of]
         src = c["src"]
         before = self._meas_pane_snap(src)
-        n = len(p3)
+        n = len(todo)
         ms = max(1, int(round(float(self.RECENTRE_STEP_S) * 1000)))
 
         class _Gone(Exception):
@@ -4134,7 +4230,8 @@ class CPRMixin:
         def show(i, rec):
             if self._cpr is not c:
                 raise _Gone()
-            k = idx_of[i]
+            j = todo[i]                  # the edit point (i: of those done now)
+            k = idx_of[j]
             c["idx"] = k
             self._cpr_sync_bar()
             lu = rec.get("lumen")
@@ -4145,7 +4242,7 @@ class CPRMixin:
                      > 0.3]
             look = {
                 "Q": np.asarray(rec["P"], float), "R": float(rec["R"]),
-                "cands": cands, "rej": [], "idx": k, "ci": i,
+                "cands": cands, "rej": [], "idx": k, "ci": j,
                 "pick": ((np.asarray(lu[0], float), float(lu[1]))
                          if lu is not None else None),
                 # the right pane's depth line searched (user 2026-12-03:
@@ -4212,19 +4309,27 @@ class CPRMixin:
             depth = d_org = d_half = None
         self._cpr_recentre_busy = True
         try:
-            new = centre_in_search(vol, tuple(float(d) for d in dims),
-                                   np.array(p3), np.array(T), on_point=show,
-                                   depth=depth, depth_origin=d_org,
-                                   depth_half=d_half)
+            sub = centre_in_search(vol, tuple(float(d) for d in dims),
+                                   np.array([p3[j] for j in todo]),
+                                   np.array([T[j] for j in todo]),
+                                   on_point=show, depth=depth,
+                                   depth_origin=d_org, depth_half=d_half)
         except _Gone:
             return None                          # the short-axis was left
         finally:
             self._cpr_recentre_busy = False
             self._cpr_at_look = None
-        mv = [float(np.linalg.norm(new[k] - p3[k])) for k in range(n)]
+        new = [np.asarray(q, float) for q in p3]
+        for i, j in enumerate(todo):
+            new[j] = np.asarray(sub[i], float)
+        mv = [float(np.linalg.norm(new[j] - p3[j])) for j in todo]
         moved = sum(1 for x in mv if x > 0.05)
+        for j in todo:
+            done[j] = True
         if moved:
-            self._cpr_set_ctrl(m, src, [new[k] for k in range(n)])
+            self._cpr_set_ctrl(m, src, new)
+        self._cpr_rc_store(m, done)              # these points: corrected
+        if moved:
             self._cpr_edit_rebuild()
             self._meas_record(src, before)
             self._redraw_meas(src)
@@ -4236,12 +4341,15 @@ class CPRMixin:
                 np.asarray(c2["cl"].points, float) - new[-1], axis=1)))
         self._cpr_sync_bar()
         self._refresh()
-        res = {"n": n, "moved": moved, "max_mm": max(mv) if mv else 0.0}
-        self._cpr_autotrack_hint(
-            t("中心点補正：{n} 点中 {m} 点を内腔の中心へ補正しました（最大 "
-              "{mm:.1f} mm・未保存：Save で保存、Ctrl+Z で戻せます）",
-              n=n, m=moved, mm=res["max_mm"]) if moved else
-            t("中心点補正：{n} 点とも補正するずれはありませんでした", n=n))
+        res = {"n": n, "moved": moved, "max_mm": max(mv) if mv else 0.0,
+               "skipped": skipped}
+        msg = (t("中心点補正：{n} 点中 {m} 点を内腔の中心へ補正しました（最大 "
+                 "{mm:.1f} mm・未保存：Save で保存、Ctrl+Z で戻せます）",
+                 n=n, m=moved, mm=res["max_mm"]) if moved else
+               t("中心点補正：{n} 点とも補正するずれはありませんでした", n=n))
+        if skipped:
+            msg += t("（補正済みの {s} 点はそのまま）", s=skipped)
+        self._cpr_autotrack_hint(msg)
         return res
 
     def _coro_auto_tree(self):
@@ -4978,6 +5086,65 @@ class CPRMixin:
         else:
             menu.addAction(a)
         return a
+
+    # ---- 「この点以降の遠位点全削除」 (user 2026-12-05): right-click ▸
+    # below 「点の削除」 — every edit point DISTAL to this one goes (the
+    # line runs proximal → distal: AoRoute set). One Ctrl+Z.
+    def _cpr_cut_distal_add(self, menu, which, mi, vi, after=None):
+        """Put 「この点以降の遠位点全削除」 right below *after* (「点の削
+        除」) on the line open for editing; *vi* = the edit point. Greyed
+        when nothing is distal to it, or fewer than 2 points would stay."""
+        if vi is None or not self._cpr_multi_del_ok(which, mi):
+            return None
+        n = len(self._measures[which][mi].get("pts3d") or [])
+        from PyQt6.QtGui import QAction
+        a = QAction(t("この点以降の遠位点全削除"), menu)
+        a.setToolTip(t("この編集点より遠位（先）の編集点をすべて削除します"
+                       "（この点は残ります・Ctrl+Z で戻せます）"))
+        a.setEnabled(1 <= int(vi) < n - 1)
+        a.setData(int(vi))
+        acts = menu.actions()
+        if after is not None and after in acts:
+            i = acts.index(after)
+            if i + 1 < len(acts):
+                menu.insertAction(acts[i + 1], a)
+            else:
+                menu.addAction(a)
+        else:
+            menu.addAction(a)
+        return a
+
+    def _cpr_cut_distal(self, which, mi, vi) -> bool:
+        """Delete every edit point after *vi* (distal) of line *mi* on
+        *which*; at least 2 stay. True when deleted."""
+        try:
+            m = self._measures[which][mi]
+        except (KeyError, IndexError, TypeError):
+            return False
+        p3 = [np.asarray(q, float) for q in (m.get("pts3d") or [])]
+        vi = int(vi)
+        if not (1 <= vi < len(p3) - 1):
+            return False
+        before = self._meas_pane_snap(which)
+        gone = len(p3) - vi - 1
+        keep = p3[:vi + 1]
+        self._cpr_set_ctrl(m, which, keep)
+        if self._cpr_is_src(which, mi):              # the short-axis follows
+            self._cpr_edit_rebuild()
+            self._cpr_goto_nearest_ctrl(keep[-1])
+        self._meas_record(which, before)
+        self._redraw_meas(which)
+        self._cpr_autotrack_hint(t(
+            "遠位の編集点 {n} 点を削除しました（Ctrl+Z で戻せます）", n=gone))
+        return True
+
+    def _cpr_cut_distal_here(self) -> bool:
+        """The short-axis right-click: from the edit point it sits on."""
+        c = self._cpr
+        k = self._cpr_at_ctrl() if c is not None else None
+        if k is None:
+            return False
+        return self._cpr_cut_distal(c.get("src"), c.get("src_mi"), int(k))
 
     # ---- 「ここでCPR線を分割する」 (user 2026-11-30): an EDIT function —
     # right-click on the line being edited ▸ below 「複数点の削除」
@@ -6549,6 +6716,12 @@ class CPRMixin:
         p3 = self._cpr_ctrl_pts3d()
         if not p3 or len(p3) < 2:
             return
+        try:                                     # 中心点補正 record follows
+            _m = self._cpr_src_measure()
+            if _m is not None and _m.get("_cpr_rc"):
+                self._cpr_rc_flags(_m)
+        except Exception:                        # noqa: BLE001
+            pass
         cl = CenterLine.from_points([np.asarray(P, float) for P in p3],
                                     step_mm=max(1e-3, min(self._dims)))
         if cl.n < 2:

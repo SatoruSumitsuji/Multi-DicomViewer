@@ -11040,7 +11040,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             self._meas_seq += 1
             rid = self._meas_seq
         m = {"id": rid, "type": d["type"], "pts": pts}
-        for k in ("color", "smooth", "transp"):
+        # (_cpr_rc: the 中心点補正 record of a resumed CPR line)
+        for k in ("color", "smooth", "transp", "_cpr_rc"):
             if d.get(k) is not None:
                 m[k] = d[k]
         # A Shift-drawn ellipse is a TRUE CIRCLE; remember it so handle edits
@@ -11137,7 +11138,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
              "resume_id": m["id"]}
         if pts3d is not None:
             d["pts3d"] = pts3d
-        for k in ("color", "smooth", "transp"):  # keep the trace's appearance
+        # keep the trace's appearance (+ its 中心点補正 record)
+        for k in ("color", "smooth", "transp", "_cpr_rc"):
             if k in m:
                 d[k] = m[k]
         # Drop the committed result (and its history entry); it lives on as the
@@ -11265,6 +11267,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             del_pt = menu.addAction(t("Delete point"))
             if len(m["pts"]) <= 2:
                 del_pt.setEnabled(False)
+        # この点以降の遠位点全削除 right below 点の削除 (user 2026-12-05)
+        cut_act = self._cpr_cut_distal_add(menu, which, mi, vi, after=del_pt)
         multi_del = self._cpr_multi_del_add(menu, which, mi)
         split_act = self._cpr_split_add(menu, which, mi, after=multi_del,
                                         vi=vi)
@@ -11314,6 +11318,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             return
         if desel_act is not None and chosen is desel_act:
             self._cpr_edit_deselect(which, mi)   # leave the edit (line stays)
+            return
+        if cut_act is not None and chosen is cut_act:
+            self._cpr_cut_distal(which, mi, int(cut_act.data()))   # distal go
             return
         if multi_del is not None and chosen is multi_del:
             self._cpr_multi_del_start()          # Polygon → delete those points
@@ -11390,6 +11397,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         if m["type"] in ("polyline", "polygon") and near_vi is not None:
             del_near = menu.addAction(t("Delete point"))
             del_near.setEnabled(len(m["pts"]) > 2)
+        cut_act = self._cpr_cut_distal_add(menu, which, mi, near_vi,
+                                           after=del_near)
         multi_del = self._cpr_multi_del_add(menu, which, mi)
         split_act = self._cpr_split_add(menu, which, mi, after=multi_del)
         _tag = m.get("_lv")
@@ -11443,6 +11452,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             return
         if desel_act is not None and chosen is desel_act:
             self._cpr_edit_deselect(which, mi)   # leave the edit (line stays)
+            return
+        if cut_act is not None and chosen is cut_act:
+            self._cpr_cut_distal(which, mi, int(cut_act.data()))   # distal go
             return
         if multi_del is not None and chosen is multi_del:
             self._cpr_multi_del_start()          # Polygon → delete those points
@@ -18448,6 +18460,11 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         lv["model"].axis = lv["model"]._axis_for(lv.get("pass"))
         lv["target"] = lv.get("pass")           # resume tracing this pass
         self._lv_sax_btn.setChecked(False)
+        # Re-slice NOW (image + red region + overlays) on the restored frame:
+        # the Exit / Clear paths did not, so the pane kept the short-axis image
+        # and red region under the long-axis Epi line (user 2026-12-05 ズレ;
+        # Blood/Endo's refresh then fixed it).
+        self._refresh()
 
     def _lv_epi_band_2d(self, key) -> list:
         """HU補正 band of the Epi line(s) on the LV long-axis pane *key*, as 2-D
@@ -20250,6 +20267,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 self.window(), title,
                 t("先に Epi をトレースしてください（3 面以上）。"))
             return
+        from multi_dicomviewer.ui import lv_spline_msg
+        before = lv_spline_msg.epi_snapshot(model)   # (キャンセル = undo)
         QApplication.setOverrideCursor(_Qt.CursorShape.WaitCursor)
         try:
             from multi_dicomviewer.core import lv_epi_autocontour as ea
@@ -20270,12 +20289,16 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             return
         self._lv_invalidate_volume()
         self._lv_after_spline(model)
-        QMessageBox.information(
-            self.window(), title,
-            t("短軸スプライン補正：{L} 断面（うち既定以外 {a}）を"
-              "周方向に整え、{p} 面の Epi 輪郭を更新しました（HU は使用しません）。",
-              L=stats.get("levels", 0), a=stats.get("extra_levels", 0),
-              p=stats.get("planes", 0)))
+        # OK / OK（今後表示しない） / キャンセル (= undo) — user 2026-12-05
+        if not lv_spline_msg.ask_keep(
+                self.window(), title,
+                t("短軸スプライン補正：{L} 断面（うち既定以外 {a}）を"
+                  "周方向に整え、{p} 面の Epi 輪郭を更新しました（HU は使用しません）。",
+                  L=stats.get("levels", 0), a=stats.get("extra_levels", 0),
+                  p=stats.get("planes", 0))):
+            lv_spline_msg.epi_restore(model, before)
+            self._lv_invalidate_volume()
+            self._lv_after_spline(model)
 
     def _lv_mv_plane(self):
         """(c, n) of the MV plane for the spline's terminals, or None (also in
@@ -20599,6 +20622,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # its hand-placed points onto their lumen centre, shown one by one
         self._cpr_recentre_btn = FitButton(t("中心点補正"))
         self._cpr_recentre_btn.setHelpToolTip(t(
+            "クリックで未補正点を補正、Shift+クリックで補正済み点も含め全点補正")
+            + "\n\n" + t(
             "中心点補正：短軸で開いている線（Draw を右クリックで確定した線・"
             "「編集」で開いた線）の手で置いた点を1点ずつ、AutoTrack と同じ"
             "探索円（半径 5 mm）の内腔候補から点のある内腔を選び、その中心へ"
@@ -21646,6 +21671,12 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         a_del = menu.addAction(t("Delete Point") if on_pt
                                else t("Delete Point (only on an edit point)"))
         a_del.setEnabled(on_pt)
+        # この点以降の遠位点全削除 (user 2026-12-05): from the edit point
+        # the section sits on
+        _k = self._cpr_at_ctrl()
+        _n = len(self._cpr_ctrl_pts3d() or [])
+        a_cut = menu.addAction(t("この点以降の遠位点全削除"))
+        a_cut.setEnabled(_k is not None and 1 <= int(_k) < _n - 1)
         act = menu.exec(QCursor.pos())
         if a_at is not None and act is a_at:
             self._cpr_autotrack_resume()  # from the point as it is now
@@ -21657,6 +21688,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             self._cpr_add_ctrl_at(o + du * u + dv * vv)
         elif act is a_del:
             self._cpr_delete_ctrl_near()
+        elif act is a_cut:
+            self._cpr_cut_distal_here()
 
     def reload_display_quality(self) -> None:
         """Re-read the app-wide display-quality prefs (the shell calls this after
