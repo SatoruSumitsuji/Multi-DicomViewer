@@ -146,7 +146,7 @@ pt.finish()
 check("_ct_territory_open ok", ok)
 check("its steps are recorded",
       names[1:4] == ["ct_tree_show", "_ct_territory_enter (LV + axis views)",
-                     "set_territory_color (領域色)"], names)
+                     "set_territory_color (territory colour)"], names)
 
 # ---- keep the newest KEEP ------------------------------------------------
 for _ in range(pt.KEEP + 2):

@@ -362,8 +362,70 @@ def folder_has_dicom(folder: str, limit: int = 1000) -> bool:
     return False
 
 
+#: (0020,000E) SeriesInstanceUID / (7FE0,0010) PixelData tag bytes (LE, BE)
+_SERIES_TAGS = (b"\x20\x00\x0e\x00", b"\x00\x20\x00\x0e")
+_PIXEL_TAGS = (b"\xe0\x7f\x10\x00", b"\x7f\xe0\x00\x10")
+_HEAD_CHUNK = 16384
+_HEAD_MAX = 2 * 1024 * 1024
+
+
+def _head_has_series(path: str, needle: bytes):
+    """Does file *path* belong to the series whose UID bytes are *needle*?
+    Reads only the head of the file. True: the UID is there (a reference to
+    it in another series' header is a harmless extra — the full read sorts
+    it out). False: certainly not (the whole file read without it, or a
+    SeriesInstanceUID tag and then the pixel data passed without it). None:
+    undecided → the caller reads the file fully, as before."""
+    try:
+        with open(path, "rb") as f:
+            buf = b""
+            while True:
+                chunk = f.read(_HEAD_CHUNK)
+                if not chunk:
+                    return False                 # whole file, no such UID
+                buf += chunk
+                if needle in buf:
+                    return True
+                s = min((i for i in (buf.find(t) for t in _SERIES_TAGS)
+                         if i >= 0), default=-1)
+                if s >= 0 and any(buf.find(t, s) > s for t in _PIXEL_TAGS):
+                    return False                 # another series' header
+                if len(buf) >= _HEAD_MAX:
+                    return None
+    except OSError:
+        return None
+
+
+def _filter_series_files(files: list[str], series_uid: str,
+                         progress=None) -> list[str]:
+    """The files of *files* that may belong to *series_uid* (user 2026-12-05:
+    the source CT of a .territory.json / corotree is known by UID, yet its
+    whole folder — 7015 files, 36 s on Windows — was read fully). Only each
+    file's head is read, in parallel (opening files is the slow part on
+    Windows). No file matched → *files* unchanged (the old full scan)."""
+    base = (series_uid or "").split("#", 1)[0].strip()
+    if not base or not files:
+        return files
+    needle = base.encode("ascii", "ignore")
+    total = len(files)
+    out: list = [None] * total
+    from concurrent.futures import ThreadPoolExecutor
+    done = 0
+    with ThreadPoolExecutor(max_workers=min(16, (os.cpu_count() or 4) * 2)) as ex:
+        for i, r in enumerate(ex.map(lambda p: _head_has_series(p, needle),
+                                     files, chunksize=32)):
+            out[i] = r
+            done += 1
+            if progress is not None and (done % 200 == 0 or done == total):
+                progress(done, total)
+    if not any(r is True for r in out):
+        return files
+    return [p for p, r in zip(files, out) if r is not False]
+
+
 def index_paths(
-    paths: list[str], progress: Optional[Callable[[int, int], None]] = None
+    paths: list[str], progress: Optional[Callable[[int, int], None]] = None,
+    series_uid: str = "",
 ) -> dict[str, Patient]:
     """Index a MIXED drop of folders and/or files in ONE pass.
 
@@ -378,6 +440,10 @@ def index_paths(
 
     The same file reached twice (e.g. a parent folder AND its child were both
     dropped) is indexed once.
+
+    *series_uid* (a known source series, e.g. the CT of a .territory.json):
+    only the files that may belong to it are read fully — the rest of the
+    folder is skipped after a look at each file's head.
     """
     all_files: list[str] = []
     seen: set[str] = set()
@@ -395,6 +461,8 @@ def index_paths(
                     _add(os.path.join(dp, fn))
         elif os.path.isfile(p):
             _add(p)
+    if series_uid:
+        all_files = _filter_series_files(all_files, series_uid, progress)
     return _build_tree(all_files, progress)
 
 

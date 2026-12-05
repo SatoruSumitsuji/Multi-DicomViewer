@@ -224,20 +224,56 @@ def _apex_cap_profile_to(along, rings, a_tip, n_cap: int = 16):
 
 def _points_in_polygon(pts: np.ndarray, poly: np.ndarray) -> np.ndarray:
     """Vectorised crossing-number point-in-polygon. *pts* (P,2), *poly* (V,2)
-    closed implicitly (last→first). Returns (P,) bool. Works for concave rings."""
-    x = pts[:, 0]
-    y = pts[:, 1]
-    inside = np.zeros(len(pts), dtype=bool)
+    closed implicitly (last→first). Returns (P,) bool. Works for concave rings.
+
+    The points are sorted by y once; an edge can only be crossed by the points
+    whose y lies in its half-open span [min(yi, yj), max(yi, yj)) — a
+    contiguous run of the sorted points — so each edge tests only that run
+    instead of every point (user 2026-12-05: the Windows Territory load spent
+    ~12 s here). Same test, same arithmetic → the same result bit for bit."""
+    pts = np.asarray(pts, float).reshape(-1, 2)
+    npts = len(pts)
+    if npts == 0:
+        return np.zeros(0, dtype=bool)
+    order = np.argsort(pts[:, 1], kind="stable")
+    ys = pts[order, 1]
+    xs = pts[order, 0]
+    flip = np.zeros(npts, dtype=bool)
     n = len(poly)
     j = n - 1
     for i in range(n):
         xi, yi = poly[i]
         xj, yj = poly[j]
-        cond = ((yi > y) != (yj > y)) & (
-            x < (xj - xi) * (y - yi) / (yj - yi + 1e-30) + xi)
-        inside ^= cond
         j = i
+        lo, hi = (yi, yj) if yi < yj else (yj, yi)
+        if not lo < hi:                 # horizontal (or NaN) edge: no crossing
+            continue
+        a = int(np.searchsorted(ys, lo, "left"))
+        b = int(np.searchsorted(ys, hi, "left"))
+        if b <= a:
+            continue
+        y = ys[a:b]
+        flip[a:b] ^= xs[a:b] < (xj - xi) * (y - yi) / (yj - yi + 1e-30) + xi
+    inside = np.empty(npts, dtype=bool)
+    inside[order] = flip
     return inside
+
+
+def _level_groups(lvl: np.ndarray, sel: np.ndarray, n_levels: int):
+    """Yield (k, idx) — the indices (ascending) of the *sel* points on level k
+    — from ONE stable sort instead of a full ``lvl == k`` scan per level."""
+    idx = np.flatnonzero(sel)
+    if idx.size == 0:
+        return
+    lv = lvl[idx]
+    order = np.argsort(lv, kind="stable")
+    idx = idx[order]
+    lv = lv[order]
+    bounds = np.searchsorted(lv, np.arange(n_levels + 1), "left")
+    for k in range(n_levels):
+        a, b = int(bounds[k]), int(bounds[k + 1])
+        if b > a:
+            yield k, idx[a:b]
 
 
 @dataclass
@@ -428,11 +464,8 @@ class LVSurface:
         lvl = np.clip(np.round((along - lo_a) / max(1e-9, step)).astype(int),
                       0, self.n_levels - 1)
         sa = np.column_stack([px, py])
-        for k in range(self.n_levels):
-            sel = in_range & (lvl == k)
-            if not np.any(sel):
-                continue
-            inside[sel] = _points_in_polygon(sa[sel], self.rings[k])
+        for k, idx in _level_groups(lvl, in_range, self.n_levels):
+            inside[idx] = _points_in_polygon(sa[idx], self.rings[k])
         count = int(np.count_nonzero(inside))
         ml = count * (spacing ** 3) / 1000.0
         return (ml, count) if return_count else ml
@@ -617,11 +650,7 @@ class LVSurface:
         lvl = np.clip(np.round((along - lo_a) / max(1e-9, step)).astype(int),
                       0, self.n_levels - 1)
         sa = np.column_stack([px, py])
-        for k in range(self.n_levels):
-            sel = in_range & (lvl == k)
-            idx = np.flatnonzero(sel)
-            if idx.size == 0:
-                continue
+        for k, idx in _level_groups(lvl, in_range, self.n_levels):
             poly = self.rings[k]
             # Cheap axis-aligned bbox reject FIRST: only voxels inside the ring's
             # 2-D bounding box can be inside the ring, so skip the 120-vertex

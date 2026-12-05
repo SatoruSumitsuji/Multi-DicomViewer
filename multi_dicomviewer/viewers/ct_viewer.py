@@ -892,22 +892,40 @@ def _vr_terr_surface(lab, colors, dims):
     from vtkmodules.vtkCommonDataModel import vtkImageData
     from vtkmodules.vtkFiltersCore import (
         vtkFlyingEdges3D, vtkPolyDataNormals, vtkWindowedSincPolyDataFilter)
+    from concurrent.futures import ThreadPoolExecutor
+    from multi_dicomviewer.core import perf_trace
     lab = np.asarray(lab)
-    zs, ys, xs = np.nonzero(lab)
-    if len(zs) < 27 or not colors:
+    if not colors:
+        return None
+    # the label bounding box from per-axis projections (no full index arrays
+    # — np.nonzero over the whole CT took ~1 s on Windows, user 2026-12-05)
+    hit = [np.flatnonzero(lab.any(axis=ax)) for ax in ((1, 2), (0, 2), (0, 1))]
+    if any(h.size == 0 for h in hit):
         return None
     sx, sy, sz = (float(d) for d in dims)
     mg = 4
-    z0, y0, x0 = (max(0, int(a.min()) - mg) for a in (zs, ys, xs))
-    z1 = min(lab.shape[0], int(zs.max()) + mg + 1)
-    y1 = min(lab.shape[1], int(ys.max()) + mg + 1)
-    x1 = min(lab.shape[2], int(xs.max()) + mg + 1)
+    z0, y0, x0 = (max(0, int(h[0]) - mg) for h in hit)
+    z1 = min(lab.shape[0], int(hit[0][-1]) + mg + 1)
+    y1 = min(lab.shape[1], int(hit[1][-1]) + mg + 1)
+    x1 = min(lab.shape[2], int(hit[2][-1]) + mg + 1)
+    if np.count_nonzero(lab[z0:z1, y0:y1, x0:x1]) < 27:
+        return None
     ox, oy, oz = x0 * sx, y0 * sy, z0 * sz          # the sub-volume origin
     # taken on a ~0.8 mm grid: the smoothing (σ 1.6 mm) hides finer detail
     # anyway, and it is ~8× faster / fewer triangles at 0.4 mm voxels
     kx, ky, kz = (max(1, int(_VR_TERR_GRID_MM / d)) for d in (sx, sy, sz))
     sub = lab[z0:z1:kz, y0:y1:ky, x0:x1:kx]
+    perf_trace.info(f"VR territory surface: label box {(z1 - z0, y1 - y0, x1 - x0)}"
+                    f" step {(kz, ky, kx)} → grid {sub.shape}, spacing "
+                    f"{tuple(round(float(d), 3) for d in dims)}")
     sx, sy, sz = sx * kx, sy * ky, sz * kz
+    # The nearest-label map (the slow EDT) and the colour fields only depend
+    # on *sub*: run them on a worker thread WHILE the surface is built here
+    # (scipy releases the GIL) — the same numbers, in less time.
+    pool = ThreadPoolExecutor(max_workers=4)
+    near_job = pool.submit(lambda: (lambda ind: sub[ind[0], ind[1], ind[2]])(
+        distance_transform_edt(sub == 0, return_distances=False,
+                               return_indices=True)))
     f = gaussian_filter((sub > 0).astype(np.float32),
                         sigma=(_VR_TERR_SIGMA_MM / sz, _VR_TERR_SIGMA_MM / sy,
                                _VR_TERR_SIGMA_MM / sx))
@@ -940,13 +958,11 @@ def _vr_terr_surface(lab, colors, dims):
     poly.DeepCopy(nr.GetOutput())
     n = poly.GetNumberOfPoints()
     if n == 0:
+        pool.shutdown(wait=True)
         return None
     # each vertex: the colour of the nearest labelled voxel, softened over
     # ~1 mm so a territory border is a smooth line, not voxel steps
-    ind = distance_transform_edt(sub == 0, return_distances=False,
-                                 return_indices=True)
-    near = sub[ind[0], ind[1], ind[2]]
-    del ind
+    near = near_job.result()
     P = vtk_to_numpy(poly.GetPoints().GetData()).astype(float)
     ix = np.clip(np.rint((P[:, 0] - ox) / sx).astype(int), 0, sub.shape[2] - 1)
     iy = np.clip(np.rint((P[:, 1] - oy) / sy).astype(int), 0, sub.shape[1] - 1)
@@ -966,9 +982,16 @@ def _vr_terr_surface(lab, colors, dims):
                        + [min(1.0, max(0.15, a * 2.5))])
     sg = (1.0 / sz, 1.0 / sy, 1.0 / sx)
     vc = np.empty((n, 4), np.float64)
-    for ch in range(4):
+
+    def _chan(ch):
         fld = gaussian_filter(tab[near, ch].astype(np.float32), sigma=sg)
-        vc[:, ch] = fld[iz, iy, ix]
+        return fld[iz, iy, ix]
+
+    try:
+        for ch, col in enumerate(pool.map(_chan, range(4))):  # 4 in parallel
+            vc[:, ch] = col
+    finally:
+        pool.shutdown(wait=True)
     rgba = np.clip(np.rint(vc * 255.0), 0, 255).astype(np.uint8)
     arr = numpy_to_vtk(rgba, deep=True, array_type=VTK_UNSIGNED_CHAR)
     arr.SetName("terr_rgba")

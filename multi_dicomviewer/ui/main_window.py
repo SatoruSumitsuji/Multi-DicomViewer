@@ -2796,7 +2796,8 @@ class MainWindow(QMainWindow):
                 self._coro_ct_prompting = False
             if folder:
                 located.add(latch_key)          # don't ask again for this source
-                self.case_open_folders([folder], dicom_only=True)
+                self.case_open_folders([folder], dicom_only=True,
+                                       series_uid=series_uid)
                 QTimer.singleShot(300, lambda: _poll_show(0, None))  # no re-prompt
             else:
                 self._coro_drop_cancel_run(series_uid)
@@ -2808,8 +2809,11 @@ class MainWindow(QMainWindow):
             for ms in (0, 700, 1600):
                 QTimer.singleShot(ms, self.coronary_overlay_refresh)
             return t("表示中") if ok else ""
+        # The CT is known by UID → only ITS files are read (user 2026-12-05:
+        # the whole folder, 7015 files, took 36 s on Windows).
         if src_dir and os.path.isdir(src_dir):
-            self.case_open_folders([src_dir], dicom_only=True)
+            self.case_open_folders([src_dir], dicom_only=True,
+                                   series_uid=series_uid)
             QTimer.singleShot(300, lambda: _poll_show(0, _ask_ct_folder if prompt
                                                       else None))
             return t("3DCTを読込中…")
@@ -2820,7 +2824,8 @@ class MainWindow(QMainWindow):
         # SUBFOLDER), and if it's NOT found there, ASK the user to pick the folder —
         # NEVER an automatic broad search of a (possibly huge) parent.
         if cpr_dir and os.path.isdir(cpr_dir):
-            self.case_open_folders([cpr_dir], dicom_only=True)
+            self.case_open_folders([cpr_dir], dicom_only=True,
+                                   series_uid=series_uid)
             QTimer.singleShot(300, lambda: _poll_show(0, _ask_ct_folder))
             return t("3DCTを読込中…")
         # No folder context at all → ask straight away.
@@ -4270,7 +4275,7 @@ class MainWindow(QMainWindow):
                 w.set_territory_color(True)
             except Exception:                            # noqa: BLE001
                 pass
-            perf_trace.mark("set_territory_color (領域色)")
+            perf_trace.mark("set_territory_color (territory colour)")
         if hasattr(viewer, "set_territory_source_names"):
             try:
                 viewer.set_territory_source_names(
@@ -6499,17 +6504,20 @@ class MainWindow(QMainWindow):
                     return True
         return False
 
-    def case_open_folders(self, folders: list, dicom_only=False) -> int:
+    def case_open_folders(self, folders: list, dicom_only=False,
+                          series_uid: str = "") -> int:
         """Re-scan the given folders so a saved presentation's series get
         (re)indexed. Async — series bind when the user next clicks 表示.
         *dicom_only* indexes only DICOM (no .cpr.json sweep) — see _load_paths.
+        *series_uid*: only that series' files are read (see index_paths).
         Returns how many folders were actually queued."""
         dirs = []
         for f in (folders or []):
             if f and os.path.isdir(f) and f not in dirs:
                 dirs.append(f)
         if dirs:
-            self._load_paths(dirs, dicom_only=dicom_only)
+            self._load_paths(dirs, dicom_only=dicom_only,
+                             series_uid=series_uid)
         return len(dirs)
 
     def _case_resolve_uids(self, uid: str) -> list:
@@ -8948,7 +8956,7 @@ class MainWindow(QMainWindow):
         )
 
     def _load_paths(self, paths: list[str], open_in_pane=None,
-                    dicom_only=False) -> None:
+                    dicom_only=False, series_uid: str = "") -> None:
         """Import a drop of ANY mix of folders and files — several folders at
         once included. Folders expand recursively; plain files do not.
 
@@ -9076,7 +9084,8 @@ class MainWindow(QMainWindow):
             msg = t("Scanning {n} folders …", n=len(dirs))
         self._load_index(
             msg,
-            lambda prog: dicom_io.index_paths(dirs + files, prog),
+            lambda prog: dicom_io.index_paths(dirs + files, prog,
+                                              series_uid=series_uid),
             open_in_pane=open_in_pane,
             spread_roots=dirs if len(dirs) > 1 else None,
         )

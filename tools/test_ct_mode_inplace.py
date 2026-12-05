@@ -425,6 +425,42 @@ check("→ LVモード afterwards: the LV is there (no recompute needed)",
 del v.apply_lv_analysis
 v._lv_missing = []
 
+# 2026-12-05 (Windows .territory.json drop, ~24 s lost): the REAL editable
+# load leaves Blood/Endo OPEN (not observe) and an open session never counts
+# as a ready LV → the review applied the same FullLv a SECOND time
+# (apply_full_lv). Now the session drops to observe first → one load only.
+v._ct_mode_clicked("standard")
+edit2 = []
+
+
+def _apply_lv_analysis_open(files):
+    edit2.append(files)
+    v._lvv = {"apex": (0, 0, 0), "observe": False}   # Blood/Endo left open
+    v._lvv_epi_surf = object()
+    v._lv_missing = []
+    return True
+
+
+v.apply_lv_analysis = _apply_lv_analysis_open
+v._full_lv_missing = lambda: (
+    ["Blood/Endo を保存して Exit"]
+    if (v._lvv is not None and not v._lvv.get("observe"))
+    else list(v._lv_missing))
+v._lv_missing = ["Blood/Endo"]
+v._lvv = None
+n_disp = len(v._applied)
+run_deferred(v._ct_mode_clicked, "territory")
+check("editable load leaving Blood/Endo open → still ONE load (no second "
+      "apply_full_lv), session in observe, review on",
+      len(edit2) == 1 and len(v._applied) == n_disp
+      and v._lvv.get("observe") is True
+      and v._ct_current_mode() == "territory",
+      f"editable {len(edit2)}, display {len(v._applied) - n_disp}")
+v._ct_mode_clicked("lv")
+del v.apply_lv_analysis
+del v._full_lv_missing
+v._lv_missing = []
+
 # a fresh series resets
 v._ct_mode_reset()
 check("reset: nothing hidden, mode derived", v._ct_mode_sel is None

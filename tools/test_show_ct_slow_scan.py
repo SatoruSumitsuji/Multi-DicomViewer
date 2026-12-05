@@ -59,7 +59,7 @@ def shell(scan_s, found):
     st = {"t0": None, "shown": False}
     mw._scans = {}
 
-    def case_open_folders(folders, dicom_only=False):
+    def case_open_folders(folders, dicom_only=False, series_uid=""):
         st["t0"] = time.monotonic()
         mw._scans["w"] = (None, None, None, None)
 

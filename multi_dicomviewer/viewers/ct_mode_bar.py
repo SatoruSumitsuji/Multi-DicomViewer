@@ -1676,6 +1676,18 @@ class CTModeBarMixin:
         # loader), so LVモード afterwards continues it without recomputing
         # Epi / Blood / Endo (user 2026-11-17) — then enter the light path.
         if not light and full and self._ct_lv_load_editable(full):
+            # The editable load leaves Blood/Endo OPEN for editing, and an open
+            # Blood/Endo session never counts as a ready LV — so the review
+            # used to apply the SAME FullLv a second time (apply_full_lv, ~24 s
+            # on Windows, user 2026-12-05). Drop it to the observe display
+            # first (the light path below does that anyway).
+            lvv = getattr(self, "_lvv", None)
+            if (lvv is not None and not lvv.get("observe")
+                    and hasattr(self, "_lvv_observe_exit")):
+                try:
+                    self._lvv_observe_exit()
+                except Exception:                # noqa: BLE001
+                    pass
             light = _light()
         perf_trace.mark("territory_enter: FullLv loaded (editable LV)")
         if not light:
