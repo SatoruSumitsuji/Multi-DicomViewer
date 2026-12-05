@@ -265,6 +265,8 @@ class CTModeBarMixin:
             self._set_tool("ROTATE")
         except Exception:                        # noqa: BLE001
             pass
+        from multi_dicomviewer.core import perf_trace
+        perf_trace.mark(f"VR + Rotate ready (deferred, tries {tries})")
 
     # ---- LV: 壁厚3D / 壁厚短軸 / CoronaryTree (LVモード, row 2) --------------
     def _ct_targets_visible(self) -> bool:
@@ -1668,11 +1670,14 @@ class CTModeBarMixin:
                     and getattr(self, "_lvv", None) is not None
                     and getattr(self, "_lvv_epi_surf", None) is not None)
         light = _light()
+        from multi_dicomviewer.core import perf_trace
+        perf_trace.mark("territory_enter: view snap + tree")
         # No in-session LV: load the FullLv EDITABLY first (the FullLv-drop
         # loader), so LVモード afterwards continues it without recomputing
         # Epi / Blood / Endo (user 2026-11-17) — then enter the light path.
         if not light and full and self._ct_lv_load_editable(full):
             light = _light()
+        perf_trace.mark("territory_enter: FullLv loaded (editable LV)")
         if not light:
             ok = bool(hasattr(self, "apply_full_lv") and self.apply_full_lv(full))
             if ok:
@@ -1689,6 +1694,7 @@ class CTModeBarMixin:
             self._lvv_setup_axis_views()         # A = LV short axis, B = long axis
         except Exception:                        # noqa: BLE001
             pass
+        perf_trace.mark("territory_enter: LV axis views")
         lvv = getattr(self, "_lvv", None)
         if lvv is not None and not lvv.get("observe"):
             try:
@@ -1705,6 +1711,7 @@ class CTModeBarMixin:
             except Exception:                    # noqa: BLE001
                 pass
         self._ct_render()
+        perf_trace.mark("territory_enter: refresh + render")
         QTimer.singleShot(0, self._terr_vr_rotate)   # VR on + Rotate
         self._diag_b("territory_enter(light)")   # diag (MDV_DIAG_BLOOD)
         QTimer.singleShot(4000, lambda: self._diag_b("territory_enter+4s"))   # diag (MDV_DIAG_BLOOD)

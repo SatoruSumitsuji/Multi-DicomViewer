@@ -4080,7 +4080,8 @@ class MainWindow(QMainWindow):
         import json
         import os
         from PyQt6.QtWidgets import QMessageBox
-        from multi_dicomviewer.core import territory_file
+        from multi_dicomviewer.core import perf_trace, territory_file
+        perf_trace.begin(".territory.json drop")         # MDV_PROFILE=1 only
         try:
             with open(path, encoding="utf-8") as f:
                 data = json.load(f)
@@ -4098,6 +4099,7 @@ class MainWindow(QMainWindow):
         # The corotree knows its source CT: open it like a corotree drop (plain
         # coronary display — the Territory load below enters the review).
         self._open_coronary_tree_file(coro_path, to_territory=False)
+        perf_trace.mark("corotree opened, CT load started")
         uid = territory_file.series_uid(data) or ""
         w = getattr(self, "_corotree_win", None)
         if not uid and w is not None and hasattr(w, "active_uid"):
@@ -4114,6 +4116,14 @@ class MainWindow(QMainWindow):
                  and (getattr(v, "_image", None) is not None
                       or getattr(v, "_vol", None) is not None))
         if shown and ready:
+            from multi_dicomviewer.core import perf_trace
+            perf_trace.mark(f"CT shown + decoded (poll {attempt})")
+            try:
+                im = getattr(v, "_image", None)
+                if im is not None:
+                    perf_trace.info(f"CT dims {tuple(im.GetDimensions())}")
+            except Exception:                            # noqa: BLE001
+                pass
             # After the corotree's own bottom-bar poll (300 ms steps) settles.
             QTimer.singleShot(
                 700, lambda: self.ct_territory_load(v, path, confirm=False))
@@ -4131,7 +4141,8 @@ class MainWindow(QMainWindow):
         import json
         import os
         from PyQt6.QtWidgets import QFileDialog, QMessageBox
-        from multi_dicomviewer.core import territory_file
+        from multi_dicomviewer.core import perf_trace, territory_file
+        perf_trace.mark("ct_territory_load (after the fixed 700 ms wait)")
         pane = self._pane_of_viewer(viewer)
         uid = (pane.shown_series_uid() or "") if pane is not None else ""
         if pane is None or not uid:
@@ -4196,6 +4207,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, t("Territory"),
                                 t("リンク先の読込に失敗しました: {e}", e=str(exc)))
             return False
+        perf_trace.mark("linked corotree / FullLv read")
         changed = territory_file.changed_sources(data, coro_path, lv_path)
         if changed:
             QMessageBox.information(
@@ -4222,26 +4234,35 @@ class MainWindow(QMainWindow):
                 return False
         if not w.load_territory(data, coro, full, path=path,
                                 coro_path=coro_path, lv_path=lv_path):
+            perf_trace.finish("load_territory failed")
             return False
+        perf_trace.mark("load_territory (tree + FullLv + Targets + compute)")
         if hasattr(w, "_set_overlay") and w._tree.vessels:
             w._set_overlay(True)
         if getattr(viewer, "_territory_display", False):
             self.ct_territory_tint_off(viewer)       # re-push the new result
+        perf_trace.mark("tree overlay on")
         ok = self._ct_territory_open(viewer, full)
         self.refresh_ct_mode_bars()
+        perf_trace.mark("mode bars refreshed (VR shown)")
+        # deferred renders / the Rotate timer still land in the profile
+        perf_trace.finish_later(4000, "done +4 s" if ok else "open failed")
         return ok
 
     def _ct_territory_open(self, viewer, full) -> bool:
         """Tree ON, enter the review on *viewer*, 領域色 ON (it implies the VR)."""
         import os
+        from multi_dicomviewer.core import perf_trace
         w = getattr(self, "_corotree_win", None)
         self.ct_tree_show(viewer, True)
+        perf_trace.mark("ct_tree_show")
         try:
             ok = bool(viewer._ct_territory_enter(full))
         except Exception:                                # noqa: BLE001
             import traceback
             traceback.print_exc()
             ok = False
+        perf_trace.mark("_ct_territory_enter (LV + axis views)")
         if not ok:
             return False
         if w is not None and hasattr(w, "set_territory_color"):
@@ -4249,6 +4270,7 @@ class MainWindow(QMainWindow):
                 w.set_territory_color(True)
             except Exception:                            # noqa: BLE001
                 pass
+            perf_trace.mark("set_territory_color (領域色)")
         if hasattr(viewer, "set_territory_source_names"):
             try:
                 viewer.set_territory_source_names(

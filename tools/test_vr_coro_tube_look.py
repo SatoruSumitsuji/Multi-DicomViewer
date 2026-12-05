@@ -182,6 +182,57 @@ check("Settings dialog: the checkbox, saved with the coronary params",
       "self._coro_real = QCheckBox" in SRC
       and '"tube_real_size": bool(self._coro_real.isChecked())' in SRC)
 
+# Flip-H / Flip-V keep the tubes lit (user 2026-12-05: the tube colours
+# stayed dark after a Flip — tube-filter STRIPS kept their winding under a
+# plain cell reversal, and the halo then drew over the whole tube)
+from vtkmodules.vtkRenderingCore import vtkWindowToImageFilter  # noqa: E402
+from vtkmodules.util.numpy_support import vtk_to_numpy  # noqa: E402
+TREE = [{"points": lad, "color": "#3a7bff", "role": "LAD"},
+        {"points": rca, "color": "#2ecc40", "role": "RCA"}]
+v.set_vr_coronary(TREE)
+app.processEvents()
+_vis = p.vr_volume.GetVisibility()
+p.vr_volume.SetVisibility(False)               # the tubes alone
+
+
+def tube_lum():
+    p.render()
+    w2 = vtkWindowToImageFilter()
+    w2.SetInput(p.ren.GetRenderWindow())
+    w2.ReadFrontBufferOff()
+    w2.Update()
+    im2 = w2.GetOutput()
+    W2, H2, _ = im2.GetDimensions()
+    a2 = vtk_to_numpy(im2.GetPointData().GetScalars()).reshape(
+        H2, W2, -1)[..., :3].astype(float)
+    m2 = a2.max(2) > 12
+    return float(a2[m2].max(1).mean()) if m2.any() else 0.0, int(m2.sum())
+
+
+t0, n0 = tube_lum()
+check("tubes rendered (reference)", n0 > 300, n0)
+for kinds, name in ((["fliph"], "Flip-H"), (["flipv"], "Flip-V"),
+                    (["fliph", "flipv"], "Flip-H+V")):
+    for k_ in kinds:
+        v._vr_orient("B", k_)
+    app.processEvents()
+    t1, n1 = tube_lum()
+    check(f"{name}: the tubes stay lit (not darkened)",
+          n1 > 0.6 * n0 and t1 > 0.85 * t0, (round(t0, 1), round(t1, 1)))
+    if name == "Flip-H":
+        v.set_vr_coronary(TREE)               # rebuilt while mirrored
+        app.processEvents()
+        t2, _n = tube_lum()
+        check("Flip-H: the tubes rebuilt while flipped stay lit",
+              t2 > 0.85 * t0, (round(t0, 1), round(t2, 1)))
+    for k_ in reversed(kinds):
+        v._vr_orient("B", k_)
+    app.processEvents()
+t3, _n = tube_lum()
+check("flipped back: the same tube brightness", abs(t3 - t0) < 2.0,
+      (round(t0, 1), round(t3, 1)))
+p.vr_volume.SetVisibility(_vis)
+
 if len(sys.argv) > 1:
     v.set_vr_coronary([
         {"points": lad, "color": "#3a7bff", "role": "LAD"},

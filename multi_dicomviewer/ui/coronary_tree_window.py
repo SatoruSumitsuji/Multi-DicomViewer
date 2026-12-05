@@ -1424,6 +1424,8 @@ class CoronaryTreeWindow(SnapDock):
             # turning the VR ON — do it silently (the viewer shows its own「VR作成中」
             # while it builds) so the user never has to find the separate VR button.
             self._ensure_vr_on()
+            from multi_dicomviewer.core import perf_trace
+            perf_trace.mark("VR on (_ensure_vr_on)")
             # The colour-fill / territory surfaces take a moment → show「領域色作成中」.
             self._run_busy(t("領域色作成中…"), self._push_territory)
         else:

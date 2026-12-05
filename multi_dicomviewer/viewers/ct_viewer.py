@@ -13751,6 +13751,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             else:
                 p.vr_coro_cap_mapper.SetInputData(vtkPolyData())
                 p.vr_coro_cap_actor.SetVisibility(False)
+        # the caps are fed straight to their mapper: re-apply the winding
+        # reversal while the view is mirrored (Flip), or they light dark
+        self._vr_fix_winding(key)
 
     def _vr_update_targets(self, key) -> None:
         """Rebuild the 3-D Target point markers (bright-red spheres) + their number
@@ -15116,25 +15119,46 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         if rec is not None and rec[1] is not mapper:
             st.pop(id(actor), None)                      # mapper replaced
             rec = None
+        if rec is not None:
+            # the owner may have fed the mapper new data since (SetInputData
+            # on the mapper itself, e.g. the caps) → our filter is bypassed
+            try:
+                cur = (mapper.GetInputConnection(0, 0)
+                       if mapper.GetNumberOfInputConnections(0) > 0 else None)
+                live = (cur is not None
+                        and cur.GetProducer() is rec[3][1])
+            except Exception:                            # noqa: BLE001
+                live = False
+            if not live:
+                st.pop(id(actor), None)
+                rec = None
         if reflected:
             if rec is not None:
                 return True                              # already reversed
             try:
-                from vtkmodules.vtkFiltersCore import vtkReverseSense
+                from vtkmodules.vtkFiltersCore import (
+                    vtkReverseSense, vtkTriangleFilter)
+                # strips → triangles first: reversing a triangle STRIP with an
+                # even point count keeps its winding (the tube filter's output
+                # — the tubes / halo stayed dark after the first fix)
+                tri = vtkTriangleFilter()
+                tri.PassLinesOn()
+                tri.PassVertsOn()
                 rv = vtkReverseSense()
                 rv.ReverseCellsOn()
                 rv.ReverseNormalsOff()      # normals already follow the matrix
+                rv.SetInputConnection(tri.GetOutputPort())
                 if mapper.GetNumberOfInputConnections(0) > 0:
                     orig = ("conn", mapper.GetInputConnection(0, 0))
-                    rv.SetInputConnection(orig[1])
+                    tri.SetInputConnection(orig[1])
                 else:
                     data = mapper.GetInput()
                     if data is None:
                         return False
                     orig = ("data", data)
-                    rv.SetInputData(data)
+                    tri.SetInputData(data)
                 mapper.SetInputConnection(rv.GetOutputPort())
-                st[id(actor)] = (actor, mapper, orig, rv)
+                st[id(actor)] = (actor, mapper, orig, (tri, rv))
                 return True
             except Exception:                            # noqa: BLE001
                 return False
@@ -15176,6 +15200,30 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         reflected = float(np.linalg.det(M[:3, :3])) < 0.0
         vm = self._np_to_vtkmatrix(M)
         vol = getattr(p, "vr_volume", None)
+        self._vr_fix_winding(key, reflected)
+        for a in self._vr_actors(key):
+            if a is vol:
+                continue                                 # volume handled below
+            if hasattr(a, "SetUserMatrix"):
+                try:
+                    a.SetUserMatrix(vm)
+                except Exception:                        # noqa: BLE001
+                    pass
+        if vol is not None and getattr(p, "vr_mapper", None) is not None:
+            self._vr_apply_volume_xform(key, M)
+        self._vr_coro_depth_lift(key)                # float near-side tubes to the front
+        if key == "A" and self._cpr_vr_active()                 and getattr(p, "cpr_vr_act", None) is not None:
+            self._cpr_vr_line_update()               # VR始点 line follows Rt90/Flip
+
+    def _vr_fix_winding(self, key, reflected=None) -> None:
+        """Keep every VR mesh lit correctly under the current orientation."""
+        p = self.pane[key]
+        if reflected is None:
+            M = self._vr_xform.get(key)
+            if M is None:
+                return
+            reflected = float(np.linalg.det(np.asarray(M)[:3, :3])) < 0.0
+        vol = getattr(p, "vr_volume", None)
         # A reflection (odd number of Flip-H/V) reverses every mesh's winding:
         # VTK then lights the surface / tubes from BEHIND — they turned dark
         # (near black) after a Flip (user 2026-12-05). Feed each mesh through
@@ -15197,20 +15245,6 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             hp = halo.GetProperty()
             hp.SetFrontfaceCulling(not eff)
             hp.SetBackfaceCulling(eff)
-        for a in self._vr_actors(key):
-            if a is vol:
-                continue                                 # volume handled below
-            if hasattr(a, "SetUserMatrix"):
-                try:
-                    a.SetUserMatrix(vm)
-                except Exception:                        # noqa: BLE001
-                    pass
-        if vol is not None and getattr(p, "vr_mapper", None) is not None:
-            self._vr_apply_volume_xform(key, M)
-        self._vr_coro_depth_lift(key)                # float near-side tubes to the front
-        if key == "A" and self._cpr_vr_active() \
-                and getattr(p, "cpr_vr_act", None) is not None:
-            self._cpr_vr_line_update()               # VR始点 line follows Rt90/Flip
 
     def _vr_coro_depth_lift(self, key) -> None:
         """Nudge the coronary tube / target actors a few mm TOWARD the camera on VR
