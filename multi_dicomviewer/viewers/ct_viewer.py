@@ -850,6 +850,122 @@ def _vr_territory_property(colors, shift: float = 0.0) -> vtkVolumeProperty:
     return prop
 
 
+#: VR 左室 (territory) as a smooth lit SURFACE instead of the flat colour wash
+#: (user 2026-12-05: 遠近感 — the coronary tubes got it from lighting). One
+#: surface for the whole labelled myocardium (no seam between systems: the
+#: colour changes per vertex), smoothed (no voxel steps → no 皺 under light).
+#: False = the flat DVR as before.
+_VR_TERR_SURFACE = True
+#: smoothing of the myocardium mask before the surface is taken (mm, σ)
+_VR_TERR_SIGMA_MM = 1.6
+#: the grid (mm) the surface is taken on (coarser voxels are used as they are)
+_VR_TERR_GRID_MM = 0.8
+
+
+def _vr_terr_material(prop) -> None:
+    """The lit material of the VR 左室 surface: matte-ish tissue with a soft
+    highlight — form and depth read from the shading (light → dark toward
+    the rim and the far side), the territory colour kept facing the light."""
+    prop.SetInterpolationToPhong()
+    prop.SetAmbient(0.22)
+    prop.SetDiffuse(0.80)
+    prop.SetSpecular(0.28)
+    prop.SetSpecularPower(22.0)
+    prop.SetSpecularColor(1.0, 1.0, 1.0)
+
+
+def _vr_terr_surface(lab, colors, dims):
+    """The VR 左室 surface of territory label map *lab* (uint8 [z,y,x], 0 =
+    not myocardium) in volume mm (*dims* = (sx, sy, sz)): the smoothed
+    myocardium boundary, a colour per vertex = its nearest label's RGB, an
+    opacity per vertex from that colour's alpha (領域色透過度). Returns a
+    vtkPolyData with normals and an RGBA "terr_rgba" point array, or None."""
+    from scipy.ndimage import distance_transform_edt, gaussian_filter
+    from vtkmodules.vtkCommonDataModel import vtkImageData
+    from vtkmodules.vtkFiltersCore import (
+        vtkFlyingEdges3D, vtkPolyDataNormals, vtkWindowedSincPolyDataFilter)
+    lab = np.asarray(lab)
+    zs, ys, xs = np.nonzero(lab)
+    if len(zs) < 27 or not colors:
+        return None
+    sx, sy, sz = (float(d) for d in dims)
+    mg = 4
+    z0, y0, x0 = (max(0, int(a.min()) - mg) for a in (zs, ys, xs))
+    z1 = min(lab.shape[0], int(zs.max()) + mg + 1)
+    y1 = min(lab.shape[1], int(ys.max()) + mg + 1)
+    x1 = min(lab.shape[2], int(xs.max()) + mg + 1)
+    ox, oy, oz = x0 * sx, y0 * sy, z0 * sz          # the sub-volume origin
+    # taken on a ~0.8 mm grid: the smoothing (σ 1.6 mm) hides finer detail
+    # anyway, and it is ~8× faster / fewer triangles at 0.4 mm voxels
+    kx, ky, kz = (max(1, int(_VR_TERR_GRID_MM / d)) for d in (sx, sy, sz))
+    sub = lab[z0:z1:kz, y0:y1:ky, x0:x1:kx]
+    sx, sy, sz = sx * kx, sy * ky, sz * kz
+    f = gaussian_filter((sub > 0).astype(np.float32),
+                        sigma=(_VR_TERR_SIGMA_MM / sz, _VR_TERR_SIGMA_MM / sy,
+                               _VR_TERR_SIGMA_MM / sx))
+    img = vtkImageData()
+    img.SetDimensions(f.shape[2], f.shape[1], f.shape[0])
+    img.SetSpacing(sx, sy, sz)
+    img.SetOrigin(ox, oy, oz)
+    img.GetPointData().SetScalars(numpy_to_vtk(
+        np.ascontiguousarray(f).ravel(), deep=True, array_type=VTK_FLOAT))
+    fe = vtkFlyingEdges3D()
+    fe.SetInputData(img)
+    fe.SetValue(0, 0.5)
+    fe.ComputeNormalsOff()
+    fe.ComputeGradientsOff()
+    fe.ComputeScalarsOff()
+    sm = vtkWindowedSincPolyDataFilter()
+    sm.SetInputConnection(fe.GetOutputPort())
+    sm.SetNumberOfIterations(40)
+    sm.SetPassBand(0.02)
+    sm.NormalizeCoordinatesOn()
+    sm.BoundarySmoothingOff()
+    sm.FeatureEdgeSmoothingOff()
+    nr = vtkPolyDataNormals()
+    nr.SetInputConnection(sm.GetOutputPort())
+    nr.SplittingOff()
+    nr.ConsistencyOn()
+    nr.AutoOrientNormalsOn()
+    nr.Update()
+    poly = vtkPolyData()
+    poly.DeepCopy(nr.GetOutput())
+    n = poly.GetNumberOfPoints()
+    if n == 0:
+        return None
+    # each vertex: the colour of the nearest labelled voxel, softened over
+    # ~1 mm so a territory border is a smooth line, not voxel steps
+    ind = distance_transform_edt(sub == 0, return_distances=False,
+                                 return_indices=True)
+    near = sub[ind[0], ind[1], ind[2]]
+    del ind
+    P = vtk_to_numpy(poly.GetPoints().GetData()).astype(float)
+    ix = np.clip(np.rint((P[:, 0] - ox) / sx).astype(int), 0, sub.shape[2] - 1)
+    iy = np.clip(np.rint((P[:, 1] - oy) / sy).astype(int), 0, sub.shape[1] - 1)
+    iz = np.clip(np.rint((P[:, 2] - oz) / sz).astype(int), 0, sub.shape[0] - 1)
+    tab = np.zeros((256, 4), np.float64)
+    tab[:, :3] = 0.6
+    tab[:, 3] = 1.0
+    for i, c in enumerate(colors, 1):
+        if i > 255:
+            break
+        a = float(c[3]) if len(c) > 3 else 0.4
+        # the DVR wash built up to near-solid from this alpha; a surface
+        # has one layer: the usual 0.4 → opaque, a low 透過度 → see-through
+        tab[i] = (float(c[0]), float(c[1]), float(c[2]),
+                  min(1.0, max(0.15, a * 2.5)))
+    sg = (1.0 / sz, 1.0 / sy, 1.0 / sx)
+    vc = np.empty((n, 4), np.float64)
+    for ch in range(4):
+        fld = gaussian_filter(tab[near, ch].astype(np.float32), sigma=sg)
+        vc[:, ch] = fld[iz, iy, ix]
+    rgba = np.clip(np.rint(vc * 255.0), 0, 255).astype(np.uint8)
+    arr = numpy_to_vtk(rgba, deep=True, array_type=VTK_UNSIGNED_CHAR)
+    arr.SetName("terr_rgba")
+    poly.GetPointData().SetScalars(arr)
+    return poly
+
+
 def _lvv_mask_lut(on: bool, rgb=(1.0, 0.25, 0.25),
                   alpha: float = 0.5) -> vtkLookupTable:
     """LUT for the measured-region mask reslice: value 1 → red at 50% opacity
@@ -13739,7 +13855,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         p = self.pane[key]
         # The old iso-surface pool is unused now — keep every actor hidden/empty so
         # nothing lingers from a previous (pre-label-map) render.
-        for ac in getattr(p, "vr_terr_actors", None) or []:
+        for ac in (getattr(p, "vr_terr_actors", None) or [])[1:]:
             ac.SetVisibility(False)
             m = ac.GetMapper()
             if m is not None:
@@ -13753,6 +13869,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 and self._vr_on.get(key)
                 and getattr(p, "vr_volume", None) is not None)
         if not want:
+            self._vr_terr_surface_show(key, None)      # (the 左室 surface off)
             # Plain CTA VR: if we were in territory mode, restore the binary crop
             # mask + the contrast-CTA property so the volume renders normally again.
             if prev:
@@ -13769,8 +13886,59 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._vr_terr_mode[key] = True
         self._vr_mask_arr[key] = _label_u8(lab)     # the same array: no pass
         self._vr_set_property(key)
+        # 左室 as a smooth lit surface (遠近感, user 2026-12-05); the flat DVR
+        # stays as the fall-back
+        self._vr_terr_surface_show(key, (lab, colors))
         self._vr_apply_xform(key)                 # feeds the label-map mask + matrix
         p.render()
+
+    def _vr_terr_surface_show(self, key, src) -> bool:
+        """Show the VR 左室 surface of *src* = (label map, colours) on pane
+        *key* in place of the flat territory DVR (hidden while it shows), or
+        take it away (*src* None: the DVR back). Built once per map (cached).
+        False = not shown (off / failed: the DVR stays)."""
+        p = self.pane[key]
+        pool = getattr(p, "vr_terr_actors", None) or []
+        vol = getattr(p, "vr_volume", None)
+        if src is None or not _VR_TERR_SURFACE or not pool:
+            if getattr(p, "_vr_terr_vol_hidden", False):
+                p._vr_terr_vol_hidden = False
+                if vol is not None:
+                    vol.SetVisibility(True)
+            if pool:
+                pool[0].SetVisibility(False)
+            return False
+        lab, colors = src
+        sig = (id(lab), getattr(lab, "shape", None),
+               tuple(tuple(float(x) for x in c) for c in colors),
+               tuple(float(d) for d in self._dims))
+        cache = getattr(self, "_vr_terr_surf_cache", None)
+        if cache is not None and cache[0] == sig:
+            poly = cache[1]
+        else:
+            try:
+                poly = _vr_terr_surface(lab, colors, self._dims)
+            except Exception:                            # noqa: BLE001
+                import traceback
+                traceback.print_exc()
+                poly = None
+            self._vr_terr_surf_cache = (sig, poly)
+        if poly is None:
+            return self._vr_terr_surface_show(key, None)
+        ac = pool[0]
+        mp = ac.GetMapper()
+        mp.SetInputData(poly)
+        mp.ScalarVisibilityOn()
+        mp.SetScalarModeToUsePointData()
+        mp.SetColorModeToDirectScalars()
+        pr = ac.GetProperty()
+        pr.SetOpacity(1.0)                  # (alpha per vertex, in the colours)
+        _vr_terr_material(pr)
+        ac.SetVisibility(True)
+        if vol is not None and vol.GetVisibility():
+            vol.SetVisibility(False)        # the surface replaces the wash
+            p._vr_terr_vol_hidden = True
+        return True
 
     def _vr_pick_vessel(self, key, sx, sy, tol_px=8.0, fallback=False):
         """The coronary (vid, sample-idx) under a click at (sx, sy) on VR pane *key*,
@@ -14817,6 +14985,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             return                                # not in VR yet, nothing to hide
         p = self.pane[key]
         if getattr(p, "vr_volume", None) is not None:
+            p._vr_terr_vol_hidden = False        # (the 左室 surface re-hides it)
             p.vr_volume.SetVisibility(on)        # the volume
         if on:
             self._vr_update_territory(key)       # restore the colour regions
