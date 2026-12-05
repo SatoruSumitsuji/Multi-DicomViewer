@@ -136,11 +136,20 @@ def at(img, x, y):
 
 
 def tube_hit(img, sx, sy, rgb):
-    """Any opaque pixel of the colour family *rgb* within 3 px."""
+    """Any opaque pixel of the colour family *rgb* within 3 px: the same
+    strongest channel AND a colour direction close to *rgb* (a blend of two
+    territory colours at their border — e.g. purple between blue and red —
+    is not the yellow tube; the surface colours are sampled smoothly since
+    2026-12-05)."""
+    ref = np.asarray(rgb, float)
+    ref /= np.linalg.norm(ref)
     for dx in range(-3, 4):
         for dy in range(-3, 4):
             r_, g_, b_, a_ = at(img, sx + dx, sy + dy)
-            if a_ > 200 and np.argmax([r_, g_, b_]) == int(np.argmax(rgb)):
+            c = np.asarray([r_, g_, b_], float)
+            nc = float(np.linalg.norm(c)) or 1.0
+            if (a_ > 200 and np.argmax(c) == int(np.argmax(rgb))
+                    and float(c @ ref) / nc > 0.93):
                 return True
     return False
 

@@ -1,11 +1,16 @@
 """VR 左室 territory surface, faster (user 2026-12-05: 9.5 s of the Windows
 .territory.json load): the label box from axis projections (no full-volume
 np.nonzero), the nearest-label EDT on a worker thread while the surface is
-built, the 4 colour channels blurred in parallel.
+built, the 4 colour channels blurred in parallel; the ~0.8 mm grid step
+ROUNDED (0.46 mm voxels ran at full resolution: 3.6 s on the main PC) and
+the vertex colour sampled trilinearly (no zig-zag on the coarser grid).
 
-Must give EXACTLY the previous output (vertices + RGBA), including a label
-map with a stray voxel far away (a big box) and spacings with / without the
-0.8 mm sub-sampling; empty / tiny maps still return None.
+Against the previous implementation (verbatim below):
+  * same grid step (0.39 mm): the SAME vertices / triangles, colours within
+    the trilinear-vs-nearest difference (stray-voxel box included)
+  * 0.46 / 0.5 mm: step 2 now (was 1), several× faster, the surface within
+    a fraction of a millimetre of the old one, the same colours per region
+  * empty / tiny maps / no colours still return None
 
     python tools/test_vr_terr_surface_fast.py
 """
@@ -153,8 +158,10 @@ def shell_labels(shape, sp, stray=True):
 
 colors = [(1, 0, 0, .4), (0, 1, 0, .4), (0, 0, 1, .25), (1, 1, 0, .4),
           (1, 0, 1, .6)]
-for sp, stray in (((0.45, 0.45, 0.5), True), ((0.39, 0.39, 0.25), False),
-                  ((0.39, 0.39, 0.25), True)):
+from scipy.spatial import cKDTree  # noqa: E402
+
+
+def run_both(sp, stray):
     shape = (int(80 / sp[2]), int(90 / sp[1]), int(90 / sp[0]))
     lab = shell_labels(shape, sp, stray)
     t0 = time.perf_counter()
@@ -163,17 +170,48 @@ for sp, stray in (((0.45, 0.45, 0.5), True), ((0.39, 0.39, 0.25), False),
     t0 = time.perf_counter()
     b = cv._vr_terr_surface(lab, colors, sp)
     t_new = time.perf_counter() - t0
-    Pa = vtk_to_numpy(a.GetPoints().GetData())
-    Pb = vtk_to_numpy(b.GetPoints().GetData())
-    Ca = vtk_to_numpy(a.GetPointData().GetArray("terr_rgba"))
-    Cb = vtk_to_numpy(b.GetPointData().GetArray("terr_rgba"))
-    same = (Pa.shape == Pb.shape and np.array_equal(Pa, Pb)
-            and np.array_equal(Ca, Cb)
-            and a.GetNumberOfCells() == b.GetNumberOfCells())
-    check(f"spacing {sp} stray={stray}: same vertices + colours as before",
-          same, f"{len(Pb)} pts, old {t_old:.2f}s new {t_new:.2f}s")
+    return (a, b, t_old, t_new)
+
+
+def arrs(poly):
+    return (vtk_to_numpy(poly.GetPoints().GetData()).astype(float),
+            vtk_to_numpy(poly.GetPointData().GetArray("terr_rgba")).astype(int))
+
+
+check("grid step rounded: 0.39 → 2, 0.461 → 2, 0.5 → 2, 0.6 → 1, 1.0 → 1",
+      [cv._vr_terr_step(d) for d in (0.39, 0.461, 0.5, 0.6, 1.0)]
+      == [2, 2, 2, 1, 1])
+for sp, stray in (((0.39, 0.39, 0.25), False), ((0.39, 0.39, 0.25), True)):
+    a, b, t_old, t_new = run_both(sp, stray)
+    Pa, Ca = arrs(a)
+    Pb, Cb = arrs(b)
+    check(f"{sp} stray={stray}: the same vertices + triangles",
+          Pa.shape == Pb.shape and np.array_equal(Pa, Pb)
+          and a.GetNumberOfCells() == b.GetNumberOfCells(),
+          f"{len(Pb)} pts, old {t_old:.2f}s new {t_new:.2f}s")
+    d = np.abs(Ca - Cb) if Ca.shape == Cb.shape else np.array([[999]])
+    check("  colours: trilinear vs nearest only (mean < 3, 99% < 40 of 255)",
+          d.mean() < 3 and np.percentile(d, 99) < 40,
+          f"mean {d.mean():.2f}, 99% {np.percentile(d, 99):.0f}")
     nb = b.GetPointData().GetNormals()
     check("  normals kept", nb is not None and nb.GetNumberOfTuples() == len(Pb))
+
+for sp in ((0.461, 0.461, 0.5), (0.5, 0.5, 0.5)):
+    a, b, t_old, t_new = run_both(sp, True)
+    Pa, Ca = arrs(a)
+    Pb, Cb = arrs(b)
+    dist, nn = cKDTree(Pa).query(Pb)
+    check(f"{sp}: now on the coarser grid (fewer vertices), ≥ 3× faster",
+          len(Pb) * 2 < len(Pa) and t_new * 3 < t_old,
+          f"{len(Pa)} → {len(Pb)} pts, old {t_old:.2f}s new {t_new:.2f}s")
+    check("  the surface within 0.3 mm of the old one (95%), 0.6 mm max-ish",
+          np.percentile(dist, 95) < 0.3 and np.percentile(dist, 99.9) < 0.6,
+          f"95% {np.percentile(dist, 95):.3f} mm, 99.9% "
+          f"{np.percentile(dist, 99.9):.3f} mm")
+    dc = np.abs(Cb - Ca[nn])
+    check("  colours match the old surface at the same place (median 0, "
+          "95% < 25)", np.median(dc) == 0 and np.percentile(dc, 95) < 25,
+          f"median {np.median(dc):.0f}, 95% {np.percentile(dc, 95):.0f}")
 
 empty = np.zeros((40, 40, 40), np.uint8)
 check("empty map → None", cv._vr_terr_surface(empty, colors, (1, 1, 1)) is None)

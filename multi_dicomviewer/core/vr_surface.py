@@ -59,16 +59,22 @@ def lv_surface(lab, colors, dims):
     except Exception:                                    # noqa: BLE001
         return None
     lab = np.asarray(lab)
-    zs, ys, xs = np.nonzero(lab)
-    if len(zs) < 27 or not colors:
+    if not colors:
+        return None
+    # the label box from axis projections (no full-volume np.nonzero)
+    hit = [np.flatnonzero(lab.any(axis=ax)) for ax in ((1, 2), (0, 2), (0, 1))]
+    if any(h.size == 0 for h in hit):
         return None
     sx, sy, sz = (float(d) for d in dims)
     mg = 4
-    z0, y0, x0 = (max(0, int(a.min()) - mg) for a in (zs, ys, xs))
-    z1 = min(lab.shape[0], int(zs.max()) + mg + 1)
-    y1 = min(lab.shape[1], int(ys.max()) + mg + 1)
-    x1 = min(lab.shape[2], int(xs.max()) + mg + 1)
-    kx, ky, kz = (max(1, int(GRID_MM / d)) for d in (sx, sy, sz))
+    z0, y0, x0 = (max(0, int(h[0]) - mg) for h in hit)
+    z1 = min(lab.shape[0], int(hit[0][-1]) + mg + 1)
+    y1 = min(lab.shape[1], int(hit[1][-1]) + mg + 1)
+    x1 = min(lab.shape[2], int(hit[2][-1]) + mg + 1)
+    if np.count_nonzero(lab[z0:z1, y0:y1, x0:x1]) < 27:
+        return None
+    # rounded like the Windows surface (0.46 mm voxels → step 2, not 1)
+    kx, ky, kz = (max(1, int(round(GRID_MM / d))) for d in (sx, sy, sz))
     sub = np.ascontiguousarray(lab[z0:z1:kz, y0:y1:ky, x0:x1:kx])
     ox, oy, oz = x0 * sx, y0 * sy, z0 * sz
     sx, sy, sz = sx * kx, sy * ky, sz * kz
@@ -102,9 +108,10 @@ def lv_surface(lab, colors, dims):
                                  return_indices=True)
     near = sub[ind[0], ind[1], ind[2]]
     del ind
-    ix = np.clip(np.rint((V[:, 0] - ox) / sx).astype(int), 0, sub.shape[2] - 1)
-    iy = np.clip(np.rint((V[:, 1] - oy) / sy).astype(int), 0, sub.shape[1] - 1)
-    iz = np.clip(np.rint((V[:, 2] - oz) / sz).astype(int), 0, sub.shape[0] - 1)
+    # sampled trilinearly at the vertex (like the Windows surface)
+    coords = np.vstack([np.clip((V[:, 2] - oz) / sz, 0, sub.shape[0] - 1),
+                        np.clip((V[:, 1] - oy) / sy, 0, sub.shape[1] - 1),
+                        np.clip((V[:, 0] - ox) / sx, 0, sub.shape[2] - 1)])
     tab = np.zeros((256, 4), np.float64)
     tab[:, :3] = 0.6
     tab[:, 3] = 1.0
@@ -117,9 +124,10 @@ def lv_surface(lab, colors, dims):
     near = np.clip(near.astype(np.int64), 0, 255)
     sg = (1.0 / sz, 1.0 / sy, 1.0 / sx)
     vc = np.empty((len(V), 4), np.float64)
+    from scipy.ndimage import map_coordinates
     for ch in range(4):
         fld = gaussian_filter(tab[near, ch].astype(np.float32), sigma=sg)
-        vc[:, ch] = fld[iz, iy, ix]
+        vc[:, ch] = map_coordinates(fld, coords, order=1, mode="nearest")
     return (np.ascontiguousarray(V, np.float32),
             np.ascontiguousarray(N, np.float32),
             np.ascontiguousarray(np.clip(vc, 0, 1), np.float32),

@@ -882,6 +882,12 @@ def _vr_terr_material(prop) -> None:
     prop.SetSpecularColor(1.0, 1.0, 1.0)
 
 
+def _vr_terr_step(d: float) -> int:
+    """Sub-sampling step of a voxel size *d* (mm) toward the ~0.8 mm surface
+    grid (rounded: 0.39 → 2, 0.46 → 2, 0.5 → 2, 0.6 → 1)."""
+    return max(1, int(round(_VR_TERR_GRID_MM / float(d))))
+
+
 def _vr_terr_surface(lab, colors, dims):
     """The VR 左室 surface of territory label map *lab* (uint8 [z,y,x], 0 =
     not myocardium) in volume mm (*dims* = (sx, sy, sz)): the smoothed
@@ -912,8 +918,10 @@ def _vr_terr_surface(lab, colors, dims):
         return None
     ox, oy, oz = x0 * sx, y0 * sy, z0 * sz          # the sub-volume origin
     # taken on a ~0.8 mm grid: the smoothing (σ 1.6 mm) hides finer detail
-    # anyway, and it is ~8× faster / fewer triangles at 0.4 mm voxels
-    kx, ky, kz = (max(1, int(_VR_TERR_GRID_MM / d)) for d in (sx, sy, sz))
+    # anyway, and it is ~8× faster / fewer triangles at 0.4 mm voxels.
+    # ROUNDED step (user 2026-12-05): int() truncated 0.8 / 0.461 to 1, so a
+    # 0.46-0.53 mm CT ran at full resolution — 3.6 s of the Territory load.
+    kx, ky, kz = (_vr_terr_step(d) for d in (sx, sy, sz))
     sub = lab[z0:z1:kz, y0:y1:ky, x0:x1:kx]
     perf_trace.info(f"VR territory surface: label box {(z1 - z0, y1 - y0, x1 - x0)}"
                     f" step {(kz, ky, kx)} → grid {sub.shape}, spacing "
@@ -964,9 +972,6 @@ def _vr_terr_surface(lab, colors, dims):
     # ~1 mm so a territory border is a smooth line, not voxel steps
     near = near_job.result()
     P = vtk_to_numpy(poly.GetPoints().GetData()).astype(float)
-    ix = np.clip(np.rint((P[:, 0] - ox) / sx).astype(int), 0, sub.shape[2] - 1)
-    iy = np.clip(np.rint((P[:, 1] - oy) / sy).astype(int), 0, sub.shape[1] - 1)
-    iz = np.clip(np.rint((P[:, 2] - oz) / sz).astype(int), 0, sub.shape[0] - 1)
     tab = np.zeros((256, 4), np.float64)
     tab[:, :3] = 0.6
     tab[:, 3] = 1.0
@@ -983,9 +988,18 @@ def _vr_terr_surface(lab, colors, dims):
     sg = (1.0 / sz, 1.0 / sy, 1.0 / sx)
     vc = np.empty((n, 4), np.float64)
 
+    # sampled TRILINEARLY at the exact vertex (not the nearest grid voxel):
+    # on the ~0.9 mm grid the nearest sample showed as a fine zig-zag along a
+    # territory border (user 2026-12-05, faster surface)
+    fz = np.clip((P[:, 2] - oz) / sz, 0, sub.shape[0] - 1)
+    fy = np.clip((P[:, 1] - oy) / sy, 0, sub.shape[1] - 1)
+    fx = np.clip((P[:, 0] - ox) / sx, 0, sub.shape[2] - 1)
+    coords = np.vstack([fz, fy, fx])
+
     def _chan(ch):
+        from scipy.ndimage import map_coordinates
         fld = gaussian_filter(tab[near, ch].astype(np.float32), sigma=sg)
-        return fld[iz, iy, ix]
+        return map_coordinates(fld, coords, order=1, mode="nearest")
 
     try:
         for ch, col in enumerate(pool.map(_chan, range(4))):  # 4 in parallel

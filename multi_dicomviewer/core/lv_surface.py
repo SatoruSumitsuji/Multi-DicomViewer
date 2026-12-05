@@ -226,18 +226,34 @@ def _points_in_polygon(pts: np.ndarray, poly: np.ndarray) -> np.ndarray:
     """Vectorised crossing-number point-in-polygon. *pts* (P,2), *poly* (V,2)
     closed implicitly (last→first). Returns (P,) bool. Works for concave rings.
 
-    The points are sorted by y once; an edge can only be crossed by the points
-    whose y lies in its half-open span [min(yi, yj), max(yi, yj)) — a
-    contiguous run of the sorted points — so each edge tests only that run
-    instead of every point (user 2026-12-05: the Windows Territory load spent
-    ~12 s here). Same test, same arithmetic → the same result bit for bit."""
+    The points are put into horizontal BANDS by y (a counting sort on small
+    integers — no float sort); an edge can only be crossed by the points whose
+    y lies in its half-open span [min(yi, yj), max(yi, yj)), all of which sit
+    in the bands that span covers, so each edge tests only those bands with
+    the exact original condition (user 2026-12-05: the Windows Territory load
+    spent ~12 s here, then ~4 s sorting). Same test, same arithmetic on a
+    superset of the candidates → the same result bit for bit."""
     pts = np.asarray(pts, float).reshape(-1, 2)
     npts = len(pts)
     if npts == 0:
         return np.zeros(0, dtype=bool)
-    order = np.argsort(pts[:, 1], kind="stable")
-    ys = pts[order, 1]
-    xs = pts[order, 0]
+    x = pts[:, 0]
+    y = pts[:, 1]
+    fin = np.isfinite(y)                # NaN y never crosses (as before)
+    if not fin.all():
+        out = np.zeros(npts, dtype=bool)
+        if fin.any():
+            out[fin] = _points_in_polygon(pts[fin], poly)
+        return out
+    y0 = float(y.min())
+    span = float(y.max()) - y0
+    nb = int(min(4096, max(1, npts // 64)))
+    w = span / nb if span > 0 else 1.0
+    band = np.clip(((y - y0) / w).astype(np.int64), 0, nb - 1).astype(np.int16)
+    order = np.argsort(band, kind="stable")       # radix sort (int16)
+    starts = np.searchsorted(band[order], np.arange(nb + 1), "left")
+    ys = y[order]
+    xs = x[order]
     flip = np.zeros(npts, dtype=bool)
     n = len(poly)
     j = n - 1
@@ -248,12 +264,18 @@ def _points_in_polygon(pts: np.ndarray, poly: np.ndarray) -> np.ndarray:
         lo, hi = (yi, yj) if yi < yj else (yj, yi)
         if not lo < hi:                 # horizontal (or NaN) edge: no crossing
             continue
-        a = int(np.searchsorted(ys, lo, "left"))
-        b = int(np.searchsorted(ys, hi, "left"))
+        # (y - y0) / w is monotone in y → every y in [lo, hi) is in these bands
+        b0 = int(min(nb - 1, max(0.0, np.floor((lo - y0) / w))))
+        b1 = int(min(nb - 1, max(0.0, np.floor((hi - y0) / w))))
+        if hi <= y0 or lo > y0 + span:
+            continue
+        a = int(starts[b0])
+        b = int(starts[b1 + 1])
         if b <= a:
             continue
-        y = ys[a:b]
-        flip[a:b] ^= xs[a:b] < (xj - xi) * (y - yi) / (yj - yi + 1e-30) + xi
+        yy = ys[a:b]
+        flip[a:b] ^= ((yi > yy) != (yj > yy)) & (
+            xs[a:b] < (xj - xi) * (yy - yi) / (yj - yi + 1e-30) + xi)
     inside = np.empty(npts, dtype=bool)
     inside[order] = flip
     return inside
@@ -266,6 +288,8 @@ def _level_groups(lvl: np.ndarray, sel: np.ndarray, n_levels: int):
     if idx.size == 0:
         return
     lv = lvl[idx]
+    if n_levels < 32767:
+        lv = lv.astype(np.int16)        # stable sort → radix sort (fast)
     order = np.argsort(lv, kind="stable")
     idx = idx[order]
     lv = lv[order]
