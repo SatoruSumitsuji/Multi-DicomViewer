@@ -1028,6 +1028,15 @@ class _Overlay(QWidget):
             vis = nd <= front + occ_margin
             return vis
 
+        # Lit 3-D tubes (Windows look), rendered offscreen through the camera
+        # of the image on screen and laid on top; None → the flat lines below.
+        timg = None
+        try:
+            timg = v._vr_coro_tube_image(key, gpu, dragging)
+        except Exception:                                # noqa: BLE001
+            timg = None
+        if timg is not None:
+            p.drawImage(self.rect(), timg)
         spec = getattr(v, "_coro_overlay", None)
         if spec:
             for ves in spec:
@@ -1069,7 +1078,7 @@ class _Overlay(QWidget):
                 n = len(sx)
                 if n >= 2:
                     vis = _visible(sx, sy, d)
-                    i = 0
+                    i = n if timg is not None else 0   # tubes drawn: no lines
                     while i < n:
                         if not vis[i]:
                             i += 1
@@ -7662,6 +7671,137 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
 
     def set_vr_coronary(self, spec) -> None:
         self._vr_coro_spec = spec            # Phase 2b: 3-D coronary tubes
+        for k in ("A", "B"):
+            if self._vr_on.get(k):
+                try:
+                    self._overlay[k].update()
+                except Exception:                # noqa: BLE001
+                    pass
+
+    def _vr_coro_real_radii(self, path):
+        """Lumen radius (mm) at each point of one tube *path*, measured from
+        this CT (core.vessel_radius, as Windows) — cached by volume + path.
+        None → the Settings radius is used."""
+        vol = getattr(self, "_vol", None)
+        dims = getattr(self, "_dims", None)
+        if vol is None or dims is None or len(path) < 2:
+            return None
+        cache = self.__dict__.setdefault("_vr_coro_rcache", {})
+        ck = (id(vol), tuple(float(d) for d in dims),
+              hash(np.ascontiguousarray(path, np.float64).tobytes()))
+        if ck in cache:
+            return cache[ck]
+        try:
+            from multi_dicomviewer.core.vessel_radius import tube_radii
+            r = tube_radii(vol, dims, path)
+        except Exception:                        # noqa: BLE001
+            r = None
+        if len(cache) > 400:
+            cache.clear()
+        cache[ck] = r
+        return r
+
+    def _vr_coro_vessels(self):
+        """The vessels for the VR tubes: the VR spec (pushed even with ツリー
+        表示 off, like Windows) else the MPR overlay; unconnected / grey ones
+        skipped (the Mac '不要な灰色線' rule)."""
+        spec = getattr(self, "_vr_coro_spec", None) or \
+            getattr(self, "_coro_overlay", None)
+        if not spec:
+            return []
+        cp = getattr(self, "_coro_params", None) or {}
+        base_r = max(0.05, float(cp.get("tube_diameter_mm", 1.0)) / 2.0)
+        lm_ratio = float(cp.get("lm_ratio", 1.5))
+        out = []
+        for ves in spec:
+            pts = ves.get("points")
+            if pts is None or len(pts) < 2:
+                continue
+            if (not ves.get("root")
+                    or str(ves.get("color", "")).lower() in ("#888888", "#888")):
+                continue
+            out.append(dict(
+                points=np.asarray(pts, float).reshape(-1, 3),
+                rgb=_hex_to_rgb(ves.get("color")),
+                radius=base_r * (lm_ratio if ves.get("role") == "LM" else 1.0),
+                halo=_VR_CORO_HALO_MM))
+        return out
+
+    def _vr_coro_tube_image(self, key, gpu: bool, dragging: bool):
+        """QImage of the lit coronary tubes for VR pane *key* (transparent
+        around them), seen through the GPU MIP camera (*gpu*) or the parallel
+        DVR basis — or None (no tubes / pygfx offscreen unavailable → the
+        overlay keeps its flat lines)."""
+        if not self._vr_on.get(key) or self._vol is None:
+            return None
+        vessels = self._vr_coro_vessels()
+        if not vessels:
+            return None
+        try:
+            from multi_dicomviewer.viewers import vr_coro_gfx
+        except Exception:                        # noqa: BLE001
+            return None
+        rs = self.__dict__.setdefault("_vr_coro_r", {})
+        r = rs.get(key)
+        if r is None:
+            r = rs[key] = vr_coro_gfx.VrCoroRenderer()
+        cp = getattr(self, "_coro_params", None) or {}
+        real = bool(cp.get("tube_real_size", True))
+        tkey = (id(self._vol), real, tuple(
+            (hash(v_["points"].tobytes()), v_["rgb"], v_["radius"])
+            for v_ in vessels))
+        if tkey != getattr(r, "_built_key", None):
+            tube, halo = vr_coro_gfx.build_tubes(
+                vessels, self._vr_coro_real_radii if real else None)
+            r._built = (tube, halo)
+            r._built_key = tkey
+        tube, halo = r._built
+        hrgb = _hex_to_rgb(cp.get("halo_color", "#000000"))
+        ha = max(0.0, min(1.0, float(cp.get("halo_opacity", 0.5))))
+        r.set_tubes(tkey, tube, halo,
+                    (hrgb[0] / 255.0, hrgb[1] / 255.0, hrgb[2] / 255.0, ha))
+        if not r.has_tubes():
+            return None
+        r.set_occluder(self._vr_mask, self._dims)
+        pane = self.pane[key]
+        w = max(1, pane.canvas.width())
+        h = max(1, pane.canvas.height())
+        try:
+            dpr = float(pane.canvas.devicePixelRatioF())
+        except Exception:                        # noqa: BLE001
+            dpr = 1.0
+        # still: supersampled for smooth edges; drag: lighter, so it keeps up
+        ratio = max(0.5, dpr * 0.5) if dragging else max(2.0, dpr)
+        fh, fv = self._vr_flip.get(key, [False, False])
+        if gpu and pane.vr_cam is not None:
+            sx, sy, _sz = (float(d) for d in self._dims)
+            r.set_mirror(fh, fv, (self._vol.shape[2] - 1) * sx * 0.5,
+                         (self._vol.shape[1] - 1) * sy * 0.5)
+            rgba = r.render_camera(pane.vr_cam, w, h, ratio,
+                                   target=self._vr_center())
+        else:
+            r.set_mirror(False, False, 0.0, 0.0)
+            ctr, right, up, back, half_w, half_h, _pw, _ph = \
+                self._vr_basis(key)
+            # the basis carries Flip-H/V as a negated axis; render the
+            # right-handed view and mirror the image instead (same mapping)
+            if fh:
+                right = -right
+            if fv:
+                up = -up
+            rgba = r.render_ortho(ctr, right, up, back, half_w, half_h,
+                                  w, h, ratio)
+            if fh:
+                rgba = rgba[:, ::-1]
+            if fv:
+                rgba = rgba[::-1]
+        rgba = np.ascontiguousarray(rgba, np.uint8)
+        if not rgba[..., 3].any():
+            return None
+        hh, ww = rgba.shape[:2]
+        img = QImage(rgba.data, ww, hh, 4 * ww,
+                     QImage.Format.Format_RGBA8888).copy()   # straight alpha
+        return img
 
     def coronary_params_refresh(self) -> None:
         """Re-read Settings ▸ Coronary Tree / Territory (tube diameter, LM ratio,

@@ -1039,28 +1039,10 @@ def _vr_coro_material(prop) -> None:
 
 
 def _vr_coro_smooth(p3, step: float = _VR_CORO_STEP_MM):
-    """Tube path of one vessel: segments longer than *step* filled in along a
-    Catmull-Rom curve through the points (it passes through every point, so
-    the ends / junctions stay put), then one light 1-2-1 pass over the
-    interior points to take out the point-to-point jitter. Returns (N, 3)."""
-    P = np.asarray(p3, dtype=float).reshape(-1, 3)
-    if len(P) < 3:
-        return P
-    ext = np.vstack([2 * P[0] - P[1], P, 2 * P[-1] - P[-2]])
-    out = [P[0]]
-    for i in range(len(P) - 1):
-        p0, p1, p2, p3_ = ext[i], ext[i + 1], ext[i + 2], ext[i + 3]
-        n = int(np.ceil(np.linalg.norm(p2 - p1) / step))
-        for k in range(1, max(n, 1) + 1):
-            s = k / max(n, 1)
-            s2, s3 = s * s, s * s * s
-            out.append(0.5 * ((2 * p1) + (-p0 + p2) * s
-                              + (2 * p0 - 5 * p1 + 4 * p2 - p3_) * s2
-                              + (-p0 + 3 * p1 - 3 * p2 + p3_) * s3))
-    Q = np.asarray(out)
-    if len(Q) >= 3:
-        Q[1:-1] = 0.25 * Q[:-2] + 0.5 * Q[1:-1] + 0.25 * Q[2:]
-    return Q
+    """Tube path of one vessel (Catmull-Rom fill-in + a light 1-2-1 pass) —
+    shared with the Mac tubes (core.vr_tube.smooth_path). Returns (N, 3)."""
+    from multi_dicomviewer.core.vr_tube import smooth_path
+    return smooth_path(p3, step)
 
 
 def _terr_label_lut(colors) -> vtkLookupTable:
