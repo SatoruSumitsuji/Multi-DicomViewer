@@ -651,6 +651,13 @@ class _PygfxPane:
     #: behind the entering-Epi freeze / left-pane-white / dead-button states. A
     #: shared flag drops any re-entrant force_draw so the nesting can't recurse.
     _RENDERING = False
+    #: >0 while inside rendercanvas's OWN draw cycle (its resize event is
+    #: emitted from _time_to_draw → _process_events): a force_draw there
+    #: repaints the canvas while it is being drawn — Mac crash 2026-12-05
+    #: (territory.json drop, VR-build busy sheet up: "QPainter::begin: A paint
+    #: device can only be painted by one painter at a time" → SIGSEGV in
+    #: QBackingStore::flush). render() then only requests a draw.
+    _DEFER = 0
 
     def __init__(self):
         # ondemand: only redraw when the viewer calls render() (request_draw).
@@ -725,6 +732,22 @@ class _PygfxPane:
         # redraws on its next request — so the nesting can't recurse into the
         # freeze / white-pane / dead-button state. `sync` is accepted for API
         # symmetry (the snapshot readback) but both paths force_draw now.
+        # Inside rendercanvas's own draw cycle, or under a modal window (a
+        # busy sheet's exec() runs the loop, so scheduler / resize ticks land
+        # here mid-paint on macOS): never force a synchronous repaint — ask
+        # for the next draw instead (the cycle we are in draws right after).
+        defer = _PygfxPane._DEFER > 0
+        if not defer:
+            try:
+                defer = QApplication.activeModalWidget() is not None
+            except Exception:                            # noqa: BLE001
+                defer = False
+        if defer:
+            try:
+                self.canvas.request_draw()
+            except Exception:                            # noqa: BLE001
+                pass
+            return
         if _PygfxPane._RENDERING:
             # Re-entrant call (force_draw's processEvents re-entered the loop):
             # don't recurse, but DON'T silently drop this pane either — schedule
@@ -4585,6 +4608,15 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._refresh(reset_cam=self._view_initial)
 
     def _on_resize(self, key, ev):
+        # rendercanvas emits "resize" from INSIDE its draw cycle — any render
+        # in here must only request the draw (see _PygfxPane._DEFER).
+        _PygfxPane._DEFER += 1
+        try:
+            self._on_resize_body(key, ev)
+        finally:
+            _PygfxPane._DEFER -= 1
+
+    def _on_resize_body(self, key, ev):
         if self._vol is None:
             return
         # Short-axis (CPR) pane A has its OWN camera + plane (the oblique
