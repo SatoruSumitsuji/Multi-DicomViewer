@@ -2181,7 +2181,7 @@ class MainWindow(QMainWindow):
         self._sv_frac_btn.clicked.connect(lambda: self._sv_set_level_mode(True))
         r2.addWidget(self._sv_frac_btn)
         self._sv_mm_btn = QPushButton(t("mm")); self._sv_mm_btn.setCheckable(True)
-        self._sv_mm_btn.setToolTip(t("apex からの絶対 mm で対応（左室長の差が見える）"))
+        self._sv_mm_btn.setToolTip(t("MV-AoV点からの絶対 mm で対応（左室長の差が見える）"))
         self._sv_mm_btn.clicked.connect(lambda: self._sv_set_level_mode(False))
         r2.addWidget(self._sv_mm_btn)
         # Shown (in black) INSTEAD of the 按分/mm buttons when the LV long axis
@@ -2295,7 +2295,7 @@ class MainWindow(QMainWindow):
             self._sv_update_level_buttons(link.level_fraction)
             self._sv_mm_btn.setToolTip(
                 t("MV-AoV点からの絶対 mm で対応（左室長の差が見える）")
-                if getattr(link, "mm_ref", "apex") == "mv"
+                if getattr(link, "mm_ref", "mv") == "mv"
                 else t("apex からの絶対 mm で対応（左室長の差が見える）"))
 
     def _sv_match_scale(self) -> None:

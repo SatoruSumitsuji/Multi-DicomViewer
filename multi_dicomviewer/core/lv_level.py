@@ -31,12 +31,11 @@ def _point(v, which: str):
         return None
 
 
-def _frame(v):
-    """(apex point, MV-AoV point, axis unit, plane normal n (n·axis > 0),
-    plane point, n·axis) or None."""
+def _plane(v):
+    """(axis unit, plane normal n (n·axis > 0: + = toward the base), plane
+    point, n·axis) of *v*'s short-axis-like pane, or None (no axis)."""
     info = v._lv_cosync_axis()
-    A, M = _point(v, "apex"), _point(v, "mv")
-    if info is None or A is None or M is None:
+    if info is None:
         return None
     axis = np.asarray(info[1], float)
     best = None
@@ -56,6 +55,17 @@ def _frame(v):
         p = np.asarray(v._pc[k], float)
     else:
         n, c, p = axis, 1.0, np.asarray(v._center, float)
+    return axis, n, p, c
+
+
+def _frame(v):
+    """(apex point, MV-AoV point, axis unit, plane normal n (n·axis > 0),
+    plane point, n·axis) or None."""
+    A, M = _point(v, "apex"), _point(v, "mv")
+    pl = _plane(v)
+    if pl is None or A is None or M is None:
+        return None
+    axis, n, p, c = pl
     if abs(float((M - A) @ n)) < 1.0:                   # < 1 mm apart: no span
         return None
     return A, M, axis, n, p, c
@@ -86,4 +96,37 @@ def set_landmark_fraction(v, frac, silent: bool = False) -> bool:
     # the level moves the centre ALONG the axis; each plane slides along its
     # own normal by (n·axis) per mm, so this lands the plane exactly
     v.lv_cosync_set_level_mm(float(lvl) + (want - cur) / c, silent=silent)
+    return True
+
+
+# ---- the "mm" level link (user 2026-12-07) --------------------------------
+# Same mm from each CT's reference point plane (the MV-AoV point, or the
+# Apex point when the images were aligned on it), measured along the
+# short-axis plane's normal (+ = toward the base). Measured along the Epi
+# long axis from its own origin instead, a pair matched on the MV-AoV plane
+# put the shorter LV's plane ~7 mm BASAL of its Apex when the longer one
+# showed its Apex plane — it must go past (apical to) it.
+def landmark_offset_mm(v, which: str):
+    """mm of the short-axis plane from the *which* ("mv" / "apex") point's
+    plane, + toward the base. None when the point / axis is missing."""
+    P, pl = _point(v, which), _plane(v)
+    if P is None or pl is None:
+        return None
+    _axis, n, p, _c = pl
+    return float((p - P) @ n)
+
+
+def set_landmark_offset_mm(v, which: str, mm, silent: bool = False) -> bool:
+    """Page *v* so its short-axis plane is *mm* from the *which* point's
+    plane (+ toward the base). False when the point / axis is missing."""
+    P, pl = _point(v, which), _plane(v)
+    if P is None or pl is None:
+        return False
+    _axis, n, p, c = pl
+    lvl = v.lv_cosync_level_mm()
+    if lvl is None:
+        return False
+    cur = float((p - P) @ n)
+    v.lv_cosync_set_level_mm(float(lvl) + (float(mm) - cur) / c,
+                             silent=silent)
     return True

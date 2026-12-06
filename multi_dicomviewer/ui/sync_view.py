@@ -72,9 +72,11 @@ class SyncViewLink(QObject):
         self._v = [viewer_a, viewer_b]
         self._syncing = False
         self._level_fraction = False            # False = mm, True = 按分 (fraction)
-        #: Reference point of the "mm" level link: "apex" (default) or "mv"
-        #: (the point chosen for the image alignment) — mm are counted from it.
-        self._mm_ref = "apex"
+        #: Reference point of the "mm" level link: "mv" (default — user
+        #: 2026-12-07: the two phases share the MV-AoV plane, the shorter LV
+        #: ends before the longer one's Apex) or "apex" (when the images were
+        #: aligned on the Apex point) — mm are counted from its plane.
+        self._mm_ref = "mv"
         # Paired-snapshot undo/redo (method A): the shell's Undo/Redo revert the
         # last SYNCED gesture on BOTH panes together. A short debounce coalesces
         # the many per-increment sync_view_op emits of one drag into ONE entry.
@@ -235,9 +237,15 @@ class SyncViewLink(QObject):
                 if frac is not None:
                     vd.lv_cosync_set_level_fraction(float(frac), silent=True)
             else:
-                # same mm from the reference point (Apex or MV-AoV) of each CT
-                d = float(mm) - self._ref_level(vs)
-                vd.lv_cosync_set_level_mm(self._ref_level(vd) + d, silent=True)
+                # same mm from the reference point (MV-AoV or Apex) plane of
+                # each CT, along the short-axis normal (core/lv_level.py)
+                from multi_dicomviewer.core import lv_level
+                d = lv_level.landmark_offset_mm(vs, self._mm_ref)
+                if not (d is not None and lv_level.set_landmark_offset_mm(
+                        vd, self._mm_ref, d, silent=True)):
+                    d = float(mm) - self._ref_level(vs)
+                    vd.lv_cosync_set_level_mm(self._ref_level(vd) + d,
+                                              silent=True)
         except Exception:                                # noqa: BLE001
             pass
         finally:

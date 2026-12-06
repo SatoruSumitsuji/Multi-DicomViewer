@@ -32,6 +32,7 @@ app = QApplication.instance() or QApplication([])
 from multi_dicomviewer.core.dicom_io import LoadedSeries  # noqa: E402
 from multi_dicomviewer.core.study_model import Modality  # noqa: E402
 from multi_dicomviewer.ui import sync_view as sv  # noqa: E402
+from multi_dicomviewer.core.lv_level import landmark_offset_mm as off_mm  # noqa: E402,E501
 from multi_dicomviewer.viewers.ct_viewer import CTViewer  # noqa: E402
 
 fails = []
@@ -122,8 +123,11 @@ check("LV level link: Paging drag → same 按分 level (LV 50 vs 40 mm)",
 link.set_level_fraction(False)
 a._drag("A", 0, 10)
 app.processEvents()
-check("LV level link: Paging drag → same mm level",
-      abs(a.lv_cosync_level_mm() - b.lv_cosync_level_mm()) < 1e-6)
+# mm (2026-12-07): the same mm from each MV-AoV point plane (the default
+# reference), along the short-axis normal
+check("LV level link: Paging drag → same mm from each MV-AoV plane",
+      abs(off_mm(a, "mv") - off_mm(b, "mv")) < 1e-6,
+      (off_mm(a, "mv"), off_mm(b, "mv")))
 link.teardown()
 for v in (a, b):
     v._lvv = None
@@ -172,8 +176,6 @@ for which, pa, pb in (("mv", mv_a, mv_b), ("apex", apex_a, apex_b)):
 # mm level link counted from the chosen point
 link = sv.SyncViewLink(a, b)
 check("level link on (both CTs have both points)", link.level_link_active())
-La = float(np.linalg.norm(mv_a - apex_a))
-Lb = float(np.linalg.norm(mv_b - apex_b))
 for ref in ("apex", "mv"):
     link.set_mm_ref(ref)
     link.set_level_fraction(False)
@@ -182,13 +184,13 @@ for ref in ("apex", "mv"):
     a._tool = "PAGING"
     a._drag("A", 0, -15)
     app.processEvents()
-    la, lb = a.lv_cosync_level_mm(), b.lv_cosync_level_mm()
+    la, lb = off_mm(a, ref), off_mm(b, ref)
     if ref == "apex":
-        check("mm from the Apex: same mm from each Apex", abs(la - lb) < 1e-6,
-              (la, lb))
+        check("mm from the Apex: same mm from each Apex plane",
+              abs(la - lb) < 1e-6, (la, lb))
     else:
-        check("mm from the MV-AoV point: same mm from each MV-AoV point",
-              abs((la - La) - (lb - Lb)) < 1e-6, (la - La, lb - Lb))
+        check("mm from the MV-AoV point: same mm from each MV-AoV plane",
+              abs(la - lb) < 1e-6, (la, lb))
     for v in (a, b):
         v._lvv = None
 link.teardown()
@@ -229,10 +231,7 @@ for lvv in (None, {}):
               abs(da) > 0.3 and abs(db) > 0.3, (round(da, 2), round(db, 2)))
         if True:   # short-axis pane → matched by the LEVEL (with or w/o LV)
             # LV analysis: matched by mm along each long axis, from MV-AoV
-            ra = a.lv_cosync_level_mm() - float(
-                (mv_a - a._lv_cosync_axis()[0]) @ a._lv_cosync_axis()[1])
-            rb = b.lv_cosync_level_mm() - float(
-                (mv_b - b._lv_cosync_axis()[0]) @ b._lv_cosync_axis()[1])
+            ra, rb = off_mm(a, "mv"), off_mm(b, "mv")
             check(f"…{tag}: {name}: same mm from each MV-AoV point",
                   abs(ra - rb) < 1e-6, (ra, rb))
         check(f"…{tag}: {name}: both planes still pass through the centre",
@@ -335,7 +334,7 @@ for frac in (False, True):
     if frac:
         got = (c.lv_cosync_level_fraction(), d.lv_cosync_level_fraction())
     else:
-        got = (c.lv_cosync_level_mm(), d.lv_cosync_level_mm())
+        got = (off_mm(c, "mv"), off_mm(d, "mv"))   # from each MV-AoV plane
     check(f"different voxels, short axis, {'按分' if frac else 'mm'}: "
           f"levels still equal after repeated paging",
           abs(got[0] - got[1]) < 1e-6, got)

@@ -177,6 +177,67 @@ def run(cls, tag):
     check(f"{tag}: paging the right CT → the left follows by 按分",
           abs(fb - 1.0) > 0.02 and abs(fa - fb) < 1e-6, (fa, fb))
 
+    # mm (user 2026-12-07): the MV-AoV planes matched, then mm — the default
+    # reference is the MV-AoV point; the left Apex plane must put the right
+    # (shorter LV) PAST its own Apex (apical), by the length difference — it
+    # was ~7 mm BASAL of it
+    def basal(v):                     # + = toward the base from its Apex
+        n = unit(v._frame["A"][2])
+        if float(n @ (v._lv_valves["mitral"][0] - v._lv_apex)) < 0:
+            n = -n
+        return float((np.asarray(v._pc["A"], float) - v._lv_apex) @ n), n
+
+    check(f"{tag}: mm counts from the MV-AoV point by default",
+          link.mm_ref == "mv", link.mm_ref)
+    lv_level.set_landmark_fraction(a, 1.0)            # both on MV-AoV (按分)
+    app.processEvents()
+    link.set_level_fraction(False)                     # → mm
+    app.processEvents()
+    check(f"{tag}: mm: both still on their MV-AoV planes",
+          abs(off(a, a._lv_valves["mitral"][0])) < 1e-6
+          and abs(off(b, b._lv_valves["mitral"][0])) < 1e-6)
+    _, na = basal(a)
+    _, nb = basal(b)
+    La = float((a._lv_valves["mitral"][0] - a._lv_apex) @ na)
+    Lb = float((b._lv_valves["mitral"][0] - b._lv_apex) @ nb)
+    lv_level.set_landmark_fraction(a, 0.0)            # left to its Apex plane
+    app.processEvents()
+    hb, _ = basal(b)
+    if La > Lb:
+        check(f"{tag}: mm: left Apex plane → right PAST its Apex "
+              f"(apical, by the length difference)",
+              hb < -1.0 and abs(hb - (Lb - La)) < 1e-6, (hb, Lb - La))
+    else:
+        check(f"{tag}: mm: left Apex plane → right short of its Apex "
+              f"(basal, by the length difference)",
+              hb > 1.0 and abs(hb - (Lb - La)) < 1e-6, (hb, Lb - La))
+    # the user's case: the LONGER LV (here the right) shown at its Apex
+    # plane → the shorter one goes PAST its own Apex
+    lv_level.set_landmark_fraction(b if La < Lb else a, 1.0)
+    app.processEvents()
+    lv_level.set_landmark_fraction(b if La < Lb else a, 0.0)
+    app.processEvents()
+    short = a if La < Lb else b
+    hs, _ = basal(short)
+    check(f"{tag}: mm: the longer LV at its Apex plane → the shorter PAST "
+          f"its Apex (apical, by the length difference)",
+          hs < -1.0 and abs(hs + abs(La - Lb)) < 1e-6, (hs, -abs(La - Lb)))
+    for step in range(4):
+        a._drag("A", 0, 9 if step % 2 == 0 else -4, tool="PAGING")
+    app.processEvents()
+    da, db = (lv_level.landmark_offset_mm(a, "mv"),
+              lv_level.landmark_offset_mm(b, "mv"))
+    check(f"{tag}: mm: paging → the same mm from each MV-AoV plane",
+          abs(da - db) < 1e-6, (da, db))
+    link.set_mm_ref("apex")                            # aligned on the Apex
+    app.processEvents()
+    da, db = (lv_level.landmark_offset_mm(a, "apex"),
+              lv_level.landmark_offset_mm(b, "apex"))
+    check(f"{tag}: mm from the Apex: the same mm from each Apex plane",
+          abs(da - db) < 1e-6, (da, db))
+    link.set_mm_ref("mv")
+    link.set_level_fraction(True)
+
     # a landmark missing → the Epi extent as before (still a fraction)
     mv_b = b._lv_valves
     b._lv_valves = {"mitral": None, "aortic": None}
