@@ -14,9 +14,11 @@ Two layers of mirroring:
 
 2. LV SHORT-AXIS LEVEL (when BOTH viewers are in LV-volume analysis with a valid
    long axis) — paging the short-axis level along the apex→MV-centre axis is
-   mirrored, either as an absolute mm-from-apex ("mm" mode) or as an apex→base
-   FRACTION ("按分" mode, so the two phases align by RELATIVE depth despite
-   different LV lengths — the clinically meaningful comparison). This reuses the
+   mirrored, either as an absolute mm-from-apex ("mm" mode) or as a FRACTION
+   between each CT's own Apex point (0) and MV-AoV point (1) ("按分" mode,
+   core/lv_level.py: the MV-AoV planes and the Apex planes of the two phases
+   coincide, the levels between in proportion, despite different LV
+   lengths — the clinically meaningful comparison). This reuses the
    viewers' lv_cosync_* contract (built for the retired LV-CoSync).
 
 Both layers are re-entrancy guarded so a mirrored change never echoes back.

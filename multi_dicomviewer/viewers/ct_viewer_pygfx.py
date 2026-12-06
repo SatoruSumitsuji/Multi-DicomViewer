@@ -8885,6 +8885,13 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             self.lv_cosync_level_changed.emit(float(mm))
 
     def lv_cosync_level_fraction(self):
+        # 按分 between the Apex point (0) and the MV-AoV point (1) (user
+        # 2026-12-07: the Epi extent did not line up the MV-AoV / Apex planes
+        # of the two phases); the Epi extent only when a point is missing
+        from multi_dicomviewer.core import lv_level
+        f = lv_level.landmark_fraction(self)
+        if f is not None:
+            return f
         info = self._lv_cosync_axis()
         if info is None:
             return None
@@ -8894,6 +8901,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         return (cur - amin) / span
 
     def lv_cosync_set_level_fraction(self, frac, silent: bool = False) -> None:
+        from multi_dicomviewer.core import lv_level
+        if lv_level.set_landmark_fraction(self, frac, silent=silent):
+            return                       # Apex point (0) → MV-AoV point (1)
         info = self._lv_cosync_axis()
         if info is None:
             return

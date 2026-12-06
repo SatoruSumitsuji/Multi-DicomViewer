@@ -7962,6 +7962,13 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         """Current level as an apex→base FRACTION (0 = apical Epi crossing, 1 =
         basal). Used by 左室長補正 so the two phases align by relative depth
         despite different LV lengths. None if no axis."""
+        # 按分 between the Apex point (0) and the MV-AoV point (1) (user
+        # 2026-12-07: the Epi extent did not line up the MV-AoV / Apex planes
+        # of the two phases); the Epi extent only when a point is missing
+        from multi_dicomviewer.core import lv_level
+        f = lv_level.landmark_fraction(self)
+        if f is not None:
+            return f
         info = self._lv_cosync_axis()
         if info is None:
             return None
@@ -7973,6 +7980,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
     def lv_cosync_set_level_fraction(self, frac, silent: bool = False) -> None:
         """Put the level at an apex→base fraction (0..1) of THIS LV's own
         length (左室長補正 linkage)."""
+        from multi_dicomviewer.core import lv_level
+        if lv_level.set_landmark_fraction(self, frac, silent=silent):
+            return                       # Apex point (0) → MV-AoV point (1)
         info = self._lv_cosync_axis()
         if info is None:
             return
