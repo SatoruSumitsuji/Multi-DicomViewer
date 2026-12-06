@@ -14013,8 +14013,11 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         pr.SetOpacity(1.0)                  # (alpha per vertex, in the colours)
         _vr_terr_material(pr)
         ac.SetVisibility(True)
-        if vol is not None and vol.GetVisibility():
-            vol.SetVisibility(False)        # the surface replaces the wash
+        if vol is not None:
+            # the surface replaces the wash — recorded even while the VR start
+            # holds the volume hidden for its build, so it is not shown again
+            # after (user 2026-12-06: the first VR came up in the old flat look)
+            vol.SetVisibility(False)
             p._vr_terr_vol_hidden = True
         return True
 
@@ -14781,7 +14784,10 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             self._vr_update_targets(key)            # 3-D target spheres
             self._vr_busy_frame(p, 3)
             self._vr_apply_xform(key)               # apply the restored/identity xform
-            p.vr_volume.SetVisibility(True)         # now show it → final render is the slow one
+            # now show it → final render is the slow one (not while the 左室
+            # surface stands in for it: that is the territory picture)
+            p.vr_volume.SetVisibility(
+                not getattr(p, "_vr_terr_vol_hidden", False))
             self._vr_prev_cam[key] = (
                 cam.GetParallelProjection(), cam.GetPosition(),
                 cam.GetFocalPoint(), cam.GetViewUp(), cam.GetParallelScale())

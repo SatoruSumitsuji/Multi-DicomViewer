@@ -236,6 +236,19 @@ check("batched Territory steps: no pane render inside, one at the end",
       n_in == 0 and n_end == 1, f"inside {n_in}, at end {n_end}")
 check("… the VR comes up with the coloured surface (not black)",
       int(blue.sum()) > 500, int(blue.sum()))
+check("… and the flat wash (DVR) stays hidden under it",
+      ac.GetVisibility() and not p.vr_volume.GetVisibility())
+# (user 2026-12-06: a .territory.json drop showed the OLD flat look first —
+# the territory is there BEFORE VR is turned on, and the VR start showed the
+# volume again after the surface had hidden it; a Calc fixed it)
+for _round in (1, 2):
+    v._vr_set("B", False)
+    app.processEvents()
+    v._vr_set("B", True)                     # the territory is already there
+    app.processEvents()
+    check(f"territory first, then VR on (round {_round}): surface, no wash",
+          ac.GetVisibility() and not p.vr_volume.GetVisibility(),
+          (ac.GetVisibility(), p.vr_volume.GetVisibility()))
 
 SRC = (ROOT / "multi_dicomviewer/viewers/ct_viewer.py").read_text("utf-8")
 check("the flat DVR kept as the fall-back (switch / failure)",
