@@ -813,7 +813,16 @@ def region_outline_on_plane(comp, bbox, spacing_xyz, origin, u, v,
     v = np.asarray(v, float)
     n = max(2, int(2.0 * half_mm / step_mm) + 1)
     ax = np.linspace(-half_mm, half_mm, n)
-    uu, vv = np.meshgrid(ax, ax)                        # uu[i,j]=ax[j], vv[i,j]=ax[i]
+    g = np.zeros((n, n), np.uint8)
+    # Sample only the grid rows / columns that can reach the region's box
+    # (a generous 1.5-voxel margin) — the same per-point arithmetic, so the
+    # same mask; the rest of the ±half_mm square is empty anyway (2026-12-06:
+    # 2.5 s of the Windows Territory load).
+    win = _plane_box_window(ax, o, u, v, bbox, (sx, sy, sz))
+    if win is None:
+        return []
+    i0, i1, j0, j1 = win
+    uu, vv = np.meshgrid(ax[j0:j1], ax[i0:i1])          # uu[i,j]=ax[j], vv[i,j]=ax[i]
     px = o[0] + uu * u[0] + vv * v[0]
     py = o[1] + uu * u[1] + vv * v[1]
     pz = o[2] + uu * u[2] + vv * v[2]
@@ -822,9 +831,10 @@ def region_outline_on_plane(comp, bbox, spacing_xyz, origin, u, v,
     iz = np.round(pz / sz).astype(np.int64)
     inb = ((ix >= x0) & (ix < x1) & (iy >= y0) & (iy < y1)
            & (iz >= z0) & (iz < z1))
-    g = np.zeros((n, n), np.uint8)
+    sub = np.zeros(inb.shape, np.uint8)
     sel = np.where(inb)
-    g[sel] = comp[iz[sel] - z0, iy[sel] - y0, ix[sel] - x0]
+    sub[sel] = comp[iz[sel] - z0, iy[sel] - y0, ix[sel] - x0]
+    g[i0:i1, j0:j1] = sub
     if not g.any():
         return []
     cnts, _h = cv2.findContours(g, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
@@ -854,6 +864,53 @@ def region_outline_on_plane(comp, bbox, spacing_xyz, origin, u, v,
     # Keep the biggest ring first (the cavity); tiny specks (noise) sort after.
     polys.sort(key=len, reverse=True)
     return polys
+
+
+def _plane_box_window(ax, o, u, v, bbox, spacing):
+    """(i0, i1, j0, j1): the rows (v = ax[i]) and columns (u = ax[j]) of the
+    plane grid whose points can fall in the voxel box *bbox* — the square
+    clipped by the box's slabs widened by 1.5 voxels, then one more grid
+    cell each way. None if the plane misses the box."""
+    z0, z1, y0, y1, x0, x1 = bbox
+    lim = ((x0, x1), (y0, y1), (z0, z1))
+    a_lo, a_hi = float(ax[0]), float(ax[-1])
+    poly = [(a_lo, a_lo), (a_hi, a_lo), (a_hi, a_hi), (a_lo, a_hi)]
+
+    def _clip(pts, ca, cb, c0):                 # keep ca*a + cb*b + c0 >= 0
+        out = []
+        m = len(pts)
+        for k in range(m):
+            p, q = pts[k], pts[(k + 1) % m]
+            fp = ca * p[0] + cb * p[1] + c0
+            fq = ca * q[0] + cb * q[1] + c0
+            if fp >= 0:
+                out.append(p)
+            if (fp >= 0) != (fq >= 0):
+                t = fp / (fp - fq)
+                out.append((p[0] + t * (q[0] - p[0]),
+                            p[1] + t * (q[1] - p[1])))
+        return out
+    for k in range(3):
+        lo = (lim[k][0] - 1.5) * spacing[k]
+        hi = (lim[k][1] + 0.5) * spacing[k]
+        # world_k = o_k + a*u_k + b*v_k  within [lo, hi]
+        poly = _clip(poly, u[k], v[k], o[k] - lo)
+        if not poly:
+            return None
+        poly = _clip(poly, -u[k], -v[k], hi - o[k])
+        if not poly:
+            return None
+    a = [p[0] for p in poly]
+    b = [p[1] for p in poly]
+    n = len(ax)
+    d = (a_hi - a_lo) / max(1, n - 1)
+    j0 = max(0, int(np.floor((min(a) - a_lo) / d)) - 1)
+    j1 = min(n, int(np.ceil((max(a) - a_lo) / d)) + 2)
+    i0 = max(0, int(np.floor((min(b) - a_lo) / d)) - 1)
+    i1 = min(n, int(np.ceil((max(b) - a_lo) / d)) + 2)
+    if j1 <= j0 or i1 <= i0:
+        return None
+    return i0, i1, j0, j1
 
 
 def _smooth_ring(pts, passes=12, lam=0.63, mu=-0.67):

@@ -369,6 +369,12 @@ def main(argv: list[str]) -> int:
                 import multi_dicomviewer.viewers.ct_viewer  # noqa: F401
             except Exception:                            # noqa: BLE001
                 pass
+            # …and the Coronary Tree window (+ scipy.spatial): ~1.9 s of
+            # the first .corotree / .territory drop (2026-12-06)
+            try:
+                import multi_dicomviewer.ui.coronary_tree_window  # noqa: F401
+            except Exception:                            # noqa: BLE001
+                pass
         import threading as _th
         QTimer.singleShot(remaining_ms + 1500, lambda: _th.Thread(
             target=_preload_ct, name="mdv-preload-ct", daemon=True).start())
