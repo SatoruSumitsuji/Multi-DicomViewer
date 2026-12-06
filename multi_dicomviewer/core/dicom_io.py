@@ -362,6 +362,31 @@ def folder_has_dicom(folder: str, limit: int = 1000) -> bool:
     return False
 
 
+def folder_has_series(folder: str, series_uid: str, limit: int = 40) -> bool:
+    """True if one of the first *limit* files DIRECTLY in *folder* belongs to
+    *series_uid* (head bytes only). For a remembered CT folder: still there
+    and still holding that CT?"""
+    base = (series_uid or "").split("#", 1)[0].strip()
+    if not base:
+        return False
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError:
+        return False
+    nd = base.encode("ascii", "ignore")
+    checked = 0
+    for name in names:
+        p = os.path.join(folder, name)
+        if not os.path.isfile(p):
+            continue
+        checked += 1
+        if checked > limit:
+            break
+        if _head_has_series(p, nd) is True:
+            return True
+    return False
+
+
 #: (0020,000E) SeriesInstanceUID / (7FE0,0010) PixelData tag bytes (LE, BE)
 _SERIES_TAGS = (b"\x20\x00\x0e\x00", b"\x00\x20\x00\x0e")
 _PIXEL_TAGS = (b"\xe0\x7f\x10\x00", b"\x7f\xe0\x00\x10")

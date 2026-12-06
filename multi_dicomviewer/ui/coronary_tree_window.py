@@ -3021,6 +3021,17 @@ class CoronaryTreeWindow(SnapDock):
             self._warn(t("先に LV を .FullLv.json に保存してください"
                          "（territory は FullLv.json へのリンクを持ちます）。"))
             return False
+        # the LIVE CT's folder (as the corotree save does): a CT found by
+        # hand is recorded, not the stale saved path (user 2026-12-06)
+        _sh = getattr(self, "_shell", None)
+        if _sh is not None and hasattr(_sh, "coronary_series_meta"):
+            try:
+                live = (_sh.coronary_series_meta(self._ct_uid)
+                        or {}).get("src_dir", "") or ""
+            except Exception:                            # noqa: BLE001
+                live = ""
+            if live and os.path.isdir(live):
+                self._ct_dir = live
         series = self._corotree_series_block()
         src_meta = {
             "series_uid": self._ct_uid, "src_dir": self._ct_dir,

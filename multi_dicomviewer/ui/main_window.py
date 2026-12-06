@@ -2739,10 +2739,24 @@ class MainWindow(QMainWindow):
             located = self._coro_ct_located = set()
         latch_key = series_uid or cpr_dir or src_dir
 
+        def _remember():
+            # where this CT really is on this PC → found directly next time,
+            # whichever JSON (territory / corotree / FullLv / cpr) asks for it
+            # (user 2026-12-06: found by hand, then "not found" again)
+            try:
+                live = (self.coronary_series_meta(series_uid) or {}).get(
+                    "src_dir", "") or ""
+                if live and os.path.isdir(live):
+                    from multi_dicomviewer.core import settings as _st
+                    _st.save_ct_location(series_uid, live)
+            except Exception:                            # noqa: BLE001
+                pass
+
         def _poll_show(attempt=0, on_fail=None):
             # Wait for the (async) folder scan to index the series, then show it
             # and draw the overlay; refresh again after the volume decodes.
             if series_uid and self._coronary_display_uid(series_uid):
+                _remember()
                 located.discard(latch_key)      # resolved → allow a future re-find
                 self._coro_drop_cancel_forget(series_uid)
                 for ms in (0, 700, 1600):
@@ -2803,12 +2817,31 @@ class MainWindow(QMainWindow):
                 self._coro_drop_cancel_run(series_uid)
 
         if series_uid and self.case_series_loaded(series_uid):
+            _remember()                         # opened by hand → remembered
             located.discard(latch_key)          # loaded → clear any stale latch
             self._coro_drop_cancel_forget(series_uid)
             ok = self._coronary_display_uid(series_uid)
             for ms in (0, 700, 1600):
                 QTimer.singleShot(ms, self.coronary_overlay_refresh)
             return t("表示中") if ok else ""
+        # Where this CT was last opened on this PC (found by hand / moved) —
+        # before the saved folder, which may exist but not hold it any more
+        if series_uid:
+            from multi_dicomviewer.core import settings as _st
+            from multi_dicomviewer.core.dicom_io import folder_has_series
+            known = _st.load_ct_location(series_uid)
+            if known and os.path.isdir(known) \
+                    and folder_has_series(known, series_uid):
+                try:
+                    from multi_dicomviewer.core import perf_trace
+                    perf_trace.info("source-CT folder: remembered on this PC")
+                except Exception:                        # noqa: BLE001
+                    pass
+                self.case_open_folders([known], dicom_only=True,
+                                       series_uid=series_uid)
+                QTimer.singleShot(300, lambda: _poll_show(
+                    0, _ask_ct_folder if prompt else None))
+                return t("3DCTを読込中…")
         # The CT is known by UID → only ITS files are read (user 2026-12-05:
         # the whole folder, 7015 files, took 36 s on Windows).
         if src_dir and os.path.isdir(src_dir):
@@ -4125,6 +4158,9 @@ class MainWindow(QMainWindow):
             return
         # The corotree knows its source CT: open it like a corotree drop (plain
         # coronary display — the Territory load below enters the review).
+        # The territory's OWN record of the CT folder first (A, user
+        # 2026-12-06): it is not fingerprinted, so it is kept current (B).
+        self._territory_hint_ct(data, path)
         self._open_coronary_tree_file(coro_path, to_territory=False)
         perf_trace.mark("corotree opened, CT load started")
         uid = territory_file.series_uid(data) or ""
@@ -4132,6 +4168,96 @@ class MainWindow(QMainWindow):
         if not uid and w is not None and hasattr(w, "active_uid"):
             uid = w.active_uid() or ""
         self._poll_territory_load(uid, path, 0)
+
+    @staticmethod
+    def _territory_hint_ct(data, path: str) -> None:
+        """A (user 2026-12-06): the .territory.json's own CT folder (or the
+        folder of that name below the territory's folder) — when it holds the
+        CT and this PC remembers no folder for it, it is remembered, so the CT
+        find (which goes through the linked corotree) looks there first."""
+        import os
+        from multi_dicomviewer.core import settings, territory_file
+        from multi_dicomviewer.core.dicom_io import (find_moved_folder,
+                                                     folder_has_series)
+        try:
+            uid = territory_file.series_uid(data) or ""
+            if not uid:
+                return
+            known = settings.load_ct_location(uid)
+            if known and os.path.isdir(known) and folder_has_series(known, uid):
+                return                                   # this PC knows it
+            rec = territory_file.src_dir(data)
+            cands = []
+            if rec and os.path.isdir(rec):
+                cands.append(rec)
+            if rec and path:
+                moved = find_moved_folder(rec, os.path.dirname(
+                    os.path.abspath(path)))
+                if moved:
+                    cands.append(moved)
+            for f in cands:
+                if folder_has_series(f, uid):
+                    settings.save_ct_location(uid, f)
+                    try:
+                        from multi_dicomviewer.core import perf_trace
+                        perf_trace.info("source-CT folder: from the "
+                                        ".territory.json")
+                    except Exception:                    # noqa: BLE001
+                        pass
+                    return
+        except Exception:                                # noqa: BLE001
+            pass
+
+    def _territory_record_ct(self, uid: str, path: str) -> bool:
+        """B (user 2026-12-06): the CT is shown — when the .territory.json's
+        recorded CT folder is of no use on this PC (missing / not holding the
+        CT), write the folder it really came from into that file (only
+        src.src_dir; same JSON layout; atomic replace). Silent on failure
+        (read-only, sync folder…). True when the file was updated."""
+        import json
+        import os
+        from multi_dicomviewer.core import territory_file
+        from multi_dicomviewer.core.dicom_io import folder_has_series
+        try:
+            live = (self.coronary_series_meta(uid) or {}).get(
+                "src_dir", "") or ""
+            if not live or not os.path.isdir(live) or not path:
+                return False
+            # a read-only file stays as it is (os.replace would bypass the
+            # file's own permission on macOS / Linux)
+            if not os.access(path, os.W_OK):
+                return False
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+            if not territory_file.is_territory(data):
+                return False
+            rec = territory_file.src_dir(data)
+            if rec and os.path.isdir(rec) and folder_has_series(rec, uid):
+                return False                             # still good here
+            if rec and os.path.normcase(os.path.abspath(rec)) == \
+                    os.path.normcase(os.path.abspath(live)):
+                return False
+            src = data.get("src")
+            if not isinstance(src, dict):
+                src = data["src"] = {}
+            src["src_dir"] = live
+            tmp = path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
+            os.replace(tmp, path)
+            try:
+                from multi_dicomviewer.core import perf_trace
+                perf_trace.info(".territory.json: CT folder updated")
+            except Exception:                            # noqa: BLE001
+                pass
+            return True
+        except Exception:                                # noqa: BLE001
+            try:
+                if path and os.path.exists(path + ".tmp"):
+                    os.remove(path + ".tmp")
+            except OSError:
+                pass
+            return False
 
     def _poll_territory_load(self, uid: str, path: str, attempt: int) -> None:
         """Wait for the dropped Territory's CT to be shown + decoded (a slow
@@ -4151,6 +4277,8 @@ class MainWindow(QMainWindow):
                     perf_trace.info(f"CT dims {tuple(im.GetDimensions())}")
             except Exception:                            # noqa: BLE001
                 pass
+            if uid:
+                self._territory_record_ct(uid, path)     # B
             # After the corotree's own bottom-bar poll (300 ms steps) settles.
             QTimer.singleShot(
                 700, lambda: self.ct_territory_load(v, path, confirm=False))

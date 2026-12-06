@@ -228,6 +228,53 @@ def save_dicomfolder_options(options: dict) -> None:
 
 
 UI_STATE_PATH = SETTINGS_DIR / "ui_state.json"
+#: series UID (base, no '#…') → the folder its 3-D CT was last opened from
+#: (user 2026-12-06: a CT found by hand must be found again next time)
+CT_LOCATIONS_PATH = SETTINGS_DIR / "ct_locations.json"
+_CT_LOCATIONS_MAX = 300
+
+
+def _ct_loc_key(uid: str) -> str:
+    return (uid or "").split("#", 1)[0].strip()
+
+
+def load_ct_location(uid: str) -> str:
+    """The folder *uid*'s CT was last opened from on this PC, or ''."""
+    key = _ct_loc_key(uid)
+    if not key:
+        return ""
+    try:
+        data = json.loads(CT_LOCATIONS_PATH.read_text(encoding="utf-8"))
+        v = data.get(key) if isinstance(data, dict) else None
+        return v if isinstance(v, str) else ""
+    except (OSError, ValueError):
+        return ""
+
+
+def save_ct_location(uid: str, folder: str) -> None:
+    """Remember *folder* for *uid* (best effort; newest kept last, the
+    oldest dropped beyond _CT_LOCATIONS_MAX). No write when unchanged."""
+    key = _ct_loc_key(uid)
+    if not key or not folder:
+        return
+    try:
+        try:
+            data = json.loads(CT_LOCATIONS_PATH.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                data = {}
+        except (OSError, ValueError):
+            data = {}
+        if data.get(key) == folder:
+            return
+        data.pop(key, None)
+        data[key] = folder
+        while len(data) > _CT_LOCATIONS_MAX:
+            data.pop(next(iter(data)))
+        CT_LOCATIONS_PATH.parent.mkdir(parents=True, exist_ok=True)
+        CT_LOCATIONS_PATH.write_text(
+            json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    except (OSError, TypeError, ValueError):
+        pass
 
 
 def load_ui_state(key: str, default=None):

@@ -202,8 +202,8 @@ check("scan progress: a burst of 1400 steps repaints only a few times "
 from multi_dicomviewer.ui import main_window as mw  # noqa: E402
 src = inspect.getsource(mw.MainWindow.coronary_show_ct)
 check("coronary_show_ct: every folder scan carries series_uid",
-      src.count("case_open_folders(") == 4
-      and src.count("series_uid=series_uid") == 4)
+      src.count("case_open_folders(") == 5
+      and src.count("series_uid=series_uid") == 5)
 lp = inspect.getsource(mw.MainWindow._load_paths)
 check("_load_paths hands series_uid to index_paths",
       "series_uid=series_uid" in lp)

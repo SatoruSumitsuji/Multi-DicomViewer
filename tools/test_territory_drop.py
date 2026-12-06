@@ -74,6 +74,11 @@ class Shell:
     _territory_resolve_link = MainWindow._territory_resolve_link
     _open_territory_file = MainWindow._open_territory_file
     _poll_territory_load = MainWindow._poll_territory_load
+    _territory_hint_ct = staticmethod(MainWindow._territory_hint_ct)
+    _territory_record_ct = MainWindow._territory_record_ct
+
+    def coronary_series_meta(self, uid):
+        return {}                                  # no live folder → no rewrite
 
     def __init__(self):
         self.ready = False
