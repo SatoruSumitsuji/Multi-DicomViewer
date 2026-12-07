@@ -237,6 +237,34 @@ def run(cls, tag):
                   lv_level.landmark_fraction(b))
         check(f"{tag}/{which}: 按分: paging the right → the same 按分 level",
               abs(fb - 1.0) > 0.02 and abs(fa - fb) < 1e-6, (fa, fb))
+        # user 2026-12-07 (Windows @24dfe7f, 按分 still shifted): paged past
+        # the volume edge (beyond the Apex) and back, the centre — the
+        # long-axis pane's cross-section line — stayed a few mm off the
+        # plane, so back at the MV-AoV plane the line was not on the point
+        def gap(v):
+            n = unit(v._frame["A"][2])
+            return float((np.asarray(v._center, float)
+                          - np.asarray(v._pc["A"], float)) @ n)
+
+        for src in (a, b):
+            for _ in range(70):
+                src._wheel("A", -1 if which == "mv" else 1)
+            src._drag("A", 0, 400 if which == "mv" else -400, tool="PAGING")
+            for _ in range(70):
+                src._wheel("A", 1 if which == "mv" else -1)
+            app.processEvents()
+        check(f"{tag}/{which}: paged past the volume edges and back — the "
+              f"cross-section line stays on the plane",
+              abs(gap(a)) < 1e-6 and abs(gap(b)) < 1e-6, (gap(a), gap(b)))
+        a.lv_cosync_set_level_fraction(1.0, silent=False)
+        app.processEvents()
+        check(f"{tag}/{which}: … back at the MV-AoV plane the line is on the "
+              f"MV-AoV point on both",
+              abs(off(a, M_(a))) < 1e-6 and abs(off(b, M_(b))) < 1e-6
+              and float(np.linalg.norm(a._center - M_(a))) < 1e-6
+              and float(np.linalg.norm(b._center - M_(b))) < 1e-6,
+              (off(a, M_(a)), off(b, M_(b)),
+               float(np.linalg.norm(b._center - M_(b)))))
         link.teardown()
         check(f"{tag}/{which}: SyncCT off → back to the Epi long axis",
               not getattr(a, "_sync_lv_axis", False)

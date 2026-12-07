@@ -8552,6 +8552,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             # Page only THIS pane (its image scrolls through slices). The
             # OTHER pane's image stays put; its centreline slides to mark the
             # new slice position (only _center moves, not _pc[other]).
+            mv = self._sync_level_stop(mv)
             self._center = self._center + mv
             self._pc[which] = self._pc[which] + mv
             self._clamp_center()
@@ -8679,6 +8680,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # Wheel up = toward the ▲ apex (same convention as drag-paging).
         d = 1.0 if delta > 0 else -1.0
         mv = n * d * self._paging_sign(which) * min(self._dims)
+        mv = self._sync_level_stop(mv)
         self._center = self._center + mv
         self._pc[which] = self._pc[which] + mv     # page only this pane
         self._clamp_center()
@@ -8756,6 +8758,19 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._sync_pg_debt = dbt
         self._view_initial = False
         self._refresh()
+
+    def _sync_level_stop(self, mv):
+        """SyncCT level link (user 2026-12-07): a paging move *mv* stopped ON
+        the paging line at the volume edge, so the centre (the crosshair =
+        the cross-section line on the long axis) and the paged plane move
+        together. Box-clamping only the centre let the plane run on past the
+        edge, and back at the MV-AoV plane the long-axis cross-section line
+        stayed a few mm off (按分 and mm looked shifted)."""
+        mv = np.asarray(mv, float)
+        if not getattr(self, "_lv_cosync_on", False):
+            return mv
+        return mv * self._sync_line_fraction(
+            np.asarray(self._center, float), mv)
 
     def _sync_line_fraction(self, c0, vec) -> float:
         """Largest t in [0, 1] with c0 + t*vec inside the volume bounds (stop
@@ -8875,7 +8890,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # inside the volume.
         mm = float(mm)
         cur = float((np.asarray(self._center, float) - apex) @ axis)
-        mv = (mm - cur) * axis
+        mv = self._sync_level_stop((mm - cur) * axis)   # stop at the edge
         self._center = np.asarray(self._center, float) + mv
         # BOTH panes follow the level (user 2026-11-23: with Rt shown, only
         # pane A used to move, so the shown short axis stayed and just its
@@ -8892,7 +8907,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._view_initial = False
         self._refresh(lod=True)
         if not silent:
-            self.lv_cosync_level_changed.emit(float(mm))
+            self.lv_cosync_level_changed.emit(float(cur + float(mv @ axis)))
 
     def lv_cosync_level_fraction(self):
         # 按分 between the Apex point (0) and the MV-AoV point (1) (user
