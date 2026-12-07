@@ -2437,8 +2437,10 @@ class MainWindow(QMainWindow):
             b = box.addButton(t(lab), QMessageBox.ButtonRole.AcceptRole)
             b.setEnabled(bool(points_ok.get(w)))
             b.setToolTip(t(
-                "Move each CT so this point is at the image centre (orientation "
-                "and zoom unchanged); the mm level link counts from this point."))
+                "Turn each CT onto its Apex→MV-AoV line (right pane: long axis, "
+                "the line vertical; left pane: short axis ⟂ the line) through "
+                "this point at the image centre; zoom unchanged. The mm level "
+                "link counts from this point."))
             btn[w] = b
         b_redo = box.addButton(t("Re-adjust"), QMessageBox.ButtonRole.RejectRole)
         b_redo.setToolTip(t("Don't start yet — adjust the views by hand, then "

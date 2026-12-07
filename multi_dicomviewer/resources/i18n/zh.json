@@ -908,7 +908,7 @@
   "Modality + date": "模态 + 日期",
   "Move": "移动",
   "Move all images to this sync point": "将所有图像移动到该同步点",
-  "Move each CT so this point is at the image centre (orientation and zoom unchanged); the mm level link counts from this point.": "移动每个 CT，使该点位于图像中央（方向和缩放不变）；层面联动的 mm 从该点起算。",
+  "Turn each CT onto its Apex→MV-AoV line (right pane: long axis, the line vertical; left pane: short axis ⟂ the line) through this point at the image centre; zoom unchanged. The mm level link counts from this point.": "将每个 CT 对准其 Apex→MV-AoV 线（右窗格：长轴，该线垂直；左窗格：垂直于该线的短轴），经过此点并置于图像中央；缩放不变。层面联动的 mm 从此点起算。",
   "Move the crossing onto the LV apex, then press Set.": "将交点移到 LV Apex 上，然后按 Set。",
   "Move to this sync point and fine-tune → ○ to confirm": "移动到该同步点并微调 → ○ 确认",
   "Move {n} file(s) to": "将 {n} 个文件移动到",

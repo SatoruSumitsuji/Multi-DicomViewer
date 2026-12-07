@@ -130,3 +130,61 @@ def set_landmark_offset_mm(v, which: str, mm, silent: bool = False) -> bool:
     v.lv_cosync_set_level_mm(float(lvl) + (float(mm) - cur) / c,
                              silent=silent)
     return True
+
+
+# ---- SyncCT 位置合わせ on an LV point (user 2026-12-07) ---------------------
+# The right pane (B) becomes the long axis with the Apex→MV-AoV line vertical
+# (base up) and the left pane (A) the short axis ⟂ that line through the chosen
+# point, so the level link pages straight along the line between the two
+# points (no tilt between the short-axis plane and the paging direction).
+def axis_frames(v, which: str):
+    """(point, {"A": (u, v, n), "B": (u, v, n)}) for aligning *v* on the
+    *which* ("mv" / "apex") point, or None when a point is missing. The long
+    axis keeps the current right pane's horizontal direction as far as
+    possible (only rotated so the line is vertical)."""
+    A, M = _point(v, "apex"), _point(v, "mv")
+    if A is None or M is None:
+        return None
+    axis = M - A
+    L = float(np.linalg.norm(axis))
+    if L < 1.0:
+        return None
+    axis = axis / L
+    cands = []
+    try:
+        cands.append(np.asarray(v._frame["B"][0], float))
+    except Exception:                                    # noqa: BLE001
+        pass
+    try:
+        cands.append(np.asarray(v._lvv_epi_surf.axis.radial0, float))
+    except Exception:                                    # noqa: BLE001
+        pass
+    cands += [np.array([1.0, 0.0, 0.0]), np.array([0.0, 1.0, 0.0])]
+    r = None
+    for c in cands:
+        c = c - float(c @ axis) * axis
+        nc = float(np.linalg.norm(c))
+        if nc > 0.3:
+            r = c / nc
+            break
+    b = np.cross(axis, r)
+    frames = {
+        # long axis: across = r, up = the line (apex → base)
+        "B": (r.copy(), axis.copy(), np.cross(r, axis)),
+        # short axis, cardiology view (LV right, RV left) like the SAX pane
+        "A": (-r, b, -axis),
+    }
+    P = A if which == "apex" else M
+    return P.copy(), frames
+
+
+def landmark_axis(v):
+    """(apex point, unit Apex→MV-AoV, |MV-AoV − Apex|) or None."""
+    A, M = _point(v, "apex"), _point(v, "mv")
+    if A is None or M is None:
+        return None
+    d = M - A
+    L = float(np.linalg.norm(d))
+    if L < 1.0:
+        return None
+    return A, d / L, L

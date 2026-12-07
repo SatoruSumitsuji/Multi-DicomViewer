@@ -797,7 +797,7 @@
   "Modality + date": "モダリティ + 日付",
   "Move": "移動",
   "Move all images to this sync point": "全画像をこのSync点へ移動",
-  "Move each CT so this point is at the image centre (orientation and zoom unchanged); the mm level link counts from this point.": "それぞれの CT で、この点が画像の中央に来るように画像を移動します（向きとズームはそのまま）。レベル連動の mm はこの点から数えます。",
+  "Turn each CT onto its Apex→MV-AoV line (right pane: long axis, the line vertical; left pane: short axis ⟂ the line) through this point at the image centre; zoom unchanged. The mm level link counts from this point.": "それぞれの CT を自分の Apex→MV-AoV 線に合わせます（右ペイン：長軸でこの線を垂直に、左ペイン：この線に直交する短軸）。この点を通り画像の中央に置きます（ズームはそのまま）。レベル連動の mm はこの点から数えます。",
   "Move the crossing onto the LV apex, then press Set.": "交点を LV 心尖に合わせてから Set を押してください。",
   "Move to this sync point and fine-tune → ○ to confirm": "このSync点へ移動して微調整 → ○ で確定",
   "Move {n} file(s) to": "{n} 件のファイルの移動先",

@@ -7844,9 +7844,17 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         the CoSync level linkage, or None. The along range is the Epi border's
         axial extent when the border mask is available (so paging spans exactly
         apex→base), else a nominal apex..length window."""
+        # Aligned on an LV point (SyncCT 位置合わせ, user 2026-12-07): page
+        # straight along the Apex→MV-AoV line the panes were set up on.
+        lm = None
+        if getattr(self, "_sync_lv_axis", False):
+            from multi_dicomviewer.core import lv_level
+            lm = lv_level.landmark_axis(self)
         epi = getattr(self, "_lvv_epi_surf", None)
         ax = getattr(epi, "axis", None) if epi is not None else None
-        if ax is not None:
+        if lm is not None:
+            apex, axis, length = lm
+        elif ax is not None:
             apex = np.asarray(ax.apex, float)
             axis = np.asarray(ax.axis, float)
             length = float(getattr(ax, "length_mm", 0.0))
@@ -7902,6 +7910,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         broadcasts the level. On entry the reslice centre is snapped onto the
         axis so both peers start on-axis."""
         self._lv_cosync_on = bool(on)
+        if not self._lv_cosync_on:
+            self._sync_lv_axis = False           # SyncCT left: back to Epi axis
         if self._lv_cosync_on:
             lvl = self.lv_cosync_level_mm()
             if lvl is not None:
@@ -8026,6 +8036,43 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         (pan/zoom/rotate/W-L/paging/thickness), never the LV geometry, borders or
         SAX levels (those aren't view-tool ops)."""
         return self._image is not None
+
+    def sync_align_lv_axis(self, which: str) -> bool:
+        """SyncCT 位置合わせ on an LV point (user 2026-12-07): the RIGHT pane
+        (B) becomes the long axis with the Apex→MV-AoV line vertical (base
+        up), the LEFT pane (A) the short axis ⟂ that line through the chosen
+        point (*which* = "mv" / "apex"); the level link then pages along that
+        line. Zoom stays; one undo step. False (nothing changed) when a point
+        is missing or in 2-D — the caller then just centres on the point."""
+        from multi_dicomviewer.core import lv_level
+        if self._image is None or self._mode == "2D":
+            return False
+        fr = lv_level.axis_frames(self, which)
+        if fr is None:
+            return False
+        before = self._view_snapshot()
+        P, frames = fr
+        for k in ("A", "B"):
+            self._frame[k] = tuple(np.asarray(a, float) for a in frames[k])
+            self._cross_ang[k] = 0.0
+        self._center = np.asarray(P, float).copy()
+        self._clamp_center()
+        self._pc = {"A": self._center.copy(), "B": self._center.copy()}
+        self._sync_lv_axis = True
+        self._view_initial = False
+        for k in ("A", "B"):
+            if not self._vr_on.get(k):
+                try:          # no stale in-plane roll: the line reads vertical
+                    self.pane[k].ren.GetActiveCamera().SetViewUp(0.0, 1.0, 0.0)
+                except Exception:                        # noqa: BLE001
+                    pass
+            self._center_camera(k)
+        self._refresh()
+        for k in ("A", "B"):
+            self._redraw_meas(k)
+        self._undo_view(before, self._view_snapshot())
+        self._sync_pg_debt_reset()     # a fresh alignment
+        return True
 
     def sync_center_on(self, point) -> None:
         """SyncCT image alignment: make the 3-D *point* (an LV landmark) the

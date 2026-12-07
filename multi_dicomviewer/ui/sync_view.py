@@ -55,14 +55,23 @@ def point_available(viewers, which: str) -> bool:
 
 
 def center_on_point(viewers, which: str) -> bool:
-    """Image alignment by an LV point: move each CT so its MV-AoV point / Apex
-    point sits at the image centre (and the crosshair centre). Orientation and
-    zoom are left as they are. Returns True when every viewer was moved."""
+    """Image alignment by an LV point (user 2026-12-07): each CT's right pane
+    becomes the long axis with its Apex→MV-AoV line vertical and its left
+    pane the short axis ⟂ that line through its MV-AoV point / Apex point
+    (also the image + crosshair centre); zoom stays. A CT with only that one
+    point (or in 2-D) is just centred on it. Returns True when every viewer
+    was moved."""
     pts = [lv_point(v, which) for v in viewers]
     if not viewers or any(p is None for p in pts):
         return False
     for v, p in zip(viewers, pts):
-        v.sync_center_on(p)
+        aligned = False
+        try:
+            aligned = bool(v.sync_align_lv_axis(which))
+        except Exception:                                # noqa: BLE001
+            aligned = False
+        if not aligned:
+            v.sync_center_on(p)
     return True
 
 

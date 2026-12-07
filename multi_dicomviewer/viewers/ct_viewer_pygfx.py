@@ -8810,9 +8810,17 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
     def _lv_cosync_axis(self):
         """(apex, axis_unit, along_min_mm, along_max_mm) of the LV long axis, or
         None. Range = a nominal apex..Epi-length window."""
+        # Aligned on an LV point (SyncCT 位置合わせ, user 2026-12-07): page
+        # straight along the Apex→MV-AoV line the panes were set up on.
+        lm = None
+        if getattr(self, "_sync_lv_axis", False):
+            from multi_dicomviewer.core import lv_level
+            lm = lv_level.landmark_axis(self)
         epi = getattr(self, "_lvv_epi_surf", None)
         ax = getattr(epi, "axis", None) if epi is not None else None
-        if ax is not None:
+        if lm is not None:
+            apex, axis, length = lm
+        elif ax is not None:
             apex = np.asarray(ax.apex, float)
             axis = np.asarray(ax.axis, float)
             length = float(getattr(ax, "length_mm", 0.0))
@@ -8839,6 +8847,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
 
     def set_lv_cosync_on(self, on: bool) -> None:
         self._lv_cosync_on = bool(on)
+        if not self._lv_cosync_on:
+            self._sync_lv_axis = False           # SyncCT left: back to Epi axis
 
     def lv_cosync_length_mm(self):
         info = self._lv_cosync_axis()
@@ -8922,6 +8932,36 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         cur = self.lv_cosync_level_mm()
         if cur is not None:
             self.lv_cosync_set_level_mm(cur + dmm)
+
+    def sync_align_lv_axis(self, which: str) -> bool:
+        """SyncCT 位置合わせ on an LV point (user 2026-12-07): the RIGHT pane
+        (B) becomes the long axis with the Apex→MV-AoV line vertical (base
+        up), the LEFT pane (A) the short axis ⟂ that line through the chosen
+        point (*which* = "mv" / "apex"); the level link then pages along that
+        line. Zoom stays; one undo step. False (nothing changed) when a point
+        is missing or in 2-D — the caller then just centres on the point."""
+        from multi_dicomviewer.core import lv_level
+        if self._vol is None or self._mode == "2D":
+            return False
+        fr = lv_level.axis_frames(self, which)
+        if fr is None:
+            return False
+        before = self._view_snapshot()
+        P, frames = fr
+        for k in ("A", "B"):
+            self._frame[k] = tuple(np.asarray(a, float) for a in frames[k])
+            self._cross_ang[k] = 0.0
+            self._roll[k] = 0.0       # no stale in-plane roll: line vertical
+        self._center = np.asarray(P, float).copy()
+        self._clamp_center()
+        self._pc = {"A": self._center.copy(), "B": self._center.copy()}
+        self._pan = {"A": np.zeros(2), "B": np.zeros(2)}
+        self._sync_lv_axis = True
+        self._view_initial = False
+        self._refresh()
+        self._undo_view(before, self._view_snapshot())
+        self._sync_pg_debt_reset()     # a fresh alignment
+        return True
 
     def sync_center_on(self, point) -> None:
         """SyncCT image alignment: make the 3-D *point* (an LV landmark) the

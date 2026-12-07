@@ -166,10 +166,14 @@ for which, pa, pb in (("mv", mv_a, mv_b), ("apex", apex_a, apex_b)):
         fp = cam.GetFocalPoint()
         check(f"{which}: {nm} camera centred on it (no pan)",
               abs(fp[0]) < 1e-6 and abs(fp[1]) < 1e-6, fp)
-        check(f"{which}: {nm} orientation unchanged",
-              all(np.allclose(np.asarray(v._frame[k][i], float),
-                              frames_before[id(v)][k][i], atol=1e-9)
-                  for k in ("A", "B") for i in range(3)))
+        # user 2026-12-07: turned onto ITS Apex→MV-AoV line (right pane
+        # long axis upright, left short axis ⟂ it) — test_syncct_align_axis
+        _ln = v._lv_valves["mitral"][0] - v._lv_apex
+        _ln = _ln / np.linalg.norm(_ln)
+        check(f"{which}: {nm} turned onto its Apex→MV-AoV line",
+              float(np.asarray(v._frame["B"][1], float) @ _ln) > 1 - 1e-9
+              and abs(abs(float(np.asarray(v._frame["A"][2], float) @ _ln))
+                      - 1) < 1e-9)
         check(f"{which}: {nm} zoom unchanged",
               abs(cam.GetParallelScale() - ps_before[id(v)]) < 1e-6)
 

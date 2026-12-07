@@ -908,7 +908,7 @@
   "Modality + date": "Modalidad + fecha",
   "Move": "Mover",
   "Move all images to this sync point": "Mover todas las imágenes a este punto de sincronización",
-  "Move each CT so this point is at the image centre (orientation and zoom unchanged); the mm level link counts from this point.": "Mueve cada TC para que este punto quede en el centro de la imagen (orientación y zoom sin cambios); el enlace de nivel en mm cuenta desde este punto.",
+  "Turn each CT onto its Apex→MV-AoV line (right pane: long axis, the line vertical; left pane: short axis ⟂ the line) through this point at the image centre; zoom unchanged. The mm level link counts from this point.": "Orienta cada TC sobre su línea Ápex→MV-AoV (panel derecho: eje largo con la línea vertical; panel izquierdo: eje corto ⟂ a la línea) pasando por este punto en el centro de la imagen; el zoom no cambia. El enlace de nivel en mm cuenta desde este punto.",
   "Move the crossing onto the LV apex, then press Set.": "Mueva el cruce al apex del LV y pulse Set.",
   "Move to this sync point and fine-tune → ○ to confirm": "Mover a este punto de sincronización y ajustar con precisión → ○ para confirmar",
   "Move {n} file(s) to": "Mover {n} archivo(s) a",
