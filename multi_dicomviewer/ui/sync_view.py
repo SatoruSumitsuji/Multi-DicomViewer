@@ -125,8 +125,30 @@ class SyncViewLink(QObject):
             pass
         finally:
             self._syncing = False
+        if self._level_on and self._moves_level(kind, params):
+            # user 2026-12-07: a gesture that can change the short-axis level
+            # (the long-axis pane's cross-section line dragged, a recentre, a
+            # paging of the long-axis pane, a tilt …) was mirrored as the SAME
+            # mm, so in 按分 the pair drifted apart (and stayed apart back at
+            # the MV-AoV plane). Re-match the level by 按分 / mm afterwards.
+            try:
+                lvl = self._v[src].lv_cosync_level_mm()
+            except Exception:                            # noqa: BLE001
+                lvl = None
+            if lvl is not None:
+                self._on_level(src, float(lvl))
         if not self._restoring:                 # coalesce this gesture's emits
             self._settle.start()
+
+    @staticmethod
+    def _moves_level(kind: str, params) -> bool:
+        """True for a mirrored op that may move the short-axis level (not a
+        pure zoom / pan / W-L / slab / roll)."""
+        if kind in ("cross", "recenter", "page_mm", "wheel"):
+            return True
+        if kind == "drag":
+            return (params or {}).get("tool") in ("ROTATE", "PAGING")
+        return False
 
     # -- paired-snapshot undo / redo (method A) --------------------------
     def _snap_pair(self):

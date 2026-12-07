@@ -93,6 +93,8 @@ def set_landmark_fraction(v, frac, silent: bool = False) -> bool:
     lvl = v.lv_cosync_level_mm()
     if lvl is None:
         return False
+    if abs(want - cur) < 1e-6:                  # already there: no re-slice
+        return True
     # the level moves the centre ALONG the axis; each plane slides along its
     # own normal by (n·axis) per mm, so this lands the plane exactly
     v.lv_cosync_set_level_mm(float(lvl) + (want - cur) / c, silent=silent)
@@ -127,6 +129,8 @@ def set_landmark_offset_mm(v, which: str, mm, silent: bool = False) -> bool:
     if lvl is None:
         return False
     cur = float((p - P) @ n)
+    if abs(float(mm) - cur) < 1e-6:             # already there: no re-slice
+        return True
     v.lv_cosync_set_level_mm(float(lvl) + (float(mm) - cur) / c,
                              silent=silent)
     return True

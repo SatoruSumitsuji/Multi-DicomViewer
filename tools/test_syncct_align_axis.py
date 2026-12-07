@@ -237,6 +237,52 @@ def run(cls, tag):
                   lv_level.landmark_fraction(b))
         check(f"{tag}/{which}: 按分: paging the right → the same 按分 level",
               abs(fb - 1.0) > 0.02 and abs(fa - fb) < 1e-6, (fa, fb))
+        # user 2026-12-07 (Windows @bb29041, shifted within the heart too):
+        # dragging the long-axis pane's cross-section line (or a recentre)
+        # was mirrored as the same mm, not by 按分 / mm level
+        def line_drag(v, dv):          # the source gesture + its SyncCT emit
+            v._sync_view_applying = True
+            v.apply_cross_delta("B", 0.0, dv, 0.0)
+            v._sync_view_applying = False
+            v.sync_view_op.emit("cross", {"which": "B", "du": 0.0, "dv": dv,
+                                          "dang": 0.0, "mode": "move"})
+            app.processEvents()
+
+        for frac_mode in (True, False):
+            link.set_level_fraction(frac_mode)
+            a.lv_cosync_set_level_fraction(1.0, silent=False)
+            app.processEvents()
+            nm = "按分" if frac_mode else "mm"
+            for src in (a, b):
+                dst = b if src is a else a
+                for dv in (-20.0, 7.0):
+                    line_drag(src, dv)
+                    if frac_mode:
+                        fs, fd = (lv_level.landmark_fraction(src),
+                                  lv_level.landmark_fraction(dst))
+                        ok = abs(fs - fd) < 1e-6 and abs(fs - 1.0) > 0.05
+                    else:
+                        fs = lv_level.landmark_offset_mm(src, link.mm_ref)
+                        fd = lv_level.landmark_offset_mm(dst, link.mm_ref)
+                        ok = abs(fs - fd) < 1e-6 and abs(fs) > 1.0
+                    check(f"{tag}/{which}: {nm}: the long-axis cross-section "
+                          f"line dragged {dv:+.0f} mm on the "
+                          f"{'left' if src is a else 'right'} → the same "
+                          f"{nm} level on both", ok, (fs, fd))
+                    check(f"{tag}/{which}: {nm}: … the peer's line stays on "
+                          f"its plane", abs(float(
+                              (np.asarray(dst._center) - dst._pc["A"])
+                              @ unit(dst._frame["A"][2]))) < 1e-6)
+        link.set_level_fraction(True)
+        line_drag(a, -15.0)
+        a.lv_cosync_set_level_fraction(1.0, silent=False)   # paged back up
+        app.processEvents()
+        check(f"{tag}/{which}: 按分: line dragged, paged back to the MV-AoV "
+              f"plane → both on their MV-AoV point",
+              float(np.linalg.norm(a._center - M_(a))) < 1e-6
+              and float(np.linalg.norm(b._center - M_(b))) < 1e-6,
+              float(np.linalg.norm(b._center - M_(b))))
+
         # user 2026-12-07 (Windows @24dfe7f, 按分 still shifted): paged past
         # the volume edge (beyond the Apex) and back, the centre — the
         # long-axis pane's cross-section line — stayed a few mm off the

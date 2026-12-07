@@ -379,6 +379,10 @@ check("volume edge: a fresh alignment clears the debt",
 # double-click recentre is mirrored (same in-plane move, image recentred)
 for v in (c, d):
     mid(v)
+# a level-moving op re-matches the short-axis level (user 2026-12-07), so
+# start from a level-matched pair: an in-plane recentre then keeps it
+link.set_level_fraction(link.level_fraction)
+app.processEvents()
 cc0, dc0 = c._center.copy(), d._center.copy()
 cw, ch = c.pane["A"].canvas.width(), c.pane["A"].canvas.height()
 c._gesture_moved = False
