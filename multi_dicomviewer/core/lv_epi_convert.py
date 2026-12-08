@@ -85,6 +85,35 @@ def _resample(samples, top: float):
     return lv, np.interp(lv, arr[:, 0], arr[:, 1])
 
 
+def tent_model(rings, ax: LVAxis, apex, point, n: int, top: float):
+    """A new Epi LVModel (tent form, *n* planes) from the ring stack *rings*
+    (world points) cut by the long-axis planes of *ax*: each plane's two walls
+    are kept apical of the level *top*, resampled, and joined
+    point -> wall A -> apex -> wall B -> point. None if fewer than 3 planes."""
+    apex = np.asarray(apex, float).reshape(3)
+    point = np.asarray(point, float).reshape(3)
+    m = LVModel(n_planes=n)
+    m.epi_axis = ax
+    m.axis = ax
+    m.epi_tent = True
+    m.set_apex_point("epi", apex)
+    for phi in m.plane_angles():
+        e_s = np.asarray(ax.meridian_dir(phi), float)
+        walls = []
+        for samples, sign in zip(_plane_walls(rings, ax, phi), (1.0, -1.0)):
+            res = _resample(samples, top)
+            if res is None:
+                break
+            lv, r = res
+            walls.append(apex + lv[:, None] * ax.axis + sign * r[:, None] * e_s)
+        if len(walls) != 2:
+            continue
+        poly = np.vstack([point[None], walls[0][::-1], apex[None], walls[1],
+                          point[None]])
+        m.set_long_axis_contour(phi, poly, which="epi")
+    return m if len(m.epi_contours) >= 3 else None
+
+
 def convert(data, apex, axis_dir, radial0, point, n_planes):
     """Convert the old EpiLv dict *data* to the tent form on the axis
     (*apex*, *axis_dir*, *radial0*) closing at the MV-AoV *point*.
@@ -108,26 +137,8 @@ def convert(data, apex, axis_dir, radial0, point, n_planes):
     if data.get("endo_planes"):
         n = old.n_planes                            # keep the Endo planes valid
     rings = [np.asarray(surf.ring_world(k), float) for k in range(len(surf.along))]
-    m = LVModel(n_planes=n)
-    m.epi_axis = ax
-    m.axis = ax
-    m.epi_tent = True
-    m.set_apex_point("epi", apex)
-    for phi in m.plane_angles():
-        e_s = np.asarray(ax.meridian_dir(phi), float)
-        walls = []
-        for samples, sign in zip(_plane_walls(rings, ax, phi), (1.0, -1.0)):
-            res = _resample(samples, top)
-            if res is None:
-                break
-            lv, r = res
-            walls.append(apex + lv[:, None] * ax.axis + sign * r[:, None] * e_s)
-        if len(walls) != 2:
-            continue
-        poly = np.vstack([point[None], walls[0][::-1], apex[None], walls[1],
-                          point[None]])
-        m.set_long_axis_contour(phi, poly, which="epi")
-    if len(m.epi_contours) < 3:
+    m = tent_model(rings, ax, apex, point, n, top)
+    if m is None:
         return None, "the old Epi border does not reach the new long-axis planes"
     out = {k: v for k, v in data.items() if k not in _STALE_KEYS}
     nd = m.to_dict()

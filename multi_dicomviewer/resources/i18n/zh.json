@@ -2399,5 +2399,13 @@
   "📏 Measure": "📏 测量",
   "📏 計測中（視点操作は Alt）": "📏 测量中（视角操作请按 Alt）",
   "🔍 拡大": "🔍 放大",
-  "🖼 Thumbnails": "🖼 缩略图"
+  "🖼 Thumbnails": "🖼 缩略图",
+  "Copy Ref Epi Data": "复制参考 Epi 数据",
+  "Start this phase's Epi from the Epi of ANOTHER phase (its EpiLv.json): set this phase's MV-AoV point and Apex point first. The reference surface is carried onto this phase's long axis in proportion to the apex → MV-AoV point length, cut on this phase's planes, then the HU + spline correction runs. Not saved until you Save.": "以另一时相的 Epi（其 EpiLv.json）作为本时相 Epi 的起点：请先设置本时相的 MV-AoV 点和 Apex 点。参考 Epi 面按心尖 → MV-AoV 点长度的比例映射到本时相的长轴，在本时相的断面上重新切割，然后执行 HU + 样条校正。在 Save 之前不会保存。",
+  "先にこのフェーズで MV-AoV Set と Apex Set をしてください。": "请先在本时相设置 MV-AoV 点（MV-AoV Set）和 Apex 点（Apex Set）。",
+  "今の Epi 線を参照フェーズの Epi で置き換えますか？（今の Epi 線は消えます）": "用参考时相的 Epi 替换当前的 Epi 线吗？（当前的 Epi 线将被删除）",
+  "このファイルには Epi 線がありません。": "此文件中没有 Epi 线。",
+  "参照ファイルの CT ボリュームの格子が今の CT と違います（{d}）。Epi 線がずれる可能性があります。続けますか？": "参考文件的 CT 体数据网格与当前 CT 不同（{d}）。Epi 线可能会错位。是否继续？",
+  "コピーできませんでした: {e}": "无法复制：{e}",
+  "参照フェーズの Epi を按分でこのフェーズの長軸にコピーし、HU＋スプライン補正をかけました（長さ比 {r:.2f}、まだ保存していません）。HU 差の小さい下壁と基部を中心に確認・修正してから Calc Vol → Save してください。": "已将参考时相的 Epi 按长度比例复制到本时相的长轴，并执行了 HU + 样条校正（长度比 {r:.2f}，尚未保存）。请重点检查并修正 HU 差较小的下壁和心底部，然后 Calc Vol → Save。"
 }

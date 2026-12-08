@@ -1673,5 +1673,7 @@
   "（補正済みの {s} 点はそのまま）": "（補正済みの {s} 点はそのまま）",
   "📋 Tree": "📋 ツリー",
   "📏 Measure": "📏 計測",
-  "🖼 Thumbnails": "🖼 サムネイル"
+  "🖼 Thumbnails": "🖼 サムネイル",
+  "Copy Ref Epi Data": "Copy Ref Epi Data",
+  "Start this phase's Epi from the Epi of ANOTHER phase (its EpiLv.json): set this phase's MV-AoV point and Apex point first. The reference surface is carried onto this phase's long axis in proportion to the apex → MV-AoV point length, cut on this phase's planes, then the HU + spline correction runs. Not saved until you Save.": "別フェーズの Epi（その EpiLv.json）からこのフェーズの Epi を始めます。先にこのフェーズの MV-AoV点 と Apex点 を設定してください。参照の Epi 面をこのフェーズの長軸に按分（Apex → MV-AoV点 の長さ比）で写し、このフェーズの断面で切り直してから HU＋スプライン補正をかけます。Save するまで保存されません。"
 }

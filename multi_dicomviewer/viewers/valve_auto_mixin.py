@@ -496,6 +496,88 @@ class ValveAutoMixin:
                               "います。Blood/Endo は変換後の Epi で作り直してください。")
         QMessageBox.information(self.window(), t("Epi"), msg)
 
+    # ----------------- Copy Ref Epi Data (another phase's Epi as the start)
+    def _lv_copy_ref_epi(self, *args, path=None) -> bool:
+        """Copy Ref Epi Data (user 2026-12-08): the Epi saved for ANOTHER phase
+        (its EpiLv.json) becomes this phase's starting Epi — the reference
+        surface is carried onto this phase's long axis (Apex → MV-AoV point)
+        by 按分, cut on this phase's planes (core.lv_epi_transfer), then
+        HU＋スプライン補正 runs (the normal search width). Left unsaved.
+        Returns True when the Epi was replaced."""
+        from PyQt6.QtWidgets import QFileDialog, QMessageBox
+        import json
+        from multi_dicomviewer.core import lv_epi_transfer as tr
+        from multi_dicomviewer.core.lv_measure import LVModel
+        from multi_dicomviewer.core.settings import lv_epi_n_planes
+        title = t("Copy Ref Epi Data")
+        if getattr(self, "_vol", None) is None:      # (the Mac viewer has no _image)
+            return False
+        apex = getattr(self, "_lv_apex", None)
+        point = self._lv_mvaov_point() if self._lv_mvaov_on() else None
+        axinfo = (self._lv_long_axis_from_apex(np.asarray(apex, float))
+                  if (apex is not None and point is not None) else None)
+        if axinfo is None:
+            QMessageBox.information(self.window(), title, t(
+                "先にこのフェーズで MV-AoV Set と Apex Set をしてください。"))
+            return False
+        if getattr(self, "_lv", None) is not None and self._lv_pass_has_border("epi"):
+            if QMessageBox.question(
+                    self.window(), title,
+                    t("今の Epi 線を参照フェーズの Epi で置き換えますか？"
+                      "（今の Epi 線は消えます）")) != QMessageBox.StandardButton.Yes:
+                return False
+        if path is None:
+            path, _ = QFileDialog.getOpenFileName(
+                self.window(), title, self._lv_save_dir(),
+                "Epi LV (*.EpiLv.json);;JSON (*.json)")
+            if not path:
+                return False
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+        except Exception as exc:                        # noqa: BLE001
+            QMessageBox.warning(self.window(), title,
+                                t("Load failed: {err}", err=str(exc)))
+            return False
+        if not tr.has_epi(data):
+            QMessageBox.warning(self.window(), title,
+                                t("このファイルには Epi 線がありません。"))
+            return False
+        diff = tr.geometry_mismatch(data, self._vol.shape, self._dims)
+        if diff and QMessageBox.question(
+                self.window(), title,
+                t("参照ファイルの CT ボリュームの格子が今の CT と違います（{d}）。"
+                  "Epi 線がずれる可能性があります。続けますか？", d=diff)) \
+                != QMessageBox.StandardButton.Yes:
+            return False
+        out, err = tr.transfer(data, np.asarray(apex, float), axinfo[0],
+                               axinfo[1], point, lv_epi_n_planes())
+        if out is None:
+            QMessageBox.warning(self.window(), title,
+                                t("コピーできませんでした: {e}", e=err))
+            return False
+        self._lv_stamp_axis_def(out)
+        model = LVModel.from_dict(out)
+        self._lv_remember_dir(path)
+        # SAX entry runs HU＋スプライン補正; its own popup is muted here — the
+        # one notice below says so (no two dialogs in a row).
+        self._lvv_prompt = lambda *_a, **_k: None
+        try:
+            self._lv_apply_model(model)
+            if self._lv is not None and not self._lv["model"].epi_hu_done:
+                self._lv_hu_snap_epi(auto=True)
+        finally:
+            del self._lvv_prompt             # back to the class method
+        self._lv_dirty = True                # a new Epi: not saved yet
+        if isinstance(getattr(self, "_lv_saved_sig", None), dict):
+            self._lv_saved_sig.pop("epi", None)
+        QMessageBox.information(self.window(), title, t(
+            "参照フェーズの Epi を按分でこのフェーズの長軸にコピーし、HU＋スプライン"
+            "補正をかけました（長さ比 {r:.2f}、まだ保存していません）。HU 差の小さい"
+            "下壁と基部を中心に確認・修正してから Calc Vol → Save してください。",
+            r=float(out.get("copied_from", {}).get("length_ratio", 1.0))))
+        return True
+
     def _lv_mvaov_normal(self, point, apex=None):
         """apex → point (the long-axis direction) as the degenerate plane's
         normal; the AoV normal when there is no apex."""

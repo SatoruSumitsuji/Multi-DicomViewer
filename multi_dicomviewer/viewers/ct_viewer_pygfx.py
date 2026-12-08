@@ -14605,6 +14605,15 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._lv_save_btn.clicked.connect(self._lv_save)
         self._lv_load_btn = FitButton(t("Load"))
         self._lv_load_btn.clicked.connect(self._lv_load)
+        self._lv_copyref_btn = FitButton(t("Copy Ref Epi Data"))
+        self._lv_copyref_btn.setHelpToolTip(t(
+            "Start this phase's Epi from the Epi of ANOTHER phase (its "
+            "EpiLv.json): set this phase's MV-AoV point and Apex point first. "
+            "The reference surface is carried onto this phase's long axis in "
+            "proportion to the apex → MV-AoV point length, cut on this phase's "
+            "planes, then the HU + spline correction runs. Not saved until you "
+            "Save."))
+        self._lv_copyref_btn.clicked.connect(self._lv_copy_ref_epi)
         # Fit MV: converge the Epi border to the (updated) MV plane — drop points
         # on the left-atrium side and snap the two basal ends onto the MV line.
         self._lv_fit_mv_btn = FitButton(t("Fit MV"))
@@ -14648,6 +14657,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._lv_exit_btn.clicked.connect(self._lv_submode_exit)
         # (user 2026-12-04) Draw, Save, Load, Exit first; Fit MV hidden
         for b in (self._lv_epi_draw_btn, self._lv_save_btn, self._lv_load_btn,
+                  self._lv_copyref_btn,
                   self._lv_exit_btn, self._lv_husnap_btn, self._lv_saxspl_btn,
                   self._lv_redo_btn,
                   self._lv_region_btn, self._lv_border_btn,
@@ -14781,7 +14791,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         for b in (self._lv_epi_draw_btn, self._lv_prev_btn, self._lv_next_btn,
                   self._lv_redo_btn, self._lv_save_btn, self._lv_stl_btn,
                   self._lv_load_btn, self._lv_exit_btn, self._lv_fit_mv_btn,
-                  self._lv_husnap_btn, self._lv_saxspl_btn):
+                  self._lv_husnap_btn, self._lv_saxspl_btn,
+                  self._lv_copyref_btn):
             b.setStyleSheet(self._BTN_DIS)
         self._lv_bar_btns = [
             self._lv_setaxis_btn, self._lv_trace_btn, self._lv_prev_btn,
@@ -17922,6 +17933,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         endo_btn.setEnabled(True)
         epi_btn.setEnabled(True)
         self._lv_load_btn.setEnabled(True)
+        self._lv_copyref_btn.setEnabled(True)
         if lv is None:                                # not in LV mode
             for b in (endo_btn, epi_btn, setax, trace):
                 b.setStyleSheet(self._BTN_DIS)       # :disabled → grey on macOS
@@ -20533,6 +20545,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 ("endo_ml" if pas == "endo" else "epi_ml"): float(vv),
                 "myo_ml": (None if self._lv.get("vol_myo_ml") is None
                            else float(self._lv["vol_myo_ml"]))}
+        data["vol_geom"] = {                 # Copy Ref Epi: the grid check
+            "shape": [int(s) for s in self._vol.shape],
+            "spacing": [float(x) for x in self._dims]}
         self._lv_stamp_axis_def(data)        # apex→MV-centre long-axis marker
         try:
             with open(path, "w", encoding="utf-8") as f:

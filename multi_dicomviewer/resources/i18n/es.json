@@ -2399,5 +2399,13 @@
   "📏 Measure": "📏 Medir",
   "📏 計測中（視点操作は Alt）": "📏 Midiendo (Alt para manipular la vista)",
   "🔍 拡大": "🔍 Zoom",
-  "🖼 Thumbnails": "🖼 Miniaturas"
+  "🖼 Thumbnails": "🖼 Miniaturas",
+  "Copy Ref Epi Data": "Copiar Epi de referencia",
+  "Start this phase's Epi from the Epi of ANOTHER phase (its EpiLv.json): set this phase's MV-AoV point and Apex point first. The reference surface is carried onto this phase's long axis in proportion to the apex → MV-AoV point length, cut on this phase's planes, then the HU + spline correction runs. Not saved until you Save.": "Inicia el Epi de esta fase a partir del Epi de OTRA fase (su EpiLv.json): primero fije el punto MV-AoV y el punto Apex de esta fase. La superficie de referencia se traslada al eje largo de esta fase en proporción a la longitud ápex → punto MV-AoV, se corta en los planos de esta fase y luego se aplica la corrección HU + spline. No se guarda hasta pulsar Save.",
+  "先にこのフェーズで MV-AoV Set と Apex Set をしてください。": "Primero fije el punto MV-AoV (MV-AoV Set) y el punto Apex (Apex Set) de esta fase.",
+  "今の Epi 線を参照フェーズの Epi で置き換えますか？（今の Epi 線は消えます）": "¿Reemplazar el borde Epi actual por el Epi de la fase de referencia? (El borde Epi actual se descarta.)",
+  "このファイルには Epi 線がありません。": "Este archivo no tiene borde Epi.",
+  "参照ファイルの CT ボリュームの格子が今の CT と違います（{d}）。Epi 線がずれる可能性があります。続けますか？": "La rejilla del volumen TC del archivo de referencia difiere de esta TC ({d}). El borde Epi puede no coincidir. ¿Continuar?",
+  "コピーできませんでした: {e}": "No se pudo copiar: {e}",
+  "参照フェーズの Epi を按分でこのフェーズの長軸にコピーし、HU＋スプライン補正をかけました（長さ比 {r:.2f}、まだ保存していません）。HU 差の小さい下壁と基部を中心に確認・修正してから Calc Vol → Save してください。": "Se copió el Epi de la fase de referencia al eje largo de esta fase en proporción a la longitud y se aplicó la corrección HU + spline (relación de longitud {r:.2f}; aún sin guardar). Revíselo y corríjalo —sobre todo la pared inferior (poca diferencia de HU) y la base— y luego Calc Vol → Save."
 }

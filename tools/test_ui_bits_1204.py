@@ -107,9 +107,10 @@ for nm, src in (("ct_viewer", VSRC), ("ct_viewer_pygfx", MSRC)):
                   src, re.S)
     names = re.findall(r"self\.(_lv_\w+_btn)", "self._lv_epi_draw_btn, "
                        + (m.group(1) if m else ""))
-    check(f"{nm}: Epi row starts Draw, Save, Load, Exit",
-          names[:4] == ["_lv_epi_draw_btn", "_lv_save_btn", "_lv_load_btn",
-                        "_lv_exit_btn"], names)
+    # (2026-12-08: Copy Ref Epi Data sits with Load — Load / Copy Ref)
+    check(f"{nm}: Epi row starts Draw, Save, Load, Copy Ref, Exit",
+          names[:5] == ["_lv_epi_draw_btn", "_lv_save_btn", "_lv_load_btn",
+                        "_lv_copyref_btn", "_lv_exit_btn"], names)
     check(f"{nm}: Fit MV not in the row's list, hidden",
           "_lv_fit_mv_btn" not in names
           and "self._lv_fit_mv_btn.setVisible(False)" in src)
