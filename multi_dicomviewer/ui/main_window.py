@@ -1356,20 +1356,14 @@ class MainWindow(QMainWindow):
         self._use_seq = 0
         self._pane_touch: dict[ViewerPane, int] = {}
         self._live_cap = self._load_live_caps()   # {Modality: live-at-once cap}
-        # Per-modality RAW-volume memory budget (bytes) for LIVE panes. The
-        # count cap alone treats a 200-slice CT the same as a 640-slice
-        # 0.25 mm one (~0.7 GB) — so a high cap (e.g. CT=4) lets several huge
-        # volumes go live at once and the GPU/VTK build of the newest exhausts
-        # memory → black CT. This budget demotes the oldest live volume(s) when
-        # the live total (incl. the incoming one) would exceed it, so small
-        # series still use the full count cap while big ones can't pile up.
-        # Actual footprint ≈ 2-3× the raw bytes (numpy + VTK float copy).
-        # The CT budget SCALES with the user's CT count cap: raising the cap to
-        # 2 (e.g. LVEF MD+ES side by side) is an explicit "I want two live CTs"
-        # signal, so ~one-big-CT worth of budget per allowed pane — otherwise a
-        # 1.1 GB budget froze the first CT the moment the second big one loaded
-        # even though the count cap allowed two.
-        self._live_bytes_budget = self._ct_budget_for_cap()
+        # ONE memory budget (bytes of estimated RAM) for EVERY live pane — CT,
+        # angio, IVUS together (user 2026-12-09: the limit is the amount of
+        # image data, not the number of studies — a 150-slice LV CT is a third
+        # of a 500-slice one). Settings → 表示数とメモリ; auto = a share of the
+        # PC's RAM (core.mem_budget). Over it, the least-recently-used live
+        # panes become memory-light stills. The CT COUNT cap stays (each live
+        # 3DCT holds GL render windows — too many go black, whatever the RAM).
+        self._mem_budget = settings.mem_budget_bytes()
 
         self._grid_host = QWidget()
         self._grid = QGridLayout(self._grid_host)
@@ -8465,18 +8459,58 @@ class MainWindow(QMainWindow):
         # gated behind an explicit warning in the Settings dialog when they raise
         # it to ≥2. Over-cap panes still fall back to a memory-light still, and
         # _free_live_for_incoming + the memory budget still protect against huge
-        # volumes piling up. XA (plain-Qt canvas) is unchanged.
-        return {Modality.CT: caps["CT"], Modality.XA: caps["XA"]}
+        # volumes piling up. Angio / IVUS (plain-Qt canvas, no GL) have no
+        # count cap any more (2026-12-09) — the memory budget alone limits them.
+        return {Modality.CT: caps["CT"]}
 
-    #: Raw-bytes budget per allowed live CT (≈ one big CT + headroom).
-    _CT_BUDGET_PER = 1_100_000_000
+    @staticmethod
+    def _pane_mem(p) -> int:
+        """Estimated RAM (bytes) of *p*'s live series (core.mem_budget)."""
+        return int(getattr(p, "_volume_bytes", 0) or 0)
 
-    def _ct_budget_for_cap(self) -> dict:
-        """Live-volume memory budget, with the CT budget scaled by the CT count
-        cap so a user who raised the cap actually gets that many live CTs."""
-        ct_cap = int(self._live_cap.get(Modality.CT, 1) or 1)
-        return {Modality.CT: self._CT_BUDGET_PER * max(1, ct_cap),
-                Modality.XA: 2_000_000_000}
+    def _live_panes(self, exclude=None) -> list:
+        """Live panes (any modality, not loading), least-recently-used first."""
+        out = [p for p in self._panes
+               if p is not exclude and self._pane_live_modality(p) is not None
+               and p not in self._loads]
+        out.sort(key=lambda p: self._pane_touch.get(p, 0))
+        return out
+
+    def _fit_mem_budget(self, incoming: int = 0, exclude=None,
+                        keep=None) -> bool:
+        """Demote the least-recently-used live panes (any modality; never
+        *keep* / *exclude* nor a pane mid-LV-analysis) until the live total
+        plus *incoming* bytes fits the memory budget. False when it still
+        does not fit (only protected panes are left) — the status bar says so."""
+        budget = int(getattr(self, "_mem_budget", 0) or 0)
+        if budget <= 0:
+            return True
+        live = self._live_panes(exclude=exclude)
+        total = int(incoming) + sum(self._pane_mem(p) for p in live)
+        for p in list(live):
+            if total <= budget:
+                break
+            if p is keep or self._pane_lv_busy(p):
+                continue
+            mem = self._pane_mem(p)
+            if p.demote_to_still(getattr(p, "_series_ref", None)):
+                total -= mem
+        if total > budget:
+            msg = t("表示中の画像がメモリ予算（{b:.1f} GB）を超えています（推定 "
+                    "{u:.1f} GB）。解析中の 3DCT は自動で静止画にできません。",
+                    b=budget / 1024 ** 3, u=total / 1024 ** 3)
+
+            def _show():
+                try:
+                    self.statusBar().showMessage(msg, 15000)
+                except Exception:                        # noqa: BLE001
+                    pass
+            _show()
+            # …and again once the load in progress has posted its own
+            # "Loaded …" line, so the warning is what stays on screen.
+            QTimer.singleShot(0, _show)
+            return False
+        return True
 
     def _touch_pane(self, pane: ViewerPane) -> None:
         """Stamp *pane* as most-recently-used on the LRU clock."""
@@ -8510,6 +8544,8 @@ class MainWindow(QMainWindow):
         is never demoted, nor is a pane mid-LV-analysis. A pane with a load in
         flight is left alone."""
         for mod, cap in self._live_cap.items():
+            if not cap:
+                continue
             live = [p for p in self._panes
                     if self._pane_live_modality(p) == mod
                     and p not in self._loads]
@@ -8525,6 +8561,7 @@ class MainWindow(QMainWindow):
                     continue                      # protect the active LV session
                 if p.demote_to_still(getattr(p, "_series_ref", None)):
                     live.remove(p)
+        self._fit_mem_budget(keep=keep)           # …and the memory budget
 
     def _free_live_for_incoming(self, incoming_pane: ViewerPane,
                                 modality, incoming_bytes: int = 0) -> None:
@@ -8563,14 +8600,10 @@ class MainWindow(QMainWindow):
         if cap:                                  # count cap: leave room for one
             while len(others) > cap - 1 and _demote_oldest():
                 pass
-        budget = self._live_bytes_budget.get(modality)
-        if budget:                               # memory budget (raw volume)
-            def _live_total() -> int:
-                return (int(incoming_bytes)
-                        + sum(int(getattr(p, "_volume_bytes", 0))
-                              for p in others))
-            while others and _live_total() > budget and _demote_oldest():
-                pass
+        # The memory budget is shared by every live pane (any modality):
+        # *incoming_bytes* is the incoming series' estimated RAM.
+        self._fit_mem_budget(incoming=int(incoming_bytes),
+                             exclude=incoming_pane)
 
     def _free_pane_ct_for_reload(self, pane: ViewerPane) -> None:
         """DISPOSE *pane*'s cached CT viewer before it loads a new CT in the same
@@ -10265,8 +10298,10 @@ class MainWindow(QMainWindow):
         # building the (possibly large) new volume, so the build never
         # transiently holds both its and the outgoing volume's GPU/RAM — the
         # exhaustion that showed a black CT recoverable only by an app restart.
-        incoming_bytes = int(getattr(getattr(loaded, "volume", None),
-                                     "nbytes", 0) or 0)
+        from multi_dicomviewer.core import mem_budget as _mb
+        incoming_bytes = _mb.footprint_bytes(
+            int(getattr(getattr(loaded, "volume", None), "nbytes", 0) or 0),
+            loaded.modality)                 # estimated RAM (raw × copies)
         self._free_live_for_incoming(pane, loaded.modality, incoming_bytes)
         # Same-pane CT reload rendered BLACK (only a fresh pane worked): reusing a
         # CT viewer that was cleared by the ✕/reset or a prior load left its GL
@@ -10293,7 +10328,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(t("Load failed."))
             return
         pane._series_ref = series          # remembered for LRU demote / promote
-        pane._volume_bytes = incoming_bytes    # for the live-memory budget
+        pane._volume_bytes = incoming_bytes    # est. RAM, for the memory budget
         self._touch_pane(pane)             # freshly loaded = most-recently-used
         self._cleanup_load(pane)
         # Carry the current anonymize + tag-overlay choices onto the
@@ -10731,8 +10766,7 @@ class MainWindow(QMainWindow):
         colour map, in one popup. Saved and applied live on OK. Export / Import
         (bottom-left) carry ALL the settings in one file."""
         from multi_dicomviewer.ui.settings_dialog import SettingsDialog
-        caps = {"CT": self._live_cap[Modality.CT],
-                "XA": self._live_cap[Modality.XA]}
+        caps = {"CT": self._live_cap[Modality.CT]}
         quality = settings.load_display_quality()
         lv_endo = settings.load_lv_endo_params()
         lv_wall = settings.load_lv_wall_bands()
@@ -10744,7 +10778,10 @@ class MainWindow(QMainWindow):
                              parent=self, lv_endo=lv_endo, lv_wall=lv_wall,
                              coronary=coronary, mouse_grid=mouse_grid,
                              on_export=self._export_all_settings,
-                             on_import=self._import_all_settings)
+                             on_import=self._import_all_settings,
+                             mem_budget=settings.load_mem_budget(),
+                             mem_used=sum(self._pane_mem(p)
+                                          for p in self._live_panes()))
         if dlg.exec() != dlg.DialogCode.Accepted:
             if self._settings_imported:
                 # Re-open on the imported values (the old dialog showed the
@@ -10758,14 +10795,15 @@ class MainWindow(QMainWindow):
                 self, t("マウス操作グリッド"),
                 t("各セルに操作を割り当ててください（配置は保存しませんでした）。"))
         self.statusBar().showMessage(
-            t("Settings saved (CT {ct} / Angio {xa} live)",
-              ct=self._live_cap[Modality.CT], xa=self._live_cap[Modality.XA]))
+            t("Settings saved (3DCT {ct} live, memory budget {gb:.1f} GB)",
+              ct=self._live_cap[Modality.CT], gb=self._mem_budget / 1024 ** 3))
 
     @staticmethod
     def _save_settings_dialog(dlg) -> bool:
         """Persist the Settings dialog's values (no live apply). Returns False
         when the mouse-grid layout was invalid (that part is then not saved)."""
         settings.save_live_caps(dlg.caps())
+        settings.save_mem_budget(*dlg.mem_budget())
         q = settings.load_display_quality()
         q.update(dlg.quality())
         settings.save_display_quality(q)
@@ -10795,7 +10833,7 @@ class MainWindow(QMainWindow):
         # Display count (over-cap panes sleep now; keep=active so the focused
         # pane is never the one demoted).
         self._live_cap = self._load_live_caps()
-        self._live_bytes_budget = self._ct_budget_for_cap()   # scale with cap
+        self._mem_budget = settings.mem_budget_bytes()
         self._enforce_live_caps(keep=self._active)
         viewers = self._all_loaded_viewers()
         for v in viewers:

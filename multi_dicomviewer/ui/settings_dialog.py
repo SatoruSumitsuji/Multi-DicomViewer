@@ -2,8 +2,10 @@
 
 Gathers the app-wide display preferences in one place:
 
-  * Display count — how many CT / angio panes stay fully loaded before older
-    ones become memory-saving stills (see settings.load_live_caps).
+  * Display count and memory — one memory budget (GB, auto = a share of the
+    PC's RAM) for every fully loaded pane, plus how many 3DCT panes stay live
+    (GL render windows); older panes become memory-saving stills
+    (core.mem_budget, settings.load_mem_budget / load_live_caps).
   * Angio image quality — S-Cine / S-Zoom / Denoise (settings.display_quality).
   * CT colour — a button that opens the HU colour-map editor for the active
     CT pane (that editor applies live and is per-viewer).
@@ -65,13 +67,15 @@ class _ColorButton(QPushButton):
 
 
 class SettingsDialog(QDialog):
-    """App-wide display settings. *caps* is {"CT": n, "XA": m}; *quality* is the
-    display-quality dict; *on_ct_color* opens the CT colour-map editor."""
+    """App-wide display settings. *caps* is {"CT": n} (an "XA" entry is
+    ignored); *quality* is the display-quality dict; *on_ct_color* opens the
+    CT colour-map editor; *mem_budget* is (auto, GB); *mem_used* the bytes the
+    live panes use now (shown for reference)."""
 
     def __init__(self, caps: dict, quality: dict, on_ct_color,
                  on_advanced=None, parent=None, lv_endo=None, lv_wall=None,
                  coronary=None, mouse_grid=None, on_export=None,
-                 on_import=None):
+                 on_import=None, mem_budget=None, mem_used=0):
         super().__init__(parent)
         self.setWindowTitle(t("Settings"))
         # Native min / max / close buttons top-right (this also gives, for free,
@@ -98,21 +102,52 @@ class SettingsDialog(QDialog):
         outer.addWidget(_scroll, 1)
         root = QVBoxLayout(_content)
 
-        # ---- Display count -------------------------------------------------
-        gb_count = QGroupBox(t("Display count"))
+        # ---- Display count and memory (user 2026-12-09) -------------------
+        from multi_dicomviewer.core import mem_budget as mb
+        gb_count = QGroupBox(t("Display count and memory"))
         cform = QFormLayout(gb_count)
-        cnote = QLabel(
-            t("How many images stay fully loaded at once. Older panes beyond "
-              "this become a still snapshot to save memory; click one to "
-              "reload it. Higher = more interactive at once, but more memory."))
+        cnote = QLabel(t(
+            "Images stay fully loaded up to the memory budget (CT, angio and "
+            "IVUS together — the amount of image data counts, not the number "
+            "of studies). Beyond it the least-recently-used panes become a "
+            "still snapshot; click one to reload it."))
         cnote.setWordWrap(True)
         cform.addRow(cnote)
+        self._ram = mb.physical_ram_bytes()
+        auto, gbv = mem_budget if mem_budget is not None else (
+            True, mb.auto_budget_gb(self._ram))
+        self._mem_auto = QCheckBox(t("Auto ({p:.0f}% of the PC's memory = {g:.1f} GB)",
+                                     p=mb.AUTO_FRACTION * 100,
+                                     g=mb.auto_budget_gb(self._ram)))
+        self._mem_auto.setChecked(bool(auto))
+        self._mem_gb = QDoubleSpinBox()
+        self._mem_gb.setDecimals(1)
+        self._mem_gb.setSingleStep(mb.STEP_GB)
+        self._mem_gb.setRange(mb.MIN_GB, mb.max_budget_gb(self._ram))
+        self._mem_gb.setSuffix(" GB")
+        self._mem_gb.setValue(mb.auto_budget_gb(self._ram) if auto
+                              else mb.clamp_budget_gb(gbv, self._ram))
+        self._mem_gb.setEnabled(not auto)
+        cform.addRow(QLabel(t("PC memory: {g:.1f} GB", g=self._ram / mb.GB)))
+        cform.addRow(self._mem_auto)
+        cform.addRow(t("Memory budget"), self._mem_gb)
+        self._mem_hint = QLabel()
+        self._mem_hint.setWordWrap(True)
+        cform.addRow(self._mem_hint)
+        self._mem_used = int(mem_used or 0)
+        self._mem_auto.toggled.connect(self._on_mem_auto)
+        self._mem_gb.valueChanged.connect(lambda *_: self._update_mem_hint())
+        self._update_mem_hint()
         self._spins: dict[str, QSpinBox] = {}
-        for key, label in (("CT", t("CT panes")), ("XA", t("Angio panes"))):
+        for key, label in (("CT", t("Live 3DCT panes")),):
             sb = QSpinBox()
             sb.setRange(settings.LIVE_CAPS_MIN[key], settings.LIVE_CAPS_MAX[key])
             sb.setValue(int(caps.get(key, settings.LIVE_CAPS_DEFAULT[key])))
             sb.setSuffix(t("  (max {n})", n=settings.LIVE_CAPS_MAX[key]))
+            sb.setToolTip(t(
+                "How many 3DCT panes stay live at once, whatever the memory: "
+                "each holds its own 3-D render windows, and too many can show "
+                "black on some graphics drivers."))
             self._spins[key] = sb
             cform.addRow(label, sb)
         root.addWidget(gb_count)
@@ -585,8 +620,39 @@ class SettingsDialog(QDialog):
             self._on_advanced()
 
     def caps(self) -> dict:
-        """Chosen live-pane caps as {"CT": n, "XA": m}."""
+        """Chosen live-pane caps as {"CT": n}."""
         return {k: sb.value() for k, sb in self._spins.items()}
+
+    def _on_mem_auto(self, on: bool) -> None:
+        from multi_dicomviewer.core import mem_budget as mb
+        if on:
+            self._mem_gb.setValue(mb.auto_budget_gb(self._ram))
+        self._mem_gb.setEnabled(not on)
+        self._update_mem_hint()
+
+    def _update_mem_hint(self) -> None:
+        """What the budget holds, in images (512 × 512): 3DCT of 500 / 300 /
+        150 slices and 200-frame angio runs; plus what is in use now."""
+        from multi_dicomviewer.core import mem_budget as mb
+        g = float(self._mem_gb.value())
+        txt = t("Guide (512 × 512): 3DCT 500 slices ≈ {a} / 300 slices ≈ {b} / "
+                "150 slices ≈ {c} studies; angio 200 frames ≈ {x} runs.",
+                a=mb.how_many(g, mb.ct_bytes(500)),
+                b=mb.how_many(g, mb.ct_bytes(300)),
+                c=mb.how_many(g, mb.ct_bytes(150)),
+                x=mb.how_many(g, mb.xa_bytes(200)))
+        if self._mem_used > 0:
+            txt += "\n" + t("In use now: about {u:.1f} GB.",
+                             u=self._mem_used / mb.GB)
+        if g > mb.auto_budget_gb(self._ram) + 1e-6:
+            txt += "\n" + t("Above the automatic value: other apps and the "
+                             "analyses have less memory; on a PC with little "
+                             "memory the app may slow down or quit.")
+        self._mem_hint.setText(txt)
+
+    def mem_budget(self) -> tuple:
+        """Chosen memory budget as (auto, GB)."""
+        return bool(self._mem_auto.isChecked()), float(self._mem_gb.value())
 
     def quality(self) -> dict:
         """Chosen image-quality prefs: the angio {key: bool} toggles plus the

@@ -1675,5 +1675,16 @@
   "📏 Measure": "📏 計測",
   "🖼 Thumbnails": "🖼 サムネイル",
   "Copy Ref Epi Data": "Copy Ref Epi Data",
-  "Start this phase's Epi from the Epi of ANOTHER phase (its EpiLv.json): set this phase's MV-AoV point and Apex point first. The reference surface is carried onto this phase's long axis in proportion to the apex → MV-AoV point length, cut on this phase's planes, then the HU + spline correction runs. Not saved until you Save.": "別フェーズの Epi（その EpiLv.json）からこのフェーズの Epi を始めます。先にこのフェーズの MV-AoV点 と Apex点 を設定してください。参照の Epi 面をこのフェーズの長軸に按分（Apex → MV-AoV点 の長さ比）で写し、このフェーズの断面で切り直してから HU＋スプライン補正をかけます。Save するまで保存されません。"
+  "Start this phase's Epi from the Epi of ANOTHER phase (its EpiLv.json): set this phase's MV-AoV point and Apex point first. The reference surface is carried onto this phase's long axis in proportion to the apex → MV-AoV point length, cut on this phase's planes, then the HU + spline correction runs. Not saved until you Save.": "別フェーズの Epi（その EpiLv.json）からこのフェーズの Epi を始めます。先にこのフェーズの MV-AoV点 と Apex点 を設定してください。参照の Epi 面をこのフェーズの長軸に按分（Apex → MV-AoV点 の長さ比）で写し、このフェーズの断面で切り直してから HU＋スプライン補正をかけます。Save するまで保存されません。",
+  "Settings saved (3DCT {ct} live, memory budget {gb:.1f} GB)": "設定を保存しました（3DCT {ct} 画面、メモリ予算 {gb:.1f} GB）",
+  "Display count and memory": "表示数とメモリ",
+  "Images stay fully loaded up to the memory budget (CT, angio and IVUS together — the amount of image data counts, not the number of studies). Beyond it the least-recently-used panes become a still snapshot; click one to reload it.": "メモリ予算の範囲で画像を読み込んだまま保持します（CT・アンギオ・IVUS の合計。検査数ではなく画像の量で数えます）。超えると、最も前に使った画面から静止画になります。静止画をクリックすると再読み込みします。",
+  "Auto ({p:.0f}% of the PC's memory = {g:.1f} GB)": "自動（PC のメモリの {p:.0f}% = {g:.1f} GB）",
+  "PC memory: {g:.1f} GB": "PC のメモリ: {g:.1f} GB",
+  "Memory budget": "メモリ予算",
+  "Live 3DCT panes": "3DCT 同時操作画面数",
+  "How many 3DCT panes stay live at once, whatever the memory: each holds its own 3-D render windows, and too many can show black on some graphics drivers.": "メモリに関係なく、同時に操作できる状態に保つ 3DCT 画面の数です。3DCT は画面ごとに 3D 描画ウィンドウを持つため、多すぎるとグラフィックドライバによっては黒表示になることがあります。",
+  "Guide (512 × 512): 3DCT 500 slices ≈ {a} / 300 slices ≈ {b} / 150 slices ≈ {c} studies; angio 200 frames ≈ {x} runs.": "目安（512 × 512）：3DCT 500 枚 ≈ {a} / 300 枚 ≈ {b} / 150 枚 ≈ {c} 検査、アンギオ 200 枚 ≈ {x} 本。",
+  "In use now: about {u:.1f} GB.": "現在の使用量：約 {u:.1f} GB。",
+  "Above the automatic value: other apps and the analyses have less memory; on a PC with little memory the app may slow down or quit.": "自動の値より大きくしています。ほかのアプリや解析に使えるメモリが減るため、メモリの少ない PC では動作が遅くなったり終了したりすることがあります。"
 }

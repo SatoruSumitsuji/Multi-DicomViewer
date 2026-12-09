@@ -2407,5 +2407,17 @@
   "このファイルには Epi 線がありません。": "此文件中没有 Epi 线。",
   "参照ファイルの CT ボリュームの格子が今の CT と違います（{d}）。Epi 線がずれる可能性があります。続けますか？": "参考文件的 CT 体数据网格与当前 CT 不同（{d}）。Epi 线可能会错位。是否继续？",
   "コピーできませんでした: {e}": "无法复制：{e}",
-  "参照フェーズの Epi を按分でこのフェーズの長軸にコピーし、HU＋スプライン補正をかけました（長さ比 {r:.2f}、まだ保存していません）。HU 差の小さい下壁と基部を中心に確認・修正してから Calc Vol → Save してください。": "已将参考时相的 Epi 按长度比例复制到本时相的长轴，并执行了 HU + 样条校正（长度比 {r:.2f}，尚未保存）。请重点检查并修正 HU 差较小的下壁和心底部，然后 Calc Vol → Save。"
+  "参照フェーズの Epi を按分でこのフェーズの長軸にコピーし、HU＋スプライン補正をかけました（長さ比 {r:.2f}、まだ保存していません）。HU 差の小さい下壁と基部を中心に確認・修正してから Calc Vol → Save してください。": "已将参考时相的 Epi 按长度比例复制到本时相的长轴，并执行了 HU + 样条校正（长度比 {r:.2f}，尚未保存）。请重点检查并修正 HU 差较小的下壁和心底部，然后 Calc Vol → Save。",
+  "Settings saved (3DCT {ct} live, memory budget {gb:.1f} GB)": "设置已保存（3D CT {ct} 个活动面板，内存预算 {gb:.1f} GB）",
+  "表示中の画像がメモリ予算（{b:.1f} GB）を超えています（推定 {u:.1f} GB）。解析中の 3DCT は自動で静止画にできません。": "当前显示的图像超出内存预算（{b:.1f} GB；约使用 {u:.1f} GB）。正在分析的 3D CT 无法自动转为静态图像。",
+  "Display count and memory": "显示数量与内存",
+  "Images stay fully loaded up to the memory budget (CT, angio and IVUS together — the amount of image data counts, not the number of studies). Beyond it the least-recently-used panes become a still snapshot; click one to reload it.": "在内存预算范围内保持图像完整加载（CT、造影和 IVUS 合计——按图像数据量计算，而不是按检查数）。超出时，最早使用的面板将变为静态快照；单击即可重新加载。",
+  "Auto ({p:.0f}% of the PC's memory = {g:.1f} GB)": "自动（电脑内存的 {p:.0f}% = {g:.1f} GB）",
+  "PC memory: {g:.1f} GB": "电脑内存：{g:.1f} GB",
+  "Memory budget": "内存预算",
+  "Live 3DCT panes": "3D CT 活动面板数",
+  "How many 3DCT panes stay live at once, whatever the memory: each holds its own 3-D render windows, and too many can show black on some graphics drivers.": "无论内存多少，同时保持活动的 3D CT 面板数量：每个面板都有自己的 3D 渲染窗口，过多时在某些显卡驱动下可能显示为黑色。",
+  "Guide (512 × 512): 3DCT 500 slices ≈ {a} / 300 slices ≈ {b} / 150 slices ≈ {c} studies; angio 200 frames ≈ {x} runs.": "参考（512 × 512）：3D CT 500 层 ≈ {a} / 300 层 ≈ {b} / 150 层 ≈ {c} 个检查；造影 200 帧 ≈ {x} 个序列。",
+  "In use now: about {u:.1f} GB.": "当前使用：约 {u:.1f} GB。",
+  "Above the automatic value: other apps and the analyses have less memory; on a PC with little memory the app may slow down or quit.": "高于自动值：其他应用和分析可用的内存减少；在内存较少的电脑上，程序可能变慢或退出。"
 }

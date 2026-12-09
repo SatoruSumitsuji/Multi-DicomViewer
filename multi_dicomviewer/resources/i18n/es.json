@@ -2407,5 +2407,17 @@
   "このファイルには Epi 線がありません。": "Este archivo no tiene borde Epi.",
   "参照ファイルの CT ボリュームの格子が今の CT と違います（{d}）。Epi 線がずれる可能性があります。続けますか？": "La rejilla del volumen TC del archivo de referencia difiere de esta TC ({d}). El borde Epi puede no coincidir. ¿Continuar?",
   "コピーできませんでした: {e}": "No se pudo copiar: {e}",
-  "参照フェーズの Epi を按分でこのフェーズの長軸にコピーし、HU＋スプライン補正をかけました（長さ比 {r:.2f}、まだ保存していません）。HU 差の小さい下壁と基部を中心に確認・修正してから Calc Vol → Save してください。": "Se copió el Epi de la fase de referencia al eje largo de esta fase en proporción a la longitud y se aplicó la corrección HU + spline (relación de longitud {r:.2f}; aún sin guardar). Revíselo y corríjalo —sobre todo la pared inferior (poca diferencia de HU) y la base— y luego Calc Vol → Save."
+  "参照フェーズの Epi を按分でこのフェーズの長軸にコピーし、HU＋スプライン補正をかけました（長さ比 {r:.2f}、まだ保存していません）。HU 差の小さい下壁と基部を中心に確認・修正してから Calc Vol → Save してください。": "Se copió el Epi de la fase de referencia al eje largo de esta fase en proporción a la longitud y se aplicó la corrección HU + spline (relación de longitud {r:.2f}; aún sin guardar). Revíselo y corríjalo —sobre todo la pared inferior (poca diferencia de HU) y la base— y luego Calc Vol → Save.",
+  "Settings saved (3DCT {ct} live, memory budget {gb:.1f} GB)": "Ajustes guardados (TC 3D {ct} activas, presupuesto de memoria {gb:.1f} GB)",
+  "表示中の画像がメモリ予算（{b:.1f} GB）を超えています（推定 {u:.1f} GB）。解析中の 3DCT は自動で静止画にできません。": "Las imágenes en pantalla superan el presupuesto de memoria ({b:.1f} GB; unos {u:.1f} GB en uso). Una TC 3D en análisis no puede pasar a imagen fija automáticamente.",
+  "Display count and memory": "Número de paneles y memoria",
+  "Images stay fully loaded up to the memory budget (CT, angio and IVUS together — the amount of image data counts, not the number of studies). Beyond it the least-recently-used panes become a still snapshot; click one to reload it.": "Las imágenes se mantienen cargadas hasta el presupuesto de memoria (TC, angio e IVUS juntos: cuenta la cantidad de imagen, no el número de estudios). Al superarlo, los paneles usados hace más tiempo pasan a imagen fija; haga clic para recargarlos.",
+  "Auto ({p:.0f}% of the PC's memory = {g:.1f} GB)": "Automático ({p:.0f}% de la memoria del PC = {g:.1f} GB)",
+  "PC memory: {g:.1f} GB": "Memoria del PC: {g:.1f} GB",
+  "Memory budget": "Presupuesto de memoria",
+  "Live 3DCT panes": "Paneles de TC 3D activos",
+  "How many 3DCT panes stay live at once, whatever the memory: each holds its own 3-D render windows, and too many can show black on some graphics drivers.": "Cuántos paneles de TC 3D permanecen activos a la vez, sea cual sea la memoria: cada uno tiene sus propias ventanas de render 3D y demasiados pueden verse en negro con algunos controladores gráficos.",
+  "Guide (512 × 512): 3DCT 500 slices ≈ {a} / 300 slices ≈ {b} / 150 slices ≈ {c} studies; angio 200 frames ≈ {x} runs.": "Guía (512 × 512): TC 3D 500 cortes ≈ {a} / 300 cortes ≈ {b} / 150 cortes ≈ {c} estudios; angio 200 fotogramas ≈ {x} series.",
+  "In use now: about {u:.1f} GB.": "En uso ahora: unos {u:.1f} GB.",
+  "Above the automatic value: other apps and the analyses have less memory; on a PC with little memory the app may slow down or quit.": "Por encima del valor automático: otras aplicaciones y los análisis disponen de menos memoria; en un PC con poca memoria la aplicación puede ralentizarse o cerrarse."
 }

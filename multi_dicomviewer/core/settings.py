@@ -856,18 +856,58 @@ def load_live_caps() -> dict:
     return out
 
 
-def save_live_caps(caps: dict) -> None:
-    """Best-effort persist of the live-pane caps. A failed write must not
-    break the session."""
+def _read_live_caps_file() -> dict:
     try:
-        out = {k: _clamp_cap(k, caps.get(k, LIVE_CAPS_DEFAULT[k]))
-               for k in LIVE_CAPS_DEFAULT}
-        out["version"] = 1
+        data = json.loads(LIVE_CAPS_PATH.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_live_caps_file(data: dict) -> None:
+    try:
         LIVE_CAPS_PATH.parent.mkdir(parents=True, exist_ok=True)
         LIVE_CAPS_PATH.write_text(
-            json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
+            json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     except OSError:
         pass
+
+
+def save_live_caps(caps: dict) -> None:
+    """Best-effort persist of the live-pane caps (the memory budget in the
+    same file is kept). A failed write must not break the session."""
+    out = _read_live_caps_file()
+    out.update({k: _clamp_cap(k, caps.get(k, out.get(k, LIVE_CAPS_DEFAULT[k])))
+                for k in LIVE_CAPS_DEFAULT})
+    out["version"] = 2
+    _write_live_caps_file(out)
+
+
+def load_mem_budget() -> tuple[bool, float]:
+    """(auto, GB) of the live-image memory budget (core.mem_budget). Auto (the
+    default) follows the PC's RAM; otherwise the user's GB, clamped."""
+    from . import mem_budget as mb
+    v = _read_live_caps_file().get("mem_budget_gb", "auto")
+    if v in (None, "auto"):
+        return True, mb.auto_budget_gb()
+    return False, mb.clamp_budget_gb(v)
+
+
+def save_mem_budget(auto: bool, gb: float) -> None:
+    """Persist the memory budget: "auto" or the GB (clamped)."""
+    from . import mem_budget as mb
+    out = _read_live_caps_file()
+    for k in LIVE_CAPS_DEFAULT:
+        out.setdefault(k, LIVE_CAPS_DEFAULT[k])
+    out["mem_budget_gb"] = "auto" if auto else mb.clamp_budget_gb(gb)
+    out["version"] = 2
+    _write_live_caps_file(out)
+
+
+def mem_budget_bytes() -> int:
+    """The live-image memory budget in bytes."""
+    from . import mem_budget as mb
+    return int(load_mem_budget()[1] * mb.GB)
 
 
 # --------------------------------------- advanced angio/IVUS image quality

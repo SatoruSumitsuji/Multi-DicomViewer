@@ -1084,6 +1084,7 @@
   "表示中のシリーズがありません。": "No series is being shown.",
   "表示中のシリーズのみ更新できます（先に「表示」）": "Only a series being shown can be updated ('Show' it first)",
   "表示中の画像がありません。": "No image is being shown.",
+  "表示中の画像がメモリ予算（{b:.1f} GB）を超えています（推定 {u:.1f} GB）。解析中の 3DCT は自動で静止画にできません。": "The images on screen exceed the memory budget ({b:.1f} GB; about {u:.1f} GB in use). A 3DCT under analysis can't be turned into a still automatically.",
   "表示時間": "Display time",
   "補正なし（はっきり追える所がない・ずれがごく小さい）：{n} 本（{names}）": "Not corrected (not clearly seen, or the offset is tiny): {n} lines ({names})",
   "視点リセット": "Reset view",
