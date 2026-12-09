@@ -1714,6 +1714,12 @@ class MainWindow(QMainWindow):
             ".corotree.json. Floats or docks with Studies"))
         self._corotree_act.triggered.connect(self._open_coronary_tree)
         tm.addAction(self._corotree_act)
+        self._mplv_act = QAction(t("MultiPhase-LV…"), self)
+        self._mplv_act.setToolTip(t(
+            "Drop several phases' .FullLv.json (max 20): their LV results "
+            "(no CT) on a short + long axis, switched by a phase slider"))
+        self._mplv_act.triggered.connect(self._open_multiphase_lv)
+        tm.addAction(self._mplv_act)
 
         tm.addSeparator()
         self._dicommanager_act = QAction(t("DicomManager…"), self)
@@ -3294,6 +3300,162 @@ class MainWindow(QMainWindow):
             files["blood"] = bld
         return files
 
+    # ---- Tools ▸ MultiPhase-LV (user 2026-12-09) ---------------------------
+    def _open_multiphase_lv(self) -> None:
+        """Open (or bring back) the single MultiPhase-LV window. While a phase
+        is being edited in the LV mode this is the way back (= 戻る)."""
+        if getattr(self, "_mp_edit", None):
+            self.mp_lv_return()
+            return
+        w = getattr(self, "_mp_win", None)
+        if w is None:
+            from multi_dicomviewer.ui.multiphase_lv_window import (
+                MultiPhaseLVWindow)
+            w = MultiPhaseLVWindow(self, _ct_viewer)   # factory (an instance per call)
+            self._as_taskbar_window(w)
+            self._mp_win = w
+        w.show()
+        w.raise_()
+        w.activateWindow()
+
+    def _mp_return_button(self):
+        b = getattr(self, "_mp_return_btn", None)
+        if b is None:
+            b = QPushButton("◀ " + t("MultiPhase-LVへ戻る"))
+            b.setStyleSheet("QPushButton{background:#ffb347;color:#101010;"
+                            "font-weight:bold;padding:2px 10px;}")
+            b.setToolTip(t("LV結果修正を終えて MultiPhase-LV へ戻ります"
+                           "（全 FullLv.json を読み直します）"))
+            b.clicked.connect(self.mp_lv_return)
+            self.statusBar().addPermanentWidget(b)
+            b.setVisible(False)
+            self._mp_return_btn = b
+        return b
+
+    def mp_lv_begin_edit(self, win, path: str) -> None:
+        """「LV結果修正」 (confirmed): open that phase's FullLv in the normal LV
+        mode — the same path as dropping it — and remember it, so its save
+        defaults to this file (補強a) and 戻る can check / re-read (b, c)."""
+        import json
+        import os
+        import time
+        from multi_dicomviewer.core import full_lv
+        try:
+            with open(path, encoding="utf-8") as f:
+                uid = full_lv.series_uid(json.load(f))
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, t("MultiPhase-LV"),
+                                t("FullLv.json を開けません: {e}", e=str(exc)))
+            return
+        self._mp_edit = {"path": os.path.abspath(path), "uid": uid,
+                         "t0": time.time()}
+        if win is not None:
+            win.hide()
+            if getattr(win, "_table", None) is not None:
+                win._table.hide()
+        self._mp_return_button().setVisible(True)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+        self._open_full_lv_files([path], drop=True)
+
+    def _mp_edit_viewers(self) -> list:
+        """The CT viewers showing the series being edited."""
+        ed = getattr(self, "_mp_edit", None) or {}
+        base = (ed.get("uid") or "").split("#", 1)[0]
+        out = []
+        for p in self._panes:
+            try:
+                v = p.current_viewer()
+            except Exception:                            # noqa: BLE001
+                v = None
+            if v is None or not hasattr(v, "_lv_series_meta"):
+                continue
+            try:
+                su = str((v._lv_series_meta() or {}).get("series_uid") or "")
+            except Exception:                            # noqa: BLE001
+                su = ""
+            if base and su.split("#", 1)[0] == base:
+                out.append(v)
+        return out
+
+    def mp_lv_save_default(self, viewer):
+        """The FullLv save default for *viewer*: the MultiPhase-LV phase file
+        while that phase is being edited (補強a), else None."""
+        ed = getattr(self, "_mp_edit", None)
+        if not ed:
+            return None
+        return ed["path"] if viewer in self._mp_edit_viewers() else None
+
+    def mp_lv_unsaved(self, v) -> bool:
+        """True when *v* holds LV edits not written to the phase's file: a
+        change since the last load / save, or a save that went elsewhere."""
+        import os
+        ed = getattr(self, "_mp_edit", None) or {}
+        try:
+            if hasattr(v, "_full_lv_modified") and v._full_lv_modified():
+                return True
+        except Exception:                                # noqa: BLE001
+            pass
+        sp = getattr(v, "_full_lv_saved_path", None) or ""
+        if sp and os.path.normcase(os.path.abspath(sp)) != \
+                os.path.normcase(ed.get("path", "")):
+            try:
+                return os.path.getmtime(sp) >= ed.get("t0", 0)
+            except OSError:
+                return False
+        return False
+
+    def mp_lv_return(self) -> bool:
+        """「MultiPhase-LVへ戻る」: offer unsaved LV edits for overwrite (補強b),
+        then re-read EVERY FullLv from disk (c) and show the edited phase.
+        False when the user cancelled."""
+        ed = getattr(self, "_mp_edit", None)
+        if not ed:
+            self._open_multiphase_lv()
+            return True
+        unsaved = [v for v in self._mp_edit_viewers() if self.mp_lv_unsaved(v)]
+        if unsaved:
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Icon.Warning)
+            box.setWindowTitle(t("MultiPhase-LV"))
+            box.setText(t("修正が FullLv.json に保存されていません。上書きしますか？"))
+            import os
+            box.setInformativeText(os.path.basename(ed["path"]))
+            b_save = box.addButton(t("上書き"),
+                                   QMessageBox.ButtonRole.AcceptRole)
+            b_skip = box.addButton(t("上書きせずに戻る"),
+                                   QMessageBox.ButtonRole.DestructiveRole)
+            b_cancel = box.addButton(t("キャンセル"),
+                                     QMessageBox.ButtonRole.RejectRole)
+            box.setDefaultButton(b_save)
+            box.exec()
+            hit = box.clickedButton()
+            if hit is b_cancel or hit is None:
+                return False
+            if hit is b_save:
+                v = unsaved[0]
+                try:
+                    v._full_lv_save(path=ed["path"], quiet=True)
+                except Exception as exc:                 # noqa: BLE001
+                    QMessageBox.warning(self, t("MultiPhase-LV"),
+                                        t("保存に失敗しました: {e}", e=str(exc)))
+                    return False
+                if v._full_lv_modified():                # the save didn't land
+                    return False
+            del b_skip
+        self._mp_edit = None
+        self._mp_return_button().setVisible(False)
+        w = getattr(self, "_mp_win", None)
+        if w is None:
+            return True
+        w.show()
+        w.reload_all()
+        w.select_path(ed["path"])
+        w.raise_()
+        w.activateWindow()
+        return True
+
     def lv_open_full_for_edit(self, full_data, src_dir: str = "") -> bool:
         """Open the source 3-D CT for a FullLv and load it into the viewer's
         EDITABLE LV state (MV/AoV/Apex/Epi/Blood-Endo), so the user can edit it in
@@ -3381,6 +3543,9 @@ class MainWindow(QMainWindow):
         import os
         default = os.path.join(d, stem_name + ".FullLv.json") if d \
             else stem_name + ".FullLv.json"
+        # MultiPhase-LV 「LV結果修正」: the phase's own file (overwrite)
+        if hasattr(self, "mp_lv_save_default"):
+            default = self.mp_lv_save_default(v) or default
         path, _ = QFileDialog.getSaveFileName(
             self, t("LV データを保存 (FullLv ＋ 個別ファイル)"), default,
             "Full LV (*.FullLv.json);;JSON (*.json)")
@@ -8124,7 +8289,7 @@ class MainWindow(QMainWindow):
     #: Attribute names on self; closed together with the main window below.
     _TOOL_WINDOW_ATTRS = (
         "_coreg_win", "_multisync", "_ortho_win", "_rupture_win",
-        "_dicommanager_win", "_casepres_win",
+        "_dicommanager_win", "_casepres_win", "_mp_win",
     )
 
     def _as_taskbar_window(self, win):

@@ -143,7 +143,7 @@ def set_landmark_offset_mm(v, which: str, mm, silent: bool = False) -> bool:
 # points (no tilt between the short-axis plane and the paging direction).
 def axis_frames(v, which: str):
     """(point, {"A": (u, v, n), "B": (u, v, n)}) for aligning *v* on the
-    *which* ("mv" / "apex") point, or None when a point is missing. The long
+    *which* ("mv" / "apex" / "mid") point, or None when a point is missing. The long
     axis keeps the current right pane's horizontal direction as far as
     possible (only rotated so the line is vertical)."""
     A, M = _point(v, "apex"), _point(v, "mv")
@@ -178,7 +178,9 @@ def axis_frames(v, which: str):
         # short axis, cardiology view (LV right, RV left) like the SAX pane
         "A": (-r, b, -axis),
     }
-    P = A if which == "apex" else M
+    # "mid" (MultiPhase-LV): centred between the two points, so the long axis
+    # shows the whole LV
+    P = A if which == "apex" else (0.5 * (A + M) if which == "mid" else M)
     return P.copy(), frames
 
 

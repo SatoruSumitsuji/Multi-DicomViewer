@@ -3554,8 +3554,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._npx = 64                       # output pixels / side
         # Window/Level is PER PANE (left/right independent) in every mode. The
         # _win/_lvl properties below read/write the ACTIVE pane's slot; the LUT
-        # is rebuilt per pane (_lut(key)). Shift+WL equalises both to the LEFT
-        # (A) pane then moves them together (see _drag).
+        # is rebuilt per pane (_lut(key)). Shift+WL equalises both to the pane
+        # being DRAGGED then moves them together (see _drag; user 2026-12-09).
         self._wl = {"A": [800.0, 200.0], "B": [800.0, 200.0]}
         self._win0, self._lvl0 = 800.0, 200.0
         self._thick = {"A": 0.0, "B": 5.0}   # slab mm per pane
@@ -10933,7 +10933,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 return src
         return None
 
-    def _full_lv_save(self) -> None:
+    def _full_lv_save(self, *_a, path=None, quiet=False) -> None:
         """Write a .FullLv.json — the EpiLv + BldLv bundle that pairs with a
         corotree.json as the two inputs to CT Territory (Tools ▸ Territory).
         Offered only after leaving Blood/Endo. Never fails silently."""
@@ -10958,9 +10958,15 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 else "FullLv")
         name = stem + ".FullLv.json"
         default = os.path.join(d, name) if d else name
-        path, _ = QFileDialog.getSaveFileName(
-            self.window(), t("Save FullLV"), default,
-            "Full LV (*.FullLv.json);;JSON (*.json)")
+        # MultiPhase-LV 「LV結果修正」: default to the phase's own file, so a
+        # plain OK overwrites it (user 2026-12-09). *path* = save there with
+        # no dialog (the 「上書き」 on going back).
+        if hasattr(self, "_full_lv_default_path"):
+            default = self._full_lv_default_path(default)
+        if path is None:
+            path, _ = QFileDialog.getSaveFileName(
+                self.window(), t("Save FullLV"), default,
+                "Full LV (*.FullLv.json);;JSON (*.json)")
         if not path:
             return
         if not path.endswith(".json"):
@@ -11004,8 +11010,10 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # 「Territory計算」. Remember the file for the readout / the dock.
         self._full_lv_saved_path = path
         self.refresh_ct_mode_bar()
-        QMessageBox.information(self.window(), t("FullLV"),
-                                t("保存しました: {p}", p=os.path.basename(path)))
+        if not quiet:
+            QMessageBox.information(self.window(), t("FullLV"),
+                                    t("保存しました: {p}",
+                                      p=os.path.basename(path)))
 
     def _lvv_load(self) -> None:
         from PyQt6.QtWidgets import (QApplication, QFileDialog, QMessageBox,
@@ -15741,12 +15749,13 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         elif tool == "SPIN":
             cam.Roll(-dx * 0.3)
         elif tool == "WL":                          # drag tunes how much shows
-            # Per-pane W/L, as in MPR. Shift+WL snaps BOTH panes to the LEFT (A)
-            # pane's value the moment it starts, then moves them together — so the
-            # VR level and the companion short-axis pane share one window.
+            # Per-pane W/L, as in MPR. Shift+WL snaps BOTH panes to the DRAGGED
+            # pane's value the moment it starts (user 2026-12-09: was always the
+            # left pane), then moves them together — so the VR level and the
+            # companion short-axis pane share one window.
             if shift:
-                nw = max(1.0, float(self._wl["A"][0]))
-                nl = float(self._wl["A"][1]) - dy * 3.0
+                nw = max(1.0, float(self._wl[key][0]))
+                nl = float(self._wl[key][1]) - dy * 3.0
                 self._wl["A"] = [nw, nl]
                 self._wl["B"] = [nw, nl]
                 panes = ("A", "B")
@@ -15760,10 +15769,11 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                     self._vr_set_property(pk)   # territory property if active, else CTA
                     self._vr_update_summary(pk)
                     pp.render()
-            # Shift moved pane A too; if A is an ordinary MPR pane (the short-axis
-            # companion), re-LUT it at the new W/L.
-            if shift and not self._vr_on.get("A"):
-                self._refresh(only="A")
+            # Shift moved the OTHER pane too; if it is an ordinary MPR pane (the
+            # short-axis companion), re-LUT it at the new W/L.
+            other = "B" if key == "A" else "A"
+            if shift and not self._vr_on.get(other):
+                self._refresh(only=other)
             return
         else:                                       # ROTATE (default) / others
             cam.Azimuth(-dx * 0.4)
@@ -24682,11 +24692,11 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         only_pane = None
         if t == "WL":
             # W/L is per pane. A plain WL drag adjusts ONLY the dragged pane.
-            # Shift+WL equalises both panes to the LEFT (A) pane then moves them
-            # together (so the two panes share one window from then on).
+            # Shift+WL equalises both panes to the DRAGGED pane (user
+            # 2026-12-09: was always the left one) then moves them together.
             if shift:
-                nw = max(1.0, self._wl["A"][0] + dx * 2.0)
-                nl = self._wl["A"][1] - dy * 2.0
+                nw = max(1.0, self._wl[which][0] + dx * 2.0)
+                nl = self._wl[which][1] - dy * 2.0
                 self._wl["A"] = [nw, nl]
                 self._wl["B"] = [nw, nl]
             else:

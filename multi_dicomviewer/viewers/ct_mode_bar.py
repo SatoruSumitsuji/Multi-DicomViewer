@@ -1487,6 +1487,16 @@ class CTModeBarMixin:
         except Exception:                        # noqa: BLE001
             self._full_lv_sig_base = None
 
+    def _full_lv_default_path(self, default: str) -> str:
+        """The FullLv save default: the MultiPhase-LV phase file while that
+        phase is edited here (user 2026-12-09, 補強a), else *default*."""
+        try:
+            fn = getattr(self.window(), "mp_lv_save_default", None)
+            p = fn(self) if fn is not None else None
+        except Exception:                        # noqa: BLE001
+            p = None
+        return p or default
+
     def _full_lv_modified(self) -> bool:
         base = getattr(self, "_full_lv_sig_base", None)
         if base is None:
