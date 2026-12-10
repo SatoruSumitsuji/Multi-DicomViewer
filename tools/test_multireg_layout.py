@@ -73,7 +73,7 @@ class Pane:
 
 
 def series(uid, mod):
-    return SimpleNamespace(uid=uid, modality=mod, label=uid)
+    return SimpleNamespace(uid=uid, series_uid=uid, modality=mod, label=uid)
 
 
 xa, iv1, ct, iv10 = (Pane("xa"), Pane("iv1"), Pane("ct", cpr=True),
@@ -87,6 +87,7 @@ got = {}
 class FakeCoreg:
     def __init__(self, specs, grid_cells=None):
         got["specs"], got["cells"] = specs, grid_cells
+        got["win"] = self
 
     def showMaximized(self):
         pass
@@ -99,6 +100,7 @@ cw.CoregWindow = FakeCoreg
 try:
     o = SimpleNamespace(
         _layout_key="2x2", _order=order, _layout_cells=[0, 1, G, G + 1],
+        _active=iv1,
         _series_by_uid={"xa": series("xa", Modality.XA),
                         "iv1": series("iv1", Modality.IVUS),
                         "iv10": series("iv10", Modality.IVUS)},
@@ -124,6 +126,16 @@ check("specs in screen order, CT short-axis in place — short axis only on "
 check("the CT short-axis spec carries its CT + CPR line record",
       [s.get("ct_source") for s in plain["specs"] if isinstance(s, dict)]
       == [{"series_uid": "ct-uid", "cpr": {"format": "MDV-CPR"}}])
+ms = getattr(plain.get("win"), "_main_screen", None) or {}
+check("the main screen is noted for the .multireg.json: layout, cells, "
+      "each source's pane cell (the CT by its record's UID)",
+      ms.get("layout") == "2x2" and ms.get("cells") == [0, 1, G, G + 1]
+      and ms.get("active") == 1
+      and ms.get("items") == [{"kind": "series", "uid": "xa", "cell": 0},
+                              {"kind": "series", "uid": "iv1", "cell": 1},
+                              {"kind": "ct", "uid": "ct-uid", "cell": G},
+                              {"kind": "series", "uid": "iv10",
+                               "cell": G + 1}], str(ms))
 check("CT long axis on screen → its guide right after its short axis",
       _lab(with_long) == ["xa", "iv1", "CT", "CT-long", "iv10"],
       str(_lab(with_long)))

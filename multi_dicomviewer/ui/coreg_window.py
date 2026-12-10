@@ -493,6 +493,10 @@ class CoregWindow(QMainWindow):
         self._guides: dict[int, dict] = {}
         #: landmarks: {"frames": {ivus_idx: frame}, "fracs": {xa_idx: s}}.
         self._landmarks: list[dict] = []
+        #: the main window as it was when MultiReg opened (layout + the pane
+        #: cell of each source series / CT), kept in the .multireg.json so a
+        #: drop puts the sources back where they were (user 2026-12-10)
+        self._main_screen: dict | None = None
         self._active_ivus: int = -1
         self._tracing: int = -1          # angio pane-idx being traced, or -1
         self._placing: bool = False      # adding/modifying a MultiReg point
@@ -1370,6 +1374,7 @@ class CoregWindow(QMainWindow):
             "version": 2,
             "master": int(self._active_ivus),
             "global_flip": bool(self._global_flip_btn.isChecked()),
+            "main_screen": self._main_screen,
             "panes": [self._pane_record(p) for p in self.panes],
             "guides": {
                 str(i): {"vertices": [[float(x), float(y)] for (x, y) in
@@ -1663,6 +1668,8 @@ class CoregWindow(QMainWindow):
         W/L, zoom / pan and rotation as saved, the master, the ⇄ flip, then
         the MultiReg points / guides / frames."""
         recs = {int(pd.get("index", -1)): pd for pd in data.get("panes") or []}
+        if isinstance(data.get("main_screen"), dict):
+            self._main_screen = data["main_screen"]      # kept on a re-save
         mapping = {si: ci for ci, si in enumerate(saved_indices)
                    if ci < len(self.panes)}
         for si, ci in mapping.items():

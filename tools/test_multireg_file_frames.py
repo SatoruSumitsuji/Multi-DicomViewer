@@ -88,7 +88,8 @@ def make():
                      "frame": 23}},
         _active_ivus=0, _status=Status(), _selected_lm=-1, _renaming=-1,
         _placing=False, _syncing=False,
-        _global_flip_btn=SimpleNamespace(isChecked=lambda: False))
+        _global_flip_btn=SimpleNamespace(isChecked=lambda: False),
+        _main_screen=None)
     for name in ("_pane_kind", "_pane_record", "has_sources",
                  "_match_saved_panes", "_remap_saved", "_eff_rev",
                  "_default_dir", "_remember_dir", "_save_coreg", "_load_coreg",

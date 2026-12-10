@@ -1959,6 +1959,16 @@ class MainWindow(QMainWindow):
         # MultiReg grid matches the screen (2×2 XA | IVUS / CT | IVUS stays so).
         specs: list = []
         cells: list = []
+        # where each source sits in THIS window (kept in the .multireg.json:
+        # a drop puts them back there; user 2026-12-10)
+        screen_items: list = []
+
+        def note(kind, uid, pane):
+            if uid and pane in self._order and not any(
+                    it["uid"] == uid and it["kind"] == kind
+                    for it in screen_items):
+                screen_items.append({"kind": kind, "uid": str(uid),
+                                     "cell": self._order.index(pane)})
         r0, c0 = self._current_layout_rect()[:2]
         for pane in self._shown_panes():
             if self._layout_key == "1x1" or pane not in self._order:
@@ -1979,6 +1989,8 @@ class MainWindow(QMainWindow):
                             spec["ct_source"] = None
                     specs.append(spec)
                     cells.append(cell)
+                    note("ct", (spec.get("ct_source") or {}).get("series_uid")
+                         or pane.shown_series_uid(), pane)
                     # + its long-axis view (MPR / slab MIP as shown) with the
                     # centreline as an automatic guide — only when that view
                     # is ON SCREEN (Bi, or long axis only; user 2026-12-10).
@@ -2012,6 +2024,7 @@ class MainWindow(QMainWindow):
             rot = (float(cv.free_rotation())
                    if cv is not None and hasattr(cv, "free_rotation") else 0.0)
             rev = bool(getattr(v, "_reversed", False))
+            note("series", se.series_uid, pane)
             side = v.current_side() if hasattr(v, "current_side") else None
             if side == "Bi":
                 specs.append((se, 0, fr, rot, rev))
@@ -2037,6 +2050,12 @@ class MainWindow(QMainWindow):
             )
             return
         self._coreg_win = CoregWindow(specs, grid_cells=cells)
+        self._coreg_win._main_screen = {
+            "layout": self._layout_key,
+            "cells": list(self._layout_cells),
+            "active": (self._order.index(self._active)
+                       if self._active in self._order else 0),
+            "items": screen_items}
         self._as_taskbar_window(self._coreg_win)
         self._coreg_win.showMaximized()
         self._coreg_win.raise_()
@@ -9507,11 +9526,13 @@ class MainWindow(QMainWindow):
                 return s
         return None
 
-    def _find_series_for_json(self, needs, json_path: str, done) -> None:
+    def _find_series_for_json(self, needs, json_path: str, done,
+                              dirs=None) -> None:
         """Make every series in *needs* [(uid, files)] loaded in the tree, then
         call *done()*: already loaded → at once; else its saved files when they
-        still exist, else the JSON's folder and everything below it (searched
-        for that UID only)."""
+        still exist, else *dirs* (a CT's own folder: its files first, the tree
+        below only if needed), else the JSON's folder and everything below it
+        (searched for that UID only)."""
         import os
         missing = [(u, fs) for u, fs in needs
                    if self._series_lookup_uid(u) is None]
@@ -9526,14 +9547,26 @@ class MainWindow(QMainWindow):
         skip = (".json", ".txt", ".csv", ".mp4", ".avi", ".png", ".jpg",
                 ".jpeg", ".tif", ".tiff", ".pdf", ".xlsx", ".docx", ".pptx")
 
+        known = [d for d in (dirs or []) if d and os.path.isdir(d)]
+
         def scan(prog):
             files = []
             pool = None
+            trees = []
             for uid, fs in missing:
                 have = [f for f in fs or [] if os.path.isfile(f)]
                 if have:
                     files += have
                     continue
+                base = uid.split("#", 1)[0]
+                if known:
+                    pats = dicom_io.index_paths(known, prog, series_uid=base)
+                    if any(se.series_uid.split("#", 1)[0] == base
+                           for pt in pats.values()
+                           for st in pt.studies.values()
+                           for se in st.series.values()):
+                        trees.append(pats)           # read once, kept as is
+                        continue
                 if pool is None:
                     pool = [os.path.join(dp, fn)
                             for dp, _d, fns in os.walk(folder) for fn in fns
@@ -9547,6 +9580,13 @@ class MainWindow(QMainWindow):
                         for se in st.series.values():
                             if se.series_uid.split("#", 1)[0] == base:
                                 files += list(se.files)
+            if trees and not files and len(trees) == 1:
+                return trees[0]
+            for pats in trees:
+                for pt in pats.values():
+                    for st in pt.studies.values():
+                        for se in st.series.values():
+                            files += list(se.files)
             return dicom_io.index_files(files, prog) if files else {}
 
         self._lv_quiet_no_dicom = True
@@ -9632,8 +9672,184 @@ class MainWindow(QMainWindow):
                     self, t("MultiReg"),
                     t("見つからなかった元画像があります（それ以外で表示）: {list}",
                       list=", ".join(missing)))
+            # the sources back in the main window too (user 2026-12-10):
+            # the IVUS / XA in their panes, the 3-D CT with its CPR line on
+            # (editable) — MultiReg is usable meanwhile
+            QTimer.singleShot(0, lambda: self._restore_multireg_screen(
+                data, path))
         self._find_series_for_json([(u, fs) for u, _p, fs, _l in needs],
                                    path, go)
+
+    def _restore_multireg_screen(self, data: dict, json_path: str) -> None:
+        """After a .multireg.json drop: the main window as it was when that
+        MultiReg opened — its layout, each IVUS / XA series in its pane, and
+        each CT short axis's 3-D CT (found by UID: loaded → its saved folder →
+        the JSON's folder) in its pane with the CPR line applied, open for
+        editing. A file without the screen record: the sources go to the
+        empty panes."""
+        import os
+
+        def base(u):
+            return str(u or "").split("#", 1)[0]
+        ms = data.get("main_screen") if isinstance(
+            data.get("main_screen"), dict) else {}
+        ct_src: dict = {}
+        for pd in data.get("panes") or []:
+            cs = pd.get("ct_source")
+            if (pd.get("kind") == "ct_short" and isinstance(cs, dict)
+                    and cs.get("series_uid") and isinstance(cs.get("cpr"),
+                                                            dict)):
+                ct_src.setdefault(base(cs["series_uid"]), cs)
+        items = [it for it in ms.get("items") or [] if isinstance(it, dict)
+                 and it.get("uid") and it.get("kind") in ("series", "ct")]
+        if not items:
+            seen = set()
+            for pd in data.get("panes") or []:
+                u = base(pd.get("series_uid"))
+                if pd.get("kind") == "series" and u and u not in seen:
+                    seen.add(u)
+                    items.append({"kind": "series", "uid": u, "cell": None})
+            items += [{"kind": "ct", "uid": u, "cell": None} for u in ct_src]
+        items = [it for it in items
+                 if it["kind"] == "series" or base(it["uid"]) in ct_src]
+        if not items:
+            return
+        key = ms.get("layout")
+        try:
+            if key == "1x1":
+                a = ms.get("active")
+                if isinstance(a, int) and 0 <= a < len(self._order):
+                    self._set_active_pane(self._order[a])
+                self._apply_layout("1x1")
+            elif key in _LAYOUTS:
+                cells = ms.get("cells")
+                ok = (isinstance(cells, list)
+                      and len(cells) == _LAYOUTS[key][2]
+                      and all(isinstance(c, int)
+                              and 0 <= c < len(self._order) for c in cells))
+                self._apply_layout(key, cells if ok else None)
+        except Exception:                                # noqa: BLE001
+            traceback.print_exc()
+        used: list = []
+
+        def shown_with(uid):
+            return next((p for p in self._order
+                         if base(p.shown_series_uid()) == base(uid)), None)
+
+        def pane_for(it):
+            c = it.get("cell")
+            if isinstance(c, int) and 0 <= c < len(self._order):
+                p = self._order[c]
+            else:                 # an empty pane: on screen first, then any
+                p = next((q for q in self._shown_panes()
+                          if self._lv_pane_empty(q) and q not in used),
+                         None) or next((q for q in self._order
+                                        if self._lv_pane_empty(q)
+                                        and q not in used), None)
+            if p is not None:
+                used.append(p)
+            return p
+        plan = []
+        for it in items:
+            if it["kind"] == "series" and (
+                    self._series_lookup_uid(it["uid"]) is None
+                    or shown_with(it["uid"]) is not None):
+                continue
+            if it["kind"] == "ct" and shown_with(it["uid"]) is not None:
+                plan.append((it, shown_with(it["uid"])))
+                continue
+            plan.append((it, pane_for(it)))
+        # no screen record and a pane off screen → the smallest layout
+        # showing every loaded pane and the ones just picked
+        shown_now = self._shown_panes()
+        if not ms and any(p is not None and p not in shown_now
+                          for _it, p in plan):
+            idx = {self._order.index(p) for _it, p in plan if p is not None}
+            idx |= {i for i, q in enumerate(self._order) if q.has_data()}
+            rc = [divmod(i, _MAX_GRID_COLS) for i in idx]
+            try:
+                self._on_layout_picked(min(r for r, _c in rc),
+                                       min(c for _r, c in rc),
+                                       max(r for r, _c in rc),
+                                       max(c for _r, c in rc))
+            except Exception:                            # noqa: BLE001
+                traceback.print_exc()
+        for it, p in plan:
+            if it["kind"] != "series" or p is None:
+                continue
+            try:
+                self._open_series(self._series_lookup_uid(it["uid"]), p)
+            except Exception:                            # noqa: BLE001
+                traceback.print_exc()
+        cts = [(it, p) for it, p in plan if it["kind"] == "ct"]
+
+        def next_ct(k=0):
+            if k < len(cts):
+                it, p = cts[k]
+                self._restore_ct_source(ct_src[base(it["uid"])], p, json_path,
+                                        lambda: next_ct(k + 1))
+        next_ct()
+
+    def _restore_ct_source(self, cs: dict, pane, json_path: str,
+                           then=None) -> None:
+        """Find the 3-D CT of *cs* (a .multireg.json "ct_source"), show it in
+        *pane* and apply its CPR line — as after a .cpr.json drop: open for
+        editing in the Coronary Tree when its .cpr.json still exists."""
+        import os
+        uid = str(cs.get("series_uid") or "")
+        src = str(cs.get("src_dir") or "")
+        dirs = []
+        if src and os.path.isdir(src):
+            dirs.append(src)
+        elif src:
+            moved = dicom_io.find_moved_folder(
+                src, os.path.dirname(os.path.abspath(json_path)))
+            if moved:
+                dirs.append(moved)
+        data = dict(cs.get("cpr") or {})
+        cp = str(cs.get("cpr_path") or "")
+        if cp and os.path.isfile(cp) and self._is_cpr_json(cp):
+            data["_drop_path"] = cp
+
+        def finish():
+            if then is not None:
+                then()
+
+        def found():
+            se = self._series_lookup_uid(uid)
+            if se is None:
+                QMessageBox.information(
+                    self, t("MultiReg"),
+                    t("元画像が見つかりませんでした: {list}", list="CT"))
+                finish()
+                return
+            p = next((q for q in self._order
+                      if (q.shown_series_uid() or "").split("#", 1)[0]
+                      == uid.split("#", 1)[0]), None)
+            if p is None:
+                p = pane or next((q for q in self._shown_panes()
+                                  if self._lv_pane_empty(q)), None) \
+                    or self._active
+                if p is None:
+                    finish()
+                    return
+                self._open_series(se, p)
+            self._set_active_pane(p)
+
+            def ready(n=0):
+                v = p.current_viewer()
+                up = (p not in self._loads and v is not None
+                      and (getattr(v, "_image", None) is not None
+                           or getattr(v, "_vol", None) is not None))
+                if not up and n < 2000:                  # ≤ ~10 min
+                    QTimer.singleShot(300, lambda: ready(n + 1))
+                    return
+                if up:
+                    self._set_active_pane(p)
+                    self._poll_cpr_apply(uid, data, 0)
+                finish()
+            QTimer.singleShot(0, ready)
+        self._find_series_for_json([(uid, [])], json_path, found, dirs=dirs)
 
     def _open_ivangle_file(self, path: str) -> None:
         """A dropped .ivangle.json → find + show its IVUS, apply the angle
