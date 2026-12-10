@@ -1545,12 +1545,15 @@ class CoregWindow(QMainWindow):
 
     def _compose_coreg_frame(self, cell: int, cols: int, title: bool = False,
                              frame_info: bool = False) -> np.ndarray:
-        """Grab every pane's canvas (image + guide + moving marker, exactly as
-        shown), CROP off the canvas letterbox so only the image region remains,
-        and tile them into a cols-wide grid of square *cell* cells — so the
-        image fills its cell instead of sitting small inside a double margin.
-        *title* adds a text band ABOVE each image (the pane title: modality /
-        side / series name); *frame_info* one BELOW it (the "F n / N" label)."""
+        """Grab every pane's canvas — the image area EXACTLY as it is seen on
+        the monitor (zoom / pan / rotation, guide, moving marker; user
+        2026-12-10: a zoomed CT came out small when only its image rect was
+        cut out) — and tile them into a cols-wide grid. Each cell is *cell* px
+        wide with the canvases' on-screen aspect, so a wide pane stays wide.
+        The pane controls (master / reverse / Zoom / WL / slider) and the side
+        panel are not part of it. *title* adds a text band ABOVE each image
+        (the pane title: modality / side / series name); *frame_info* one
+        BELOW it (the "F n / N" label)."""
         pos = getattr(self, "_grid_pos", None)
         if not pos or len(pos) != len(self.panes):
             pos = [divmod(k, cols) for k in range(len(self.panes))]
@@ -1564,7 +1567,14 @@ class CoregWindow(QMainWindow):
         band = max(18, cell // 22) & ~1          # text band height (even)
         top = band if title else 0
         bot = band if frame_info else 0
-        cell_h = top + cell + bot
+        # image height of a cell: the canvases' on-screen aspect (median —
+        # the grid's panes share a size), even for yuv420p
+        asp = sorted(p.canvas.height() / p.canvas.width()
+                     for p in self.panes
+                     if p.canvas.width() > 0 and p.canvas.height() > 0)
+        a = asp[len(asp) // 2] if asp else 1.0
+        cell_ih = max(2, int(round(cell * a)) & ~1)
+        cell_h = top + cell_ih + bot
         W = cols * cell + (cols - 1) * gap_x
         H = rows * cell_h + (rows - 1) * gap_y
         img = QImage(W, H, QImage.Format.Format_RGB888)
@@ -1574,22 +1584,8 @@ class CoregWindow(QMainWindow):
         try:
             for k, pane in enumerate(self.panes):
                 canvas = pane.canvas
+                # the whole canvas as seen (no crop to the image rect)
                 qimg = canvas.grab().toImage()
-                gw, gh = qimg.width(), qimg.height()
-                if gw <= 0 or gh <= 0:
-                    continue
-                # Crop to the image's draw rect (drops the fit letterbox),
-                # mapping logical widget px → grabbed px (HiDPI-safe).
-                dr = canvas._draw_rect()
-                cw, ch = canvas.width(), canvas.height()
-                if dr.isValid() and cw > 0 and ch > 0:
-                    sx, sy = gw / cw, gh / ch
-                    cx = max(0, int(round(dr.x() * sx)))
-                    cy = max(0, int(round(dr.y() * sy)))
-                    cw2 = min(gw - cx, int(round(dr.width() * sx)))
-                    ch2 = min(gh - cy, int(round(dr.height() * sy)))
-                    if cw2 > 0 and ch2 > 0:
-                        qimg = qimg.copy(cx, cy, cw2, ch2)
                 w, h = qimg.width(), qimg.height()
                 if w <= 0 or h <= 0:
                     continue
@@ -1599,14 +1595,14 @@ class CoregWindow(QMainWindow):
                 if top or bot:
                     self._draw_band_text(p, tx, ty0, cell, top,
                                          pane.title.text() if top else "")
-                    self._draw_band_text(p, tx, ty + cell, cell, bot,
+                    self._draw_band_text(p, tx, ty + cell_ih, cell, bot,
                                          pane.lbl.text() if bot else "")
-                scale = min(cell / w, cell / h)
+                scale = min(cell / w, cell_ih / h)
                 dw, dh = w * scale, h * scale
                 p.save()
-                p.setClipRect(tx, ty, cell, cell)
+                p.setClipRect(tx, ty, cell, cell_ih)
                 p.drawImage(
-                    QRectF(tx + (cell - dw) / 2.0, ty + (cell - dh) / 2.0,
+                    QRectF(tx + (cell - dw) / 2.0, ty + (cell_ih - dh) / 2.0,
                            dw, dh), qimg)
                 p.restore()
         finally:
@@ -1683,9 +1679,9 @@ class CoregWindow(QMainWindow):
         self._remember_dir(path)
 
         cols = _grid_dims(len(self.panes))
-        # Square cell ≈ the largest pane canvas, clamped and made even.
-        big = max((max(p.canvas.width(), p.canvas.height())
-                   for p in self.panes), default=512)
+        # Cell WIDTH ≈ the widest pane canvas, clamped and made even (its
+        # height follows the canvases' on-screen aspect).
+        big = max((p.canvas.width() for p in self.panes), default=512)
         cell = max(480, min(int(big), 1024))
         cell -= cell % 2
 

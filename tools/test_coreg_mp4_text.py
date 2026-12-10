@@ -109,5 +109,29 @@ check("title band has white text", both[:band].max() > 200
 check("frame band has white text", both[-band:].max() > 200)
 check("no text when not asked (band area absent)", plain_img[:4].max() < 200)
 
+# --- as seen on the monitor (user 2026-12-10): a WIDE pane with a zoomed-in
+# image (a CT short axis) is the canvas as shown, not its cut-out image rect
+from PyQt6.QtCore import Qt  # noqa: E402
+wide = Pane("CT", "F 1 / 76")
+wide.canvas.resize(600, 300)
+yy, xx = np.mgrid[0:96, 0:96]
+wide.canvas.set_frame(((xx * 2 + yy) % 256).astype(np.uint8))
+wide.canvas.show()
+app.processEvents()
+wide.canvas._apply_zoom(2.5, 300.0, 150.0)
+app.processEvents()
+hw = SimpleNamespace(panes=[wide], _grid_pos=[(0, 0)],
+                     _qimage_to_rgb=W._qimage_to_rgb,
+                     _draw_band_text=W._draw_band_text)
+out = W._compose_coreg_frame(hw, cell, 1)
+check("a wide pane keeps its on-screen aspect (2:1)",
+      out.shape[:2] == (cell // 2, cell), str(out.shape))
+ref = wide.canvas.grab().toImage().scaled(
+    cell, cell // 2, Qt.AspectRatioMode.IgnoreAspectRatio,
+    Qt.TransformationMode.SmoothTransformation)
+ref = W._qimage_to_rgb(ref).astype(int)
+diff = float(np.abs(out.astype(int) - ref).mean())
+check("the tile = the canvas exactly as seen (zoom kept)", diff < 6.0, diff)
+
 print("ALL PASS" if not fails else f"FAILED: {fails}")
 sys.exit(1 if fails else 0)
