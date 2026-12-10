@@ -2449,5 +2449,9 @@
   "Case": "Caso",
   "Se": "Se",
   "Epi (mL)": "Epi (mL)",
-  "Endo (mL)": "Endo (mL)"
+  "Endo (mL)": "Endo (mL)",
+  "元データを探しています…": "Buscando las imágenes de origen…",
+  "この MultiReg ファイルは元画像の情報を含まない古い形式のため、ドロップだけでは開けません。元画像を表示して MultiReg を開き、「MultiRegを読込…」で読み込んでから保存し直すと、次からはドロップだけで開けます。": "Este archivo MultiReg tiene el formato antiguo sin sus imágenes de origen, así que no se abre solo con soltarlo. Muestre las imágenes de origen, abra MultiReg, cárguelo con 'Cargar MultiReg…' y guárdelo de nuevo: desde entonces bastará con soltarlo.",
+  "元画像が見つかりませんでした: {list}": "No se encontraron las imágenes de origen: {list}",
+  "見つからなかった元画像があります（それ以外で表示）: {list}": "No se encontraron algunas imágenes de origen (se muestra sin ellas): {list}"
 }

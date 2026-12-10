@@ -814,6 +814,11 @@ class IVUSViewer(XAViewer):
                 self, t("Import Angle Set"),
                 t("This is not an IVUS Angle Set file."))
             return
+        self.apply_angle_set(data)
+
+    def apply_angle_set(self, data: dict) -> None:
+        """Apply an IVUS Angle Set (MDV-IVUS-Angles dict): its keyframes
+        replace this series' (Import, or a dropped .ivangle.json)."""
         kf: dict[int, float] = {}
         for k, v in (data.get("keyframes") or {}).items():
             try:

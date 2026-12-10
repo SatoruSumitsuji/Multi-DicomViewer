@@ -25,9 +25,11 @@ pre/post/FU at the same anatomy. The panes are deliberately lightweight
 """
 from __future__ import annotations
 
+import base64
 import json
 import math
 import os
+import zlib
 
 import numpy as np
 from PyQt6.QtCore import Qt, QRectF
@@ -62,6 +64,29 @@ from multi_dicomviewer.viewers.xa_viewer import apply_window
 
 
 _EXCL_TIP = ("Leave this image out of the MultiReg point being added / edited (e.g. the section can't be identified here, or it isn't recorded). It keeps following the other MultiReg points.")
+
+
+def _pack_arr(a) -> dict:
+    """An image / stack for the .multireg.json: float HU → int16, zlib +
+    base64 (a CT short-axis stack is ~1 MB)."""
+    a = np.asarray(a)
+    if np.issubdtype(a.dtype, np.floating):
+        a = np.clip(np.round(a), -32768, 32767).astype(np.int16)
+    a = np.ascontiguousarray(a)
+    return {"dtype": str(a.dtype), "shape": list(a.shape),
+            "data": base64.b64encode(zlib.compress(a.tobytes(), 6))
+            .decode("ascii")}
+
+
+def _unpack_arr(d) -> np.ndarray:
+    raw = zlib.decompress(base64.b64decode(d["data"]))
+    a = np.frombuffer(raw, dtype=np.dtype(d["dtype"])).reshape(d["shape"])
+    a = np.array(a)
+    return a.astype(np.float32) if a.dtype == np.int16 else a
+
+
+def _uid_base(uid: str) -> str:
+    return str(uid or "").split("#", 1)[0]
 
 
 def _grid_dims(n: int) -> int:
@@ -101,6 +126,12 @@ class _CoregPane:
         self.link_ct = None
         self._link_id = None
         self._base_rev = False       # the CT stack came in reversed
+        #: which plane of the series (biplane 0 = Lt / 1 = Rt) and whether it
+        #: was opened reversed — saved in the .multireg.json
+        self._plane_index = 0
+        self._load_rev = False
+        #: the CT long-axis guide spec as loaded (saved in the .multireg.json)
+        self._guide_spec = None
 
         self.frame = QFrame()
         self.frame.setFrameShape(QFrame.Shape.Box)
@@ -233,6 +264,8 @@ class _CoregPane:
         planes = loaded.xa_planes or [None]
         pidx = plane_index if 0 <= plane_index < len(planes) else 0
         self.plane = planes[pidx]
+        self._plane_index = pidx
+        self._load_rev = bool(reverse)
         # Match the source's play-order: Reverse physically flips the plane's
         # frames (distal↔proximal), so scrub / landmark mapping run the same way
         # here. Safe on this fresh load — no prefetch is running on it.
@@ -288,6 +321,7 @@ class _CoregPane:
         angio-like still whose guide is the short-axis centreline itself."""
         self.series = None
         self.plane = None
+        self._guide_spec = spec
         self.is_color = bool(spec.get("color"))   # the CT colour map, as shown
         self._stack = (np.asarray(spec["image"], np.uint8)[None]
                        if self.is_color
@@ -1324,14 +1358,15 @@ class CoregWindow(QMainWindow):
         self._remember_dir(path)
         data = {
             "format": "MDV-MultiReg",
-            "version": 1,
-            "panes": [
-                {"index": p.index, "ivus": bool(p.is_ivus),
-                 "label": (p.series.label if p.series is not None else ""),
-                 # The frame each pane shows — an angio comes back on it.
-                 "frame": int(p.cur)}
-                for p in self.panes
-            ],
+            # v2 (user 2026-12-10): each pane records its source (series UID,
+            # plane, files — or the CT image itself), play-order (逆順),
+            # rotation, zoom / pan, W/L and grid cell, so dropping the file
+            # alone rebuilds the window; points are matched by series, not
+            # by position.
+            "version": 2,
+            "master": int(self._active_ivus),
+            "global_flip": bool(self._global_flip_btn.isChecked()),
+            "panes": [self._pane_record(p) for p in self.panes],
             "guides": {
                 str(i): {"vertices": [[float(x), float(y)] for (x, y) in
                                       g.get("vertices", [])],
@@ -1383,6 +1418,10 @@ class CoregWindow(QMainWindow):
                 return
             landmarks, guides = self._parse_coreg_json(data)
             frames = self._parse_pane_frames(data)
+            if landmarks is not None and self.has_sources(data):
+                # matched by series (any arrangement), play-order corrected
+                landmarks, guides, frames = self._remap_saved(
+                    data, self._match_saved_panes(data))
         if landmarks is None:
             QMessageBox.warning(
                 self, t("Load MultiReg"), t("Unrecognised MultiReg file."))
@@ -1401,6 +1440,269 @@ class CoregWindow(QMainWindow):
             except (TypeError, ValueError, KeyError, AttributeError):
                 continue
         return out
+
+    # ---------------------------------------- .multireg.json v2 (sources)
+    def _pane_kind(self, p) -> str:
+        if p._guide_spec is not None or p.link_ct is not None:
+            return "ct_long"
+        if p._stack is not None:
+            return "ct_short"
+        return "series"
+
+    def _pane_record(self, p) -> dict:
+        """Everything needed to rebuild pane *p* (user 2026-12-10): the source
+        series (UID, plane, files) or the CT image itself, its play-order
+        (reverse at load + the 逆順 button), rotation, zoom / pan, W/L."""
+        cv = p.canvas
+        cw, ch = max(1, cv.width()), max(1, cv.height())
+        kind = self._pane_kind(p)
+        rec = {
+            "index": p.index, "kind": kind, "ivus": bool(p.is_ivus),
+            "label": (p.series.label if p.series is not None
+                      else p.title.text()),
+            "title": p.title.text(),
+            "frame": int(p.cur),
+            "cell": list(self._grid_pos[p.index])
+            if p.index < len(getattr(self, "_grid_pos", []) or []) else None,
+            "rotation": float(cv.free_rotation()),
+            "win_rev": bool(p._reversed),
+            "window": float(p.window), "level": float(p.level),
+            "zoom": float(getattr(cv, "_zoom", 1.0)),
+            "pan": [float(cv._pan[0]) / cw, float(cv._pan[1]) / ch]
+            if hasattr(cv, "_pan") else [0.0, 0.0],
+        }
+        if kind == "series" and p.series is not None:
+            rec.update({
+                "series_uid": p.series.series_uid,
+                "plane": int(p._plane_index),
+                "load_rev": bool(p._load_rev),
+                "files": [os.path.abspath(f)
+                          for f in (getattr(p.series, "files", None) or [])],
+            })
+        elif kind == "ct_short":
+            st = p._stack[::-1] if p._reversed else p._stack
+            rec.update({"stack": _pack_arr(st), "base_rev": bool(p._base_rev),
+                        "color": bool(p.is_color),
+                        "spacing_mm": p.canvas.spacing_mm,
+                        "link_id": (str(p._link_id) if p._link_id is not None
+                                    else None)})
+        elif kind == "ct_long":
+            g = p._guide_spec or {}
+            rec.update({"image": _pack_arr(g.get("image", p._stack[0])),
+                        "curve": [[float(x), float(y)]
+                                  for x, y in g.get("curve", [])],
+                        "color": bool(p.is_color),
+                        "spacing_mm": p.canvas.spacing_mm,
+                        "link_id": (str(p._link_id) if p._link_id is not None
+                                    else None)})
+        return rec
+
+    @staticmethod
+    def has_sources(data) -> bool:
+        """A .multireg.json that records its source images (from v2 on)."""
+        return (isinstance(data, dict)
+                and any(isinstance(pd, dict) and pd.get("kind")
+                        for pd in data.get("panes") or []))
+
+    @staticmethod
+    def saved_series_needs(data) -> list:
+        """[(series_uid, plane, files, label)] of a v2 file's series panes."""
+        out = []
+        for pd in data.get("panes") or []:
+            if pd.get("kind") == "series" and pd.get("series_uid"):
+                out.append((str(pd["series_uid"]), int(pd.get("plane", 0)),
+                            list(pd.get("files") or []),
+                            str(pd.get("label", ""))))
+        return out
+
+    @staticmethod
+    def specs_from_saved(data, lookup):
+        """(specs, cells, saved_indices, missing_labels) to open a CoregWindow
+        from a v2 file. *lookup(uid, plane)* → Series or None. A pane whose
+        series is not found is left out (and listed)."""
+        specs, cells, idx, missing = [], [], [], []
+        for pd in data.get("panes") or []:
+            kind = pd.get("kind")
+            frame = int(pd.get("frame", 0))
+            try:
+                if kind == "series":
+                    se = lookup(str(pd.get("series_uid", "")),
+                                int(pd.get("plane", 0)))
+                    if se is None:
+                        missing.append(str(pd.get("label", "")))
+                        continue
+                    spec = (se, int(pd.get("plane", 0)), frame,
+                            float(pd.get("rotation", 0.0)),
+                            bool(pd.get("load_rev", False)))
+                elif kind == "ct_short":
+                    spec = {"frames": _unpack_arr(pd["stack"]),
+                            "window": pd.get("window"),
+                            "level": pd.get("level"),
+                            "spacing_mm": pd.get("spacing_mm"),
+                            "rotation": pd.get("rotation", 0.0),
+                            "start": frame,
+                            "label": pd.get("title") or "CT short-axis",
+                            "reversed": bool(pd.get("base_rev", False)),
+                            "color": bool(pd.get("color", False)),
+                            "link_id": pd.get("link_id")}
+                elif kind == "ct_long":
+                    spec = {"kind": "ct_guide",
+                            "image": _unpack_arr(pd["image"]),
+                            "curve": pd.get("curve") or [],
+                            "color": bool(pd.get("color", False)),
+                            "window": pd.get("window"),
+                            "level": pd.get("level"),
+                            "spacing_mm": pd.get("spacing_mm"),
+                            "link_id": pd.get("link_id"),
+                            "label": pd.get("title") or "CT long-axis"}
+                else:
+                    continue
+            except (KeyError, ValueError, TypeError, zlib.error):
+                missing.append(str(pd.get("label", "") or kind))
+                continue
+            specs.append(spec)
+            c = pd.get("cell")
+            cells.append(tuple(c) if isinstance(c, (list, tuple))
+                         and len(c) == 2 else None)
+            idx.append(int(pd.get("index", len(idx))))
+        if any(c is None for c in cells):
+            cells = None
+        return specs, cells, idx, missing
+
+    def _match_saved_panes(self, data) -> dict:
+        """{saved pane index: current pane index}, matched by WHAT the pane
+        shows (series UID + plane; CT short / long axis in order) — never by
+        position, so a re-arranged window still gets every point right."""
+        used, out = set(), {}
+
+        def ident(p):
+            k = self._pane_kind(p)
+            if k == "series" and p.series is not None:
+                return ("series", p.series.series_uid, int(p._plane_index))
+            return (k,)
+
+        cur = [(p.index, ident(p)) for p in self.panes]
+        for pd in data.get("panes") or []:
+            k = pd.get("kind")
+            if k == "series":
+                want = ("series", str(pd.get("series_uid", "")),
+                        int(pd.get("plane", 0)))
+            else:
+                want = (k,)
+            hit = None
+            for i, idn in cur:
+                if i in used:
+                    continue
+                if idn == want:
+                    hit = i
+                    break
+            if hit is None and k == "series":         # '#'-split UID variants
+                for i, idn in cur:
+                    if (i not in used and idn[0] == "series"
+                            and _uid_base(idn[1]) == _uid_base(want[1])
+                            and idn[2] == want[2]):
+                        hit = i
+                        break
+            if hit is not None:
+                used.add(hit)
+                out[int(pd.get("index", -1))] = hit
+        return out
+
+    def _eff_rev(self, p) -> bool:
+        """Is pane *p* shown in the reverse of its source order?"""
+        base = p._base_rev if p._stack is not None and p.series is None \
+            else p._load_rev
+        return bool(base) != bool(p._reversed)
+
+    def _remap_saved(self, data, mapping):
+        """(landmarks, guides, frames) of a v2 file re-keyed to the current
+        panes via *mapping*; a frame saved on a pane shown in the other
+        play-order than now is mirrored, so it marks the same section."""
+        recs = {int(pd.get("index", -1)): pd for pd in data.get("panes") or []}
+
+        def flip_needed(si, ci):
+            pd, p = recs.get(si), self.panes[ci]
+            if pd is None or p.total <= 1:
+                return False
+            if pd.get("kind") == "ct_short":
+                saved = bool(pd.get("base_rev")) != bool(pd.get("win_rev"))
+            else:
+                saved = bool(pd.get("load_rev")) != bool(pd.get("win_rev"))
+            return saved != self._eff_rev(p)
+
+        def fr(si, ci, f):
+            f = int(f)
+            return (self.panes[ci].total - 1 - f) if flip_needed(si, ci) else f
+
+        lms_in, guides_in = self._parse_coreg_json(data)
+        lms = []
+        for lm in lms_in or []:
+            frames = {mapping[k]: fr(k, mapping[k], v)
+                      for k, v in lm["frames"].items() if k in mapping}
+            rots = {mapping[k]: v for k, v in lm["rots"].items()
+                    if k in mapping}
+            fracs = {mapping[k]: v for k, v in lm["fracs"].items()
+                     if k in mapping}
+            if frames or fracs:
+                lms.append({"frames": frames, "rots": rots, "fracs": fracs,
+                            "name": lm.get("name", "")})
+        guides = {mapping[k]: g for k, g in (guides_in or {}).items()
+                  if k in mapping}
+        frames = {mapping[k]: v for k, v in
+                  self._parse_pane_frames(data).items() if k in mapping}
+        return lms, guides, frames
+
+    def restore_saved(self, data, saved_indices) -> None:
+        """After opening from a dropped v2 .multireg.json: each pane's 逆順,
+        W/L, zoom / pan and rotation as saved, the master, the ⇄ flip, then
+        the MultiReg points / guides / frames."""
+        recs = {int(pd.get("index", -1)): pd for pd in data.get("panes") or []}
+        mapping = {si: ci for ci, si in enumerate(saved_indices)
+                   if ci < len(self.panes)}
+        for si, ci in mapping.items():
+            pd, p = recs.get(si), self.panes[ci]
+            if pd is None:
+                continue
+            if bool(pd.get("win_rev")) and not p._reversed and p.total > 1:
+                p._toggle_reverse()            # (no points yet: nothing mirrored)
+            try:
+                if pd.get("window") is not None and not p.is_color:
+                    p.window = float(pd["window"])
+                    p.level = float(pd.get("level", p.level))
+            except (TypeError, ValueError):
+                pass
+            p.show_frame(int(pd.get("frame", p.cur)))
+            if p.is_ivus and pd.get("rotation") is not None:
+                p.canvas.set_free_rotation(float(pd["rotation"]))
+        master = data.get("master")
+        if isinstance(master, int) and master in mapping:
+            self.panes[mapping[master]].master_radio.setChecked(True)
+        if data.get("global_flip") is not None:
+            self._global_flip_btn.setChecked(bool(data.get("global_flip")))
+        lms, guides, frames = self._remap_saved(data, mapping)
+        self._apply_loaded(lms, guides, frames)
+        # zoom / pan need the laid-out canvas size → once it is shown
+        from PyQt6.QtCore import QTimer
+        QTimer.singleShot(0, lambda: self._restore_views(recs, mapping))
+
+    def _restore_views(self, recs, mapping) -> None:
+        for si, ci in mapping.items():
+            pd = recs.get(si)
+            if pd is None or ci >= len(self.panes):
+                continue
+            cv = self.panes[ci].canvas
+            try:
+                z = float(pd.get("zoom", 1.0))
+                pan = pd.get("pan") or [0.0, 0.0]
+                if abs(z - 1.0) > 1e-6 or any(abs(float(v)) > 1e-9 for v in pan):
+                    cv._zoom = max(0.25, min(8.0, z))
+                    cv._pan = [float(pan[0]) * max(1, cv.width()),
+                               float(pan[1]) * max(1, cv.height())]
+                    if hasattr(cv, "_clamp_pan"):
+                        cv._clamp_pan()
+                    cv.update()
+            except (TypeError, ValueError):
+                continue
 
     def _parse_coreg_json(self, data):
         """(landmarks, guides) from a native file, with int-keyed maps —

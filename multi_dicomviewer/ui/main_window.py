@@ -9374,6 +9374,20 @@ class MainWindow(QMainWindow):
         if cpr_files:
             self._open_cpr_files(cpr_files)
         paths = [p for p in paths if p not in cpr_files]
+        # Peel off .multireg.json / .ivangle.json / .CalMeas.json drops → find
+        # their source images (loaded, the saved files, or the JSON's folder
+        # and below) and show the result (user 2026-12-10).
+        for test_name, open_name in (
+                ("_is_multireg_json", "_open_multireg_file"),
+                ("_is_ivangle_json", "_open_ivangle_file"),
+                ("_is_calmeas_json", "_open_calmeas_file")):
+            test = getattr(self, test_name, None)
+            if test is None:
+                continue
+            hits = [p for p in paths if os.path.isfile(p) and test(p)]
+            for p in hits[:1]:
+                getattr(self, open_name)(p)
+            paths = [p for p in paths if p not in hits]
         dirs = [p for p in paths if os.path.isdir(p)]
         files = [p for p in paths if os.path.isfile(p)]
         # A folder that holds DICOM is loaded as DICOM ONLY — wherever it was
@@ -9448,6 +9462,227 @@ class MainWindow(QMainWindow):
             spread_roots=dirs if len(dirs) > 1 else None,
         )
 
+    # ------------------------------------------- JSON → its source images
+    @staticmethod
+    def _json_format(path: str) -> str:
+        import json
+        if not path.lower().endswith(".json"):
+            return ""
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            return ""
+        return str(data.get("format", "")) if isinstance(data, dict) else ""
+
+    @classmethod
+    def _is_multireg_json(cls, path: str) -> bool:
+        return cls._json_format(path) in ("MDV-MultiReg", "MDV-CoSync",
+                                          "MDV-CoReg")
+
+    @classmethod
+    def _is_ivangle_json(cls, path: str) -> bool:
+        return cls._json_format(path) == "MDV-IVUS-Angles"
+
+    @classmethod
+    def _is_calmeas_json(cls, path: str) -> bool:
+        return cls._json_format(path) == "MDV-CalMeas"
+
+    def _series_lookup_uid(self, uid: str, plane=None):
+        """The loaded Series for *uid* (a '#'-split variant too), or None."""
+        if not uid:
+            return None
+        se = self._series_by_uid.get(uid)
+        if se is not None:
+            return se
+        base = uid.split("#", 1)[0]
+        for k, s in self._series_by_uid.items():
+            if k.split("#", 1)[0] == base:
+                return s
+        return None
+
+    def _find_series_for_json(self, needs, json_path: str, done) -> None:
+        """Make every series in *needs* [(uid, files)] loaded in the tree, then
+        call *done()*: already loaded → at once; else its saved files when they
+        still exist, else the JSON's folder and everything below it (searched
+        for that UID only)."""
+        import os
+        missing = [(u, fs) for u, fs in needs
+                   if self._series_lookup_uid(u) is None]
+        if not missing:
+            done()
+            return
+        folder = os.path.dirname(os.path.abspath(json_path))
+
+        # the folder's files minus the JSON / text / media ones: those can
+        # hold the very UID searched for (the dropped JSON does) and would
+        # pass the quick UID check in place of the DICOM
+        skip = (".json", ".txt", ".csv", ".mp4", ".avi", ".png", ".jpg",
+                ".jpeg", ".tif", ".tiff", ".pdf", ".xlsx", ".docx", ".pptx")
+
+        def scan(prog):
+            files = []
+            pool = None
+            for uid, fs in missing:
+                have = [f for f in fs or [] if os.path.isfile(f)]
+                if have:
+                    files += have
+                    continue
+                if pool is None:
+                    pool = [os.path.join(dp, fn)
+                            for dp, _d, fns in os.walk(folder) for fn in fns
+                            if not fn.lower().endswith(skip)]
+                if not pool:
+                    continue
+                base = uid.split("#", 1)[0]
+                pats = dicom_io.index_paths(pool, None, series_uid=base)
+                for pt in pats.values():
+                    for st in pt.studies.values():
+                        for se in st.series.values():
+                            if se.series_uid.split("#", 1)[0] == base:
+                                files += list(se.files)
+            return dicom_io.index_files(files, prog) if files else {}
+
+        self._lv_quiet_no_dicom = True
+        token = self._load_index(t("元データを探しています…"), scan)
+
+        def poll(n=0):
+            if token in self._scans and n < 6000:          # ≤ ~20 min
+                QTimer.singleShot(200, lambda: poll(n + 1))
+                return
+            self._lv_quiet_no_dicom = False
+            done()
+        QTimer.singleShot(200, poll)
+
+    def _show_series_then(self, uid: str, then) -> None:
+        """Show series *uid* (already loaded in the tree) in a pane — the one
+        already showing it, else an empty pane, else the active one — and call
+        *then(pane, viewer)* once it is up."""
+        se = self._series_lookup_uid(uid)
+        if se is None:
+            return
+        pane = next((p for p in self._shown_panes()
+                     if (p.shown_series_uid() or "").split("#", 1)[0]
+                     == uid.split("#", 1)[0]), None)
+        if pane is None:
+            pane = next((p for p in self._shown_panes()
+                         if self._lv_pane_empty(p)), None) or self._active
+            if pane is None:
+                return
+            self._open_series(se, pane)
+
+        def poll(n=0):
+            v = pane.current_viewer()
+            if (pane in self._loads or v is None
+                    or not getattr(v, "_planes", None)) and n < 300:
+                QTimer.singleShot(100, lambda: poll(n + 1))
+                return
+            if v is not None:
+                self._set_active_pane(pane)
+                then(pane, v)
+        QTimer.singleShot(0, poll)
+
+    def _open_multireg_file(self, path: str) -> None:
+        """A dropped .multireg.json → find its IVUS / XA (by UID), open the
+        MultiReg window as it was saved (arrangement, 逆順, rotation, zoom,
+        W/L; the CT short / long axis from the image kept in the file) and
+        apply the MultiReg points / guides."""
+        import json
+        from multi_dicomviewer.ui.coreg_window import CoregWindow
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, t("MultiReg"), str(exc))
+            return
+        if not CoregWindow.has_sources(data):
+            QMessageBox.information(
+                self, t("MultiReg"),
+                t("この MultiReg ファイルは元画像の情報を含まない古い形式のため、"
+                  "ドロップだけでは開けません。元画像を表示して MultiReg を開き、"
+                  "「MultiRegを読込…」で読み込んでから保存し直すと、次からは"
+                  "ドロップだけで開けます。"))
+            return
+        needs = CoregWindow.saved_series_needs(data)
+
+        def go():
+            def lookup(uid, plane):
+                return self._series_lookup_uid(uid)
+            specs, cells, idx, missing = CoregWindow.specs_from_saved(
+                data, lookup)
+            if not specs:
+                QMessageBox.information(
+                    self, t("MultiReg"),
+                    t("元画像が見つかりませんでした: {list}",
+                      list=", ".join(missing)))
+                return
+            self._coreg_win = CoregWindow(specs, grid_cells=cells)
+            self._as_taskbar_window(self._coreg_win)
+            self._coreg_win.showMaximized()
+            self._coreg_win.raise_()
+            self._coreg_win.restore_saved(data, idx)
+            if missing:
+                QMessageBox.information(
+                    self, t("MultiReg"),
+                    t("見つからなかった元画像があります（それ以外で表示）: {list}",
+                      list=", ".join(missing)))
+        self._find_series_for_json([(u, fs) for u, _p, fs, _l in needs],
+                                   path, go)
+
+    def _open_ivangle_file(self, path: str) -> None:
+        """A dropped .ivangle.json → find + show its IVUS, apply the angle
+        keyframes."""
+        import json
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            return
+        uid = str(data.get("series_uid", "") or "")
+        if not uid:
+            return
+
+        def go():
+            if self._series_lookup_uid(uid) is None:
+                QMessageBox.information(
+                    self, t("Import Angle Set"),
+                    t("元画像が見つかりませんでした: {list}", list=uid))
+                return
+            self._show_series_then(
+                uid, lambda _p, v: (v.apply_angle_set(data)
+                                    if hasattr(v, "apply_angle_set") else None))
+        self._find_series_for_json([(uid, [])], path, go)
+
+    def _open_calmeas_file(self, path: str) -> None:
+        """A dropped .CalMeas.json → find + show its image, open Cal-Measure
+        with the saved calibration / measurements."""
+        import json
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            return
+        uid = str((data.get("series") or {}).get("series_uid", "") or "")
+        files = [str(pl.get("path", "")) for pl in data.get("planes") or []
+                 if pl.get("path")]
+        if not uid:
+            return
+
+        def opened(_pane, _v):
+            self._open_calmeas()
+            wins = getattr(self, "_calmeas_wins", None) or []
+            if wins:
+                wins[-1].load(path)
+
+        def go():
+            if self._series_lookup_uid(uid) is None:
+                QMessageBox.information(
+                    self, t("Cal-Measure"),
+                    t("元画像が見つかりませんでした: {list}", list=uid))
+                return
+            self._show_series_then(uid, opened)
+        self._find_series_for_json([(uid, files)], path, go)
+
     def _on_paths_dropped(self, paths) -> None:
         """Folder/file dropped ONTO the tree → import into the tree only; no
         pane is opened (drag a series onto a pane to display it)."""
@@ -9494,6 +9729,7 @@ class MainWindow(QMainWindow):
         worker.failed.connect(self._on_scan_failed)
         thread.started.connect(worker.run)
         thread.start()
+        return worker.token
 
     def _cleanup_scan(self, token) -> None:
         entry = self._scans.pop(token, None)

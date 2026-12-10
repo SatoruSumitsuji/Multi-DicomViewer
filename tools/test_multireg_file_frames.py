@@ -37,14 +37,37 @@ class Canvas:
         pass
 
     set_coreg_marker = set_coreg_anchors = set_coreg_guide
+    spacing_mm = None
+    _zoom = 1.0
+    _pan = [0.0, 0.0]
+
+    def free_rotation(self):
+        return 0.0
+
+    def width(self):
+        return 100
+
+    height = width
+
+
+class Title:
+    def text(self):
+        return "t"
 
 
 class Pane:
     def __init__(self, index, ivus, total, cur):
         self.index, self.is_ivus, self.total, self.cur = index, ivus, total, cur
         self.link_ct = None              # not a CT long-axis guide pane
-        self.series = SimpleNamespace(label=f"S{index}", files=[])
+        self.series = SimpleNamespace(label=f"S{index}", files=[],
+                                      series_uid=f"1.2.{index}")
         self.canvas = Canvas()
+        self.title = Title()
+        self._stack = self._guide_spec = self._link_id = None
+        self._reversed = self._load_rev = self._base_rev = False
+        self._plane_index = 0
+        self.is_color = False
+        self.window, self.level = 1.0, 0.0
 
     def show_frame(self, f):
         self.cur = max(0, min(int(f), self.total - 1))
@@ -64,8 +87,11 @@ def make():
         _guides={1: {"vertices": [(1.0, 2.0), (5.0, 6.0)], "curve": [],
                      "frame": 23}},
         _active_ivus=0, _status=Status(), _selected_lm=-1, _renaming=-1,
-        _placing=False, _syncing=False)
-    for name in ("_default_dir", "_remember_dir", "_save_coreg", "_load_coreg",
+        _placing=False, _syncing=False,
+        _global_flip_btn=SimpleNamespace(isChecked=lambda: False))
+    for name in ("_pane_kind", "_pane_record", "has_sources",
+                 "_match_saved_panes", "_remap_saved", "_eff_rev",
+                 "_default_dir", "_remember_dir", "_save_coreg", "_load_coreg",
                  "_parse_coreg_json", "_parse_pane_frames", "_apply_loaded",
                  "_parse_multisync_txt", "_goto_landmark",
                  "_is_manual_angio"):
