@@ -11,8 +11,10 @@ saved for one cardiac phase (its EpiLv.json) seeds the Epi of a new phase:
    distance from the apex × L_new / L_ref, L = apex → MV-AoV point), the radii
    unchanged, the directions turned by the smallest rotation taking the old
    axis onto the new one (the walls keep their anatomical side);
-4. it is cut on the new phase's long-axis planes (the current plane count) and
-   both basal ends of every plane run into the new MV-AoV point (the tent).
+4. it is cut on the new phase's long-axis planes (the current plane count),
+   each wall's points on the trace guide levels (GUIDE_FRACS of apex → MV-AoV
+   point, the white dotted lines), and both basal ends of every plane run
+   into the new MV-AoV point (the tent).
 
 The caller then runs HU補正 + スプライン補正 (same search width as a new Epi)
 and the user edits as usual. Pure numpy, no GUI; the result is NOT saved.
@@ -24,6 +26,11 @@ import numpy as np
 from .lv_axis import LVAxis
 from .lv_epi_convert import TENT_GAP_MM, tent_model
 from .lv_measure import LV_PLANE_COUNTS, LVModel
+
+#: The long-axis trace guides (white dotted lines ⟂ the axis, CT viewers'
+#: _lv_draw_axis_guides) as fractions of apex → MV-AoV point: the copied Epi
+#: gets its editable wall points on exactly these levels (user 2026-12-11).
+GUIDE_FRACS = (0.0625, 0.125, 0.25, 0.5, 0.75, 0.875, 0.9375)
 
 #: Shortest apex → MV-AoV point distance (mm) either phase may have.
 MIN_LENGTH_MM = 10.0
@@ -117,7 +124,8 @@ def transfer(data, apex, axis_dir, radial0, point, n_planes):
         rv = d - a[:, None] * dir_r[None, :]
         rings.append(apex + (a * scale)[:, None] * ax.axis[None, :] + rv @ rot.T)
     n = int(n_planes) if int(n_planes) in LV_PLANE_COUNTS else ref.n_planes
-    m = tent_model(rings, ax, apex, point, n, len_n - TENT_GAP_MM)
+    m = tent_model(rings, ax, apex, point, n, len_n - TENT_GAP_MM,
+                   levels=[f * len_n for f in GUIDE_FRACS])
     if m is None:
         return None, "the reference Epi does not reach the new long-axis planes"
     out = m.to_dict()

@@ -11,6 +11,8 @@ EpiLv.json (another phase, elliptic section, 8 planes) is copied onto it:
 - it stops BEFORE HU＋スプライン補正 (user 2026-12-11): not HU-corrected, not
   in SAX, the long-axis Epi trace shows the HU補正 band; the button then pulls
   the walls onto this phase's epicardium (mean radius error 2 mm → < 1 mm);
+- the long-axis Epi line on screen has its editable points on the white
+  dotted guide levels only: 7 per wall (user 2026-12-11);
 - the Epi inside a FullLv.json of the reference phase works the same;
 - the Epi is unsaved (Exit warns), the reference file is untouched, Save
   records the volume grid ("vol_geom");
@@ -260,6 +262,17 @@ def run(cls, tag):
           len(ASK["log"]) == 1 and ASK["log"][-1][0] == "info"
           and f"{S:.2f}" in ASK["log"][-1][1]
           and "NOT run yet" in ASK["log"][-1][1])
+    shown = [m_ for m_ in v._measures.get(v._lv.get("pane"), [])
+             if (m_.get("_lv") or (None, None))[1] == "epi"
+             and m_["_lv"][0] == v._lv.get("plane_idx")]
+    lv_pts = sorted(round(float((np.asarray(q) - APEX) @ DIR), 3)
+                    for s_ in shown for q in s_.get("pts3d", []))
+    want = sorted(round(f * L_NEW, 3) for f in tr.GUIDE_FRACS)
+    inner = [a for a in lv_pts if 0.01 < a < L_NEW - 0.01]
+    check(f"{tag}: on screen 7 points per wall, on the white dotted levels",
+          bool(shown) and len(inner) == 14
+          and np.allclose(sorted(set(inner)), want, atol=0.02),
+          f"{len(shown)} line(s), along {lv_pts}")
     v._lv_hu_snap_epi()                  # the user presses HU＋スプライン補正
     app.processEvents()
     check(f"{tag}: the button then corrects", bool(m.epi_hu_done))

@@ -70,9 +70,10 @@ def _plane_walls(rings, ax: LVAxis, phi: float):
     return pos, neg
 
 
-def _resample(samples, top: float):
+def _resample(samples, top: float, levels=None):
     """Sorted, de-duplicated (along, radius) samples between the apex and *top*,
-    resampled to WALL_POINTS levels. None if the wall is too short."""
+    resampled to WALL_POINTS levels — or to the given along *levels* (those
+    inside the sampled stretch). None if the wall is too short."""
     if len(samples) < 2:
         return None
     arr = np.array(sorted(samples), float)
@@ -81,15 +82,23 @@ def _resample(samples, top: float):
     arr = arr[(arr[:, 0] > 0.5) & (arr[:, 0] < top)]
     if len(arr) < 2:
         return None
-    lv = np.linspace(float(arr[0, 0]), float(arr[-1, 0]), WALL_POINTS)
+    if levels is not None:
+        lv = np.asarray(levels, float)
+        lv = lv[(lv >= float(arr[0, 0]) - 1e-6) & (lv <= float(arr[-1, 0]) + 1e-6)]
+        if len(lv) < 2:
+            return None
+    else:
+        lv = np.linspace(float(arr[0, 0]), float(arr[-1, 0]), WALL_POINTS)
     return lv, np.interp(lv, arr[:, 0], arr[:, 1])
 
 
-def tent_model(rings, ax: LVAxis, apex, point, n: int, top: float):
+def tent_model(rings, ax: LVAxis, apex, point, n: int, top: float,
+               levels=None):
     """A new Epi LVModel (tent form, *n* planes) from the ring stack *rings*
     (world points) cut by the long-axis planes of *ax*: each plane's two walls
-    are kept apical of the level *top*, resampled, and joined
-    point -> wall A -> apex -> wall B -> point. None if fewer than 3 planes."""
+    are kept apical of the level *top*, resampled (WALL_POINTS levels, or the
+    along *levels*), and joined point -> wall A -> apex -> wall B -> point.
+    None if fewer than 3 planes."""
     apex = np.asarray(apex, float).reshape(3)
     point = np.asarray(point, float).reshape(3)
     m = LVModel(n_planes=n)
@@ -101,7 +110,7 @@ def tent_model(rings, ax: LVAxis, apex, point, n: int, top: float):
         e_s = np.asarray(ax.meridian_dir(phi), float)
         walls = []
         for samples, sign in zip(_plane_walls(rings, ax, phi), (1.0, -1.0)):
-            res = _resample(samples, top)
+            res = _resample(samples, top, levels)
             if res is None:
                 break
             lv, r = res

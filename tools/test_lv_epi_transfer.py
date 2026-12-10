@@ -10,6 +10,9 @@ apex, the long axis tilted 12°, apex → MV-AoV point 33 mm, 6 planes, and its
 - follow the reference surface by 按分 along the axis (L_new / L_ref) with the
   radii unchanged and the walls on their anatomical side (a copy by plane
   index would put the 25 mm wall where the 20 mm one belongs);
+- have the editable wall points on the trace guide levels only (the white
+  dotted lines at 1/16 … 15/16 of apex → MV-AoV point): 7 per wall, the
+  same fractions as the CT viewers draw (user 2026-12-11);
 - carry nothing else of the reference (no HU-done flag, Endo, volume,
   region, series identity);
 - be refused for a dict with no Epi / a too-short axis; the volume-grid check
@@ -139,6 +142,20 @@ check("按分 along the axis, radii unchanged, anatomical side (< 1.5 mm)",
       worst < 1.5, f"worst {worst:.2f} mm")
 check("…a copy by plane index would be off (> 2.5 mm)",
       worst_index_copy > 2.5, f"{worst_index_copy:.2f} mm")
+levels = sorted(f * 33.0 for f in tr.GUIDE_FRACS)
+ok_lv = True
+for P in m.epi_planes.values():
+    P = np.asarray(P)
+    k = int(np.argmin(np.linalg.norm(P - apex_n, axis=1)))
+    for wall in (P[1:k], P[k + 1:-1]):
+        a = sorted(float((q - apex_n) @ dir_n) for q in wall)
+        ok_lv &= len(a) == 7 and bool(np.allclose(a, levels, atol=1e-6))
+check("7 points per wall, on the guide levels (1/16 … 15/16 of L)", ok_lv,
+      str(len(next(iter(m.epi_planes.values())))) + " points per plane")
+for f in ("ct_viewer.py", "ct_viewer_pygfx.py"):
+    s = (ROOT / "multi_dicomviewer" / "viewers" / f).read_text(encoding="utf-8")
+    check(f"{f}: the guide lines are drawn at GUIDE_FRACS",
+          "for frac in " + str(tr.GUIDE_FRACS) + ":" in s)
 m.build()
 check("transferred model builds a closed tent surface",
       m.epi is not None and m.epi.tent is True)
