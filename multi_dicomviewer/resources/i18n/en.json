@@ -264,8 +264,6 @@
   "MultiPhase-LV: 読込みFullLv.jsonファイル": "MultiPhase-LV: loaded FullLv.json files",
   "MultiPhase-LVへ戻る": "Back to MultiPhase-LV",
   "MultiPhase-LVモードから出てLVモードとなります。いいですか？": "This leaves MultiPhase-LV and switches to the LV mode. OK?",
-  "MultiReg に CT 短軸を入れるとき、CT の長軸像（MPR / Slab MIP）もガイドペインとして追加します（中心線が自動でガイドになります）": "When a CT short-axis joins MultiReg, also add the CT long-axis view (MPR / slab MIP) as a guide pane (the centreline becomes its guide automatically)",
-  "MultiReg: CT 長軸もガイドとして追加": "MultiReg: also add the CT long-axis as a guide",
   "Next の保存先フォルダ（クリックで変更）": "Folder Next saves to (click to change)",
   "No Epi surface — press 'Epi読み込み' to load an EpiLv.json (or trace Epi in the Epi sub-mode) first.": "No Epi surface — press 'Load Epi' to load an EpiLv.json (or trace Epi in the Epi sub-mode) first.",
   "No.": "No.",

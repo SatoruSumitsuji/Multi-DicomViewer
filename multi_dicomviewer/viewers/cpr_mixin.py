@@ -56,6 +56,18 @@ class CPRMixin:
     def cpr_active(self) -> bool:
         return self._cpr is not None
 
+    def cpr_long_axis_shown(self) -> bool:
+        """Whether the short-axis' long-axis map pane (MPR / slab MIP / VR)
+        is on screen now (Bi, or the side holding it) — MultiReg then adds it
+        as the CT long-axis guide (user 2026-12-10). False when inactive."""
+        c = self._cpr
+        if c is None:
+            return False
+        key = c.get("src") if c.get("src") in ("A", "B") else "B"
+        side = (self.current_side() if hasattr(self, "current_side")
+                else "Bi")
+        return side == "Bi" or side == {"A": "Lt", "B": "Rt"}[key]
+
     def cpr_sync_state(self):
         """(display index, count, rotation deg) of the short-axis scrub, or None
         when inactive. The DISPLAY index honours the reverse flag so CoSync

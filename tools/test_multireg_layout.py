@@ -49,6 +49,14 @@ class V:
     def cpr_cosync_spec(self):
         return {"kind": "ct_cpr", "label": "CT"}
 
+    def cpr_cosync_guide_spec(self):
+        return {"kind": "ct_guide", "label": "CT-long"}
+
+    long_shown = False
+
+    def cpr_long_axis_shown(self):
+        return self.long_shown
+
 
 class Pane:
     def __init__(self, uid, cpr=False):
@@ -95,12 +103,24 @@ try:
     for name in ("_shown_panes", "_current_layout_rect", "_open_coreg_ivus"):
         setattr(o, name, mw.MainWindow.__dict__[name].__get__(o))
     o._open_coreg_ivus()
+    plain = dict(got)
+    ct.v.long_shown = True
+    o._open_coreg_ivus()
+    with_long = dict(got)
+    ct.v.long_shown = False
 finally:
     cw.CoregWindow = real
 
-labels = [s["label"] if isinstance(s, dict) else s[0].uid for s in got["specs"]]
-check("specs in screen order, CT short-axis in place",
-      labels == ["xa", "iv1", "CT", "iv10"], str(labels))
+got = plain
+_lab = (lambda g: [s["label"] if isinstance(s, dict) else s[0].uid
+                   for s in g["specs"]])
+labels = _lab(plain)
+check("specs in screen order, CT short-axis in place — short axis only on "
+      "screen → NO CT long axis", labels == ["xa", "iv1", "CT", "iv10"],
+      str(labels))
+check("CT long axis on screen → its guide right after its short axis",
+      _lab(with_long) == ["xa", "iv1", "CT", "CT-long", "iv10"],
+      str(_lab(with_long)))
 check("cells = the 2×2 positions", got["cells"] == [(0, 0), (0, 1), (1, 0), (1, 1)],
       str(got["cells"]))
 

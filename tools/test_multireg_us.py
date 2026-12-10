@@ -233,10 +233,21 @@ camA.SetParallelScale(_p0)
 camA.SetFocalPoint(*_f0)
 mw_src = (ROOT / "multi_dicomviewer" / "ui" / "main_window.py").read_text(
     encoding="utf-8")
-check("the CT long-axis guide is an option (Tools menu, off by default)",
-      "multireg_ct_long_axis" in mw_src
-      and "if long_on and hasattr(v, \"cpr_cosync_guide_spec\")" in mw_src
-      and 'load_ui_state("multireg_ct_long_axis", False)' in mw_src)
+check("the CT long-axis guide follows the screen — no menu option / "
+      "remembered check",
+      "multireg_ct_long_axis" not in mw_src
+      and "_coreg_ct_long_act" not in mw_src
+      and "v.cpr_long_axis_shown()" in mw_src)
+_side0 = v._side
+_sides = {}
+for _s in ("Lt", "Rt", "Bi"):
+    v.set_side(_s)
+    app.processEvents()
+    _sides[_s] = v.cpr_long_axis_shown()
+v.set_side(_side0)
+check("cpr_long_axis_shown: short axis only (Lt) → False; Bi / long axis "
+      "only (Rt) → True", _sides == {"Lt": False, "Rt": True, "Bi": True},
+      _sides)
 
 # SyncCT: the 2-CT link's visible name
 import inspect  # noqa: E402
