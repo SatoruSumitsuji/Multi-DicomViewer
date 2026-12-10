@@ -252,6 +252,7 @@ class LongAxisCanvas(QWidget):
             return
         self._scaled_pix = None          # new image → rescale on next paint
         self._scaled_key = None
+        self._update_cursor()
         self.image_changed.emit()
         self.update()
 
@@ -262,8 +263,23 @@ class LongAxisCanvas(QWidget):
         self._n_frames = 0
         self._cur_frame = 0
         self._keyframes = []
+        self._update_cursor()
         self.image_changed.emit()
         self.update()
+
+    def _update_cursor(self) -> None:
+        """Show what a drag does (user 2026-12-10: invisible on first use):
+        the system's plain four-way arrow over the strip (↕ rotate the cut
+        plane, ↔ widen / narrow); while a drag runs, the locked axis' ↕ or ↔.
+        The normal cursor where there is no strip."""
+        if self._qimg is None or self._n_frames == 0:
+            self.unsetCursor()
+        elif self._drag_axis == "rot":
+            self.setCursor(Qt.CursorShape.SizeVerCursor)
+        elif self._drag_axis == "zoom":
+            self.setCursor(Qt.CursorShape.SizeHorCursor)
+        else:
+            self.setCursor(Qt.CursorShape.SizeAllCursor)
 
     def preferred_width_for_height(self, h: int) -> int:
         """Native width the canvas wants at viewport height *h*. At
@@ -466,6 +482,7 @@ class LongAxisCanvas(QWidget):
 
     def mouseMoveEvent(self, e):
         if self._press_global is None or not self._press_was_left:
+            self._update_cursor()
             return
         p_global = e.globalPosition().toPoint()
         # Cumulative drag (from press) decides which axis "owns" this
@@ -486,6 +503,7 @@ class LongAxisCanvas(QWidget):
         # rotate; horizontal-dominant → width stretch. No modifier needed.
         if self._drag_axis is None:
             self._drag_axis = "rot" if abs(total_dy) >= abs(total_dx) else "zoom"
+            self._update_cursor()
         if self._drag_axis == "rot":
             # Plain vertical drag → rotate around the catheter axis.
             # 1 px of y-drag = ~0.25° (full sweep ≈ 150° per ~600 px).
@@ -521,6 +539,7 @@ class LongAxisCanvas(QWidget):
         self._press_was_left = False
         self._dragged = False
         self._drag_axis = None
+        self._update_cursor()
 
     # ----------------------------------------------------- paint
     def paintEvent(self, e):

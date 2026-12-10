@@ -677,6 +677,48 @@ class StudyBrowser(QTreeWidget):
                 self._items[id(series)] = se_item
             s_item.setExpanded(prev.get(sk, False))
         self._apply_hidden_style()      # grey any series marked hidden
+        self._fit_columns_to_contents()
+
+    #: sanity cap for one column (px) — a path is never near it
+    _FIT_MAX_PX = 30000
+
+    def _fit_columns_to_contents(self) -> None:
+        """Widen every shown column so each series row's text (Date/Time,
+        Series No, Instance No, Images, File Size, Description, File Path) is
+        whole — the bottom scrollbar then reaches the END of the longest path
+        (user 2026-12-10: no more widen / still cut / widen again). Only
+        widens: a column the user made wider stays so. All series count,
+        collapsed studies included. A multi-file series' path cell lists every
+        file; for it the longest single file path is made visible."""
+        fm = self.fontMetrics()
+        pad = 24                         # cell margins + a little air
+        ind = self.indentation()
+        need: dict[int, int] = {}
+        for series_item in self._items.values():
+            depth = 0
+            p = series_item.parent()
+            while p is not None:
+                depth += 1
+                p = p.parent()
+            for col in range(self.columnCount()):
+                if self.isColumnHidden(col):
+                    continue
+                text = series_item.text(col)
+                if not text:
+                    continue
+                if col == 7 and " ; " in text:
+                    w = max(fm.horizontalAdvance(s) for s in text.split(" ; "))
+                else:
+                    w = fm.horizontalAdvance(text)
+                w += pad
+                if col == 0:
+                    w += ind * (depth + (1 if self.rootIsDecorated() else 0))
+                if w > need.get(col, 0):
+                    need[col] = w
+        for col, w in need.items():
+            w = min(int(w), self._FIT_MAX_PX)
+            if w > self.columnWidth(col):
+                self.setColumnWidth(col, w)
 
     def _apply_hidden_style(self) -> None:
         """Grey every hidden series row (and restore normal colour for the
