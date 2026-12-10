@@ -159,6 +159,10 @@ data = json.load(open(MR, encoding="utf-8"))
 check("main screen recorded in the file", data.get("main_screen")
       == W0._main_screen)
 
+FRONT = []                                # MultiReg brought to the front
+_act = cwm.CoregWindow.activateWindow
+cwm.CoregWindow.activateWindow = lambda self: (FRONT.append(
+    (time.time(), self)), _act(self))[-1]
 m = mwm.MainWindow()
 m.resize(1400, 900)
 m.show()
@@ -191,6 +195,14 @@ check("the CT is up in its viewer", v is not None
       and getattr(v, "handles_modality", "") == "CT"
       and (getattr(v, "_vol", None) is not None
            or getattr(v, "_image", None) is not None))
+
+t_apply = time.time()
+pump(lambda: any(ts > t_apply for ts, _w in FRONT), 10)
+pump(lambda: False, 0.8)
+check("the last thing shown is MultiReg: brought to the front after the "
+      "main window's loads / CPR apply", W1 is not None and FRONT
+      and FRONT[-1][1] is W1 and FRONT[-1][0] > t_apply
+      and not m._loads, len(FRONT))
 
 # the record survives a re-save from the restored MultiReg
 MR2 = os.path.join(CASE, "again.multireg.json")

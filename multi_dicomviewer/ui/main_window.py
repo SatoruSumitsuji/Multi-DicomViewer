@@ -9714,6 +9714,30 @@ class MainWindow(QMainWindow):
                  if it["kind"] == "series" or base(it["uid"]) in ct_src]
         if not items:
             return
+        # the last thing on screen is MultiReg (user 2026-12-11): the main
+        # window's loads / CPR apply / tree come up behind it, then it is
+        # brought back to the front once they are all done
+        win = getattr(self, "_coreg_win", None)
+        pending = {"ct": True}
+
+        def front(n=0):
+            busy = (pending["ct"] or bool(self._loads)
+                    or bool(getattr(self, "_scans", None)))
+            if busy and n < 3000:                         # ≤ ~10 min
+                QTimer.singleShot(200, lambda: front(n + 1))
+                return
+            if win is None or getattr(self, "_coreg_win", None) is not win:
+                return
+            try:
+                if not win.isVisible():
+                    return
+                win.raise_()
+                win.activateWindow()
+            except RuntimeError:                          # closed meanwhile
+                return
+            if n >= 0:                  # once more, after late repaints
+                QTimer.singleShot(400, lambda: front(-10**6))
+        QTimer.singleShot(200, front)
         key = ms.get("layout")
         try:
             if key == "1x1":
@@ -9788,6 +9812,8 @@ class MainWindow(QMainWindow):
                 it, p = cts[k]
                 self._restore_ct_source(ct_src[base(it["uid"])], p, json_path,
                                         lambda: next_ct(k + 1))
+            else:
+                pending["ct"] = False
         next_ct()
 
     def _restore_ct_source(self, cs: dict, pane, json_path: str,
