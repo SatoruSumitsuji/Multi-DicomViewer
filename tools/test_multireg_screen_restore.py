@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 
+os.environ["QT_QPA_PLATFORM"] = "windows"      # VTK needs a real GL window
 HOME = tempfile.mkdtemp()
 os.environ["HOME"] = HOME
 os.environ["USERPROFILE"] = HOME
