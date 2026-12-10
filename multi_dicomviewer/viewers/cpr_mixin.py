@@ -6565,6 +6565,34 @@ class CPRMixin:
             "label": t("CT short-axis"),
         }
 
+    def cpr_source_record(self):
+        """The 3-D CT + CPR line the MultiReg short / long axis are built from
+        (user 2026-12-10), kept in the .multireg.json so the CPR can be found
+        again: {series_uid, src_dir, cpr (the .cpr.json payload), cpr_path}.
+        None when no short axis is open. No dialogs."""
+        if getattr(self, "_cpr", None) is None:
+            return None
+        try:
+            cpr = self._cpr_state_dict()
+        except Exception:                                # noqa: BLE001
+            cpr = None
+        if not cpr:
+            return None
+        meta = (self._lv_series_meta()
+                if hasattr(self, "_lv_series_meta") else {}) or {}
+        src = (self._lv_series_dir()
+               if hasattr(self, "_lv_series_dir") else "") or ""
+        data = {"format": "MDV-CPR", "version": 1, "type": "cpr",
+                "series": meta, "src_dir": src, **cpr}
+        try:
+            data.update(self._cpr_save_meta(cpr.get("ctrl")))
+        except Exception:                                # noqa: BLE001
+            pass
+        return {"series_uid": str(meta.get("series_uid")
+                                  or getattr(self, "_loaded_uid", "") or ""),
+                "src_dir": src, "cpr": data,
+                "cpr_path": str(getattr(self, "_cpr_last_path", "") or "")}
+
     def cpr_cosync_guide_spec(self, px: int = 512):
         """The CT long-axis view (the line's map pane — MPR / slab MIP, as it
         is oriented on screen) as an angio-like GUIDE pane for MultiReg (user

@@ -97,7 +97,11 @@ rng = np.random.default_rng(0)
 ct_frames = (rng.normal(100, 300, (20, 32, 32))).astype(np.float32)
 ct_short = {"frames": ct_frames, "window": 800.0, "level": 200.0,
             "spacing_mm": 0.3, "rotation": 20.0, "start": 3,
-            "label": "CT short", "reversed": True, "link_id": 777}
+            "label": "CT short", "reversed": True, "link_id": 777,
+            "ct_source": {"series_uid": "1.2.3.4", "src_dir": "C:/ct",
+                          "cpr": {"format": "MDV-CPR", "type": "cpr",
+                                  "ctrl": [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]},
+                          "cpr_path": "C:/ct/LAD.cpr.json"}}
 curve = [(5.0 + i, 10.0 + 0.5 * i) for i in range(20)]
 ct_long = {"kind": "ct_guide", "image": rng.normal(0, 200, (40, 50))
            .astype(np.float32), "curve": curve, "window": 700.0,
@@ -154,6 +158,8 @@ check("逆順 recorded: load reverse and the button, per pane",
                                              True, True))
 check("cell / W/L / zoom recorded", pd0["cell"] == [0, 0]
       and pd0["window"] == 123.0 and data["panes"][1]["zoom"] > 1.5)
+check("the CT + CPR line (UID, folder, .cpr.json payload + path) recorded",
+      pd2.get("ct_source") == ct_short["ct_source"])
 check("the file stays small (CT kept compressed)",
       os.path.getsize(MR) < 400_000, os.path.getsize(MR))
 
@@ -178,6 +184,8 @@ if W1 is not None:
           W1.panes[0]._reversed and not W1.panes[1]._reversed
           and W1.panes[2]._reversed and W1.panes[0].reverse_btn.isChecked())
     check("CT long axis linked again", W1.panes[3].link_ct == 2)
+    check("the CT + CPR line record comes back with the CT short axis",
+          W1.panes[2]._ct_source == ct_short["ct_source"])
     check("W/L restored", (W1.panes[0].window, W1.panes[0].level)
           == (123.0, 77.0))
     pump(lambda: False, 0.3)

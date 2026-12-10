@@ -57,6 +57,9 @@ class V:
     def cpr_long_axis_shown(self):
         return self.long_shown
 
+    def cpr_source_record(self):
+        return {"series_uid": "ct-uid", "cpr": {"format": "MDV-CPR"}}
+
 
 class Pane:
     def __init__(self, uid, cpr=False):
@@ -118,6 +121,9 @@ labels = _lab(plain)
 check("specs in screen order, CT short-axis in place — short axis only on "
       "screen → NO CT long axis", labels == ["xa", "iv1", "CT", "iv10"],
       str(labels))
+check("the CT short-axis spec carries its CT + CPR line record",
+      [s.get("ct_source") for s in plain["specs"] if isinstance(s, dict)]
+      == [{"series_uid": "ct-uid", "cpr": {"format": "MDV-CPR"}}])
 check("CT long axis on screen → its guide right after its short axis",
       _lab(with_long) == ["xa", "iv1", "CT", "CT-long", "iv10"],
       str(_lab(with_long)))

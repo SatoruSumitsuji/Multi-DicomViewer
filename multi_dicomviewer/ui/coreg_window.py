@@ -132,6 +132,9 @@ class _CoregPane:
         self._load_rev = False
         #: the CT long-axis guide spec as loaded (saved in the .multireg.json)
         self._guide_spec = None
+        #: CT short axis: the 3-D CT + CPR line it was built from (UID,
+        #: folder, the .cpr.json payload + path) — saved in the .multireg.json
+        self._ct_source = None
 
         self.frame = QFrame()
         self.frame.setFrameShape(QFrame.Shape.Box)
@@ -353,6 +356,7 @@ class _CoregPane:
         landmark grid + rotation 按分 exactly like an IVUS."""
         self.series = None
         self.plane = None
+        self._ct_source = spec.get("ct_source")
         self._stack = spec["frames"]
         self.total = int(len(self._stack))
         self.window = float(spec.get("window") or 1.0)
@@ -1482,6 +1486,7 @@ class CoregWindow(QMainWindow):
         elif kind == "ct_short":
             st = p._stack[::-1] if p._reversed else p._stack
             rec.update({"stack": _pack_arr(st), "base_rev": bool(p._base_rev),
+                        "ct_source": p._ct_source,
                         "color": bool(p.is_color),
                         "spacing_mm": p.canvas.spacing_mm,
                         "link_id": (str(p._link_id) if p._link_id is not None
@@ -1544,7 +1549,8 @@ class CoregWindow(QMainWindow):
                             "label": pd.get("title") or "CT short-axis",
                             "reversed": bool(pd.get("base_rev", False)),
                             "color": bool(pd.get("color", False)),
-                            "link_id": pd.get("link_id")}
+                            "link_id": pd.get("link_id"),
+                            "ct_source": pd.get("ct_source")}
                 elif kind == "ct_long":
                     spec = {"kind": "ct_guide",
                             "image": _unpack_arr(pd["image"]),

@@ -233,6 +233,15 @@ camA.SetParallelScale(_p0)
 camA.SetFocalPoint(*_f0)
 mw_src = (ROOT / "multi_dicomviewer" / "ui" / "main_window.py").read_text(
     encoding="utf-8")
+_rec = v.cpr_source_record()
+_c = dict(_rec["cpr"]) if _rec else {}
+check("cpr_source_record: the CT UID + the .cpr.json payload of the open line",
+      bool(_rec) and _rec["series_uid"] and _c.get("format") == "MDV-CPR"
+      and len(_c.get("ctrl") or _c.get("pts3d") or []) >= 2,
+      (_rec or {}).get("series_uid"))
+import json as _json  # noqa: E402
+check("…JSON-serialisable (goes into the .multireg.json)",
+      bool(_json.dumps(_rec)))
 check("the CT long-axis guide follows the screen — no menu option / "
       "remembered check",
       "multireg_ct_long_axis" not in mw_src

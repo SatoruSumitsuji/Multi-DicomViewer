@@ -1971,6 +1971,12 @@ class MainWindow(QMainWindow):
                     and hasattr(v, "cpr_active") and v.cpr_active():
                 spec = v.cpr_cosync_spec()
                 if spec is not None:
+                    # the CT + CPR line it comes from (kept in .multireg.json)
+                    if hasattr(v, "cpr_source_record"):
+                        try:
+                            spec["ct_source"] = v.cpr_source_record()
+                        except Exception:                # noqa: BLE001
+                            spec["ct_source"] = None
                     specs.append(spec)
                     cells.append(cell)
                     # + its long-axis view (MPR / slab MIP as shown) with the
