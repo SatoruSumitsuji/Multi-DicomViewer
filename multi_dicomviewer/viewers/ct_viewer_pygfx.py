@@ -14610,11 +14610,13 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._lv_copyref_btn = FitButton(t("Copy Ref Epi Data"))
         self._lv_copyref_btn.setHelpToolTip(t(
             "Start this phase's Epi from the Epi of ANOTHER phase (its "
-            "EpiLv.json): set this phase's MV-AoV point and Apex point first. "
+            "EpiLv.json or FullLv.json): set this phase's MV-AoV point and Apex point first. "
             "The reference surface is carried onto this phase's long axis in "
             "proportion to the apex → MV-AoV point length, cut on this phase's "
-            "planes, then the HU + spline correction runs. Not saved until you "
-            "Save."))
+            "planes. A FullLv.json of that phase works too. It stops BEFORE "
+            "the HU + spline correction, so you can first bring the line into "
+            "the correction band (or change the band) and then run it. Not "
+            "saved until you Save."))
         self._lv_copyref_btn.clicked.connect(self._lv_copy_ref_epi)
         # Fit MV: converge the Epi border to the (updated) MV plane — drop points
         # on the left-atrium side and snap the two basal ends onto the MV line.
@@ -20636,7 +20638,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             self._lv_dirty = True
             self._lv_epi_converted_notice()
 
-    def _lv_apply_model(self, model, volume=None) -> None:
+    def _lv_apply_model(self, model, volume=None, sax=True) -> None:
         if self._meas_on:
             self._meas_btn.setChecked(False)
             self._toggle_measure()
@@ -20654,7 +20656,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._lv_result_lines = [
             t("Loaded borders: endo {ne} / epi {nep} planes",
               ne=len(model.endo_planes), nep=len(model.epi_planes))]
-        if (len(model.endo_contours) >= 3 or len(model.epi_contours) >= 3):
+        if sax and (len(model.endo_contours) >= 3
+                    or len(model.epi_contours) >= 3):
             self._lv_sax_btn.setChecked(True)
             self._lv_toggle_sax()
         # Redisplay a SAVED volume result (after SAX entry, which clears the

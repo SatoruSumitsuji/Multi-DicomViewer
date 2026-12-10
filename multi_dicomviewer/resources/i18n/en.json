@@ -798,7 +798,7 @@
   "半値幅を測れませんでした。": "Could not measure the FWHM.",
   "参照…": "Browse…",
   "参照ファイルの CT ボリュームの格子が今の CT と違います（{d}）。Epi 線がずれる可能性があります。続けますか？": "The reference file's CT volume grid differs from this CT ({d}). The Epi border may not line up. Continue?",
-  "参照フェーズの Epi を按分でこのフェーズの長軸にコピーし、HU＋スプライン補正をかけました（長さ比 {r:.2f}、まだ保存していません）。HU 差の小さい下壁と基部を中心に確認・修正してから Calc Vol → Save してください。": "Copied the reference phase's Epi onto this phase's long axis in proportion to the length and applied the HU + spline correction (length ratio {r:.2f}; not saved yet). Check and correct it — above all the inferior wall (small HU difference) and the base — then Calc Vol → Save.",
+  "参照フェーズの Epi を按分でこのフェーズの長軸にコピーしました（長さ比 {r:.2f}、HU＋スプライン補正はまだです、保存もしていません）。各長軸面でEpi 線が HU補正範囲の帯に入っているか確認し、必要なら線を動かすか設定の「LV Epi HU補正範囲」を変えてから、HU＋スプライン補正ボタン（または SAX）で補正してください。": "Copied the reference phase's Epi onto this phase's long axis in proportion (length ratio {r:.2f}; the HU + spline correction has NOT run yet, and nothing is saved). On each long-axis plane check that the Epi line lies inside the HU correction band; if needed move the line or change Settings → \"LV Epi HU correction range\", then correct with the HU + Spline Corr. button (or SAX).",
   "参考(直交) {v:.2f} mm": "ref. (perpendicular) {v:.2f} mm",
   "取消": "Undo",
   "古い EpiLv.json を変換しました（まだ保存していません）。Epi モードで各断面の線を確認・修正し、Calc Vol のあと保存してください。": "The old EpiLv.json was converted (not saved yet). Check and correct the line on each plane in Epi mode, then save after Calc Vol.",

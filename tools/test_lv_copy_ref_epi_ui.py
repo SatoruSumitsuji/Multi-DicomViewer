@@ -8,8 +8,10 @@ EpiLv.json (another phase, elliptic section, 8 planes) is copied onto it:
 
 - the Epi is a tent on THIS phase's axis (Apex → MV-AoV point) on the
   Settings plane count, both ends at the MV-AoV point;
-- HU＋スプライン補正 ran by itself (epi_hu_done) and pulled the walls onto this
-  phase's epicardium (mean radius error 2 mm → well under 1 mm);
+- it stops BEFORE HU＋スプライン補正 (user 2026-12-11): not HU-corrected, not
+  in SAX, the long-axis Epi trace shows the HU補正 band; the button then pulls
+  the walls onto this phase's epicardium (mean radius error 2 mm → < 1 mm);
+- the Epi inside a FullLv.json of the reference phase works the same;
 - the Epi is unsaved (Exit warns), the reference file is untouched, Save
   records the volume grid ("vol_geom");
 - refused without the MV-AoV / Apex points; a different volume grid asks and
@@ -245,7 +247,22 @@ def run(cls, tag):
                and np.allclose(np.asarray(P)[-1], POINT, atol=1e-6)
                for P in m.epi_planes.values())
     check(f"{tag}: both ends at this phase's MV-AoV point", ends)
-    check(f"{tag}: HU＋スプライン補正 ran by itself", bool(m.epi_hu_done))
+    check(f"{tag}: stopped BEFORE HU＋スプライン補正 (not in SAX)",
+          not m.epi_hu_done and not v._lv_sax_btn.isChecked()
+          and v._lv.get("phase") == "contour")
+    e_cp = wall_error(m)
+    check(f"{tag}: the copy is left as copied (≈ −2 mm)",
+          abs(float(np.mean(e_cp)) + WIDE) < 0.6, f"mean {np.mean(e_cp):+.2f} mm")
+    check(f"{tag}: the long-axis Epi trace shows the HU補正 band",
+          v._lv.get("target") == "epi"
+          and len(v._lv_epi_band_2d(v._lv.get("pane"))) >= 2)
+    check(f"{tag}: ONE notice (no SAX-entry popup before it), length ratio",
+          len(ASK["log"]) == 1 and ASK["log"][-1][0] == "info"
+          and f"{S:.2f}" in ASK["log"][-1][1]
+          and "NOT run yet" in ASK["log"][-1][1])
+    v._lv_hu_snap_epi()                  # the user presses HU＋スプライン補正
+    app.processEvents()
+    check(f"{tag}: the button then corrects", bool(m.epi_hu_done))
     e_hu = wall_error(m)
     check(f"{tag}: plain copy is the reference shape (≈ −2 mm)",
           abs(float(np.mean(e_raw)) + WIDE) < 0.6,
@@ -257,13 +274,29 @@ def run(cls, tag):
           f"(|e| {np.mean(np.abs(e_hu)):.2f}, n={len(e_hu)})")
     check(f"{tag}: unsaved (Exit warns)", v._lv_dirty is True
           and v._lv_saved_sig.get("epi") is None)
-    check(f"{tag}: ONE notice (no SAX-entry popup before it), length ratio",
-          len(ASK["log"]) == 1 and ASK["log"][-1][0] == "info"
-          and f"{S:.2f}" in ASK["log"][-1][1])
     check(f"{tag}: the muted prompt is restored afterwards",
           "_lvv_prompt" not in v.__dict__)
     check(f"{tag}: reference file untouched",
           Path(REF_PATH).read_text(encoding="utf-8") == REF_TEXT)
+
+    # the Epi inside a FullLv.json of the reference phase
+    full = {"format": "MDV-FullLV", "version": 1,
+            "src": {"series_uid": "1.2.3.ref"},
+            "epi": REF, "bld": {"endo": {}, "series": {"series_uid": "1.2.3.ref"}}}
+    full_path = os.path.join(HOME, "phase_ref.FullLv.json")
+    with open(full_path, "w", encoding="utf-8") as f:
+        json.dump(full, f)
+    ASK["log"].clear()
+    ok = v._lv_copy_ref_epi(path=full_path)       # (the Epi there → Yes)
+    app.processEvents()
+    m2 = v._lv["model"] if v._lv else None
+    check(f"{tag}: FullLv.json → same copy, stopped before HU補正",
+          ok is True and m2 is not None and m2 is not m and m2.epi_tent
+          and not m2.epi_hu_done and len(m2.epi_planes) == 8
+          and abs(float(np.mean(wall_error(m2))) - float(np.mean(e_cp))) < 1e-6,
+          str(ASK["log"][-2:]))
+    v._lv_hu_snap_epi()
+    m = v._lv["model"]
 
     # replacing an Epi asks first
     ASK["log"].clear()

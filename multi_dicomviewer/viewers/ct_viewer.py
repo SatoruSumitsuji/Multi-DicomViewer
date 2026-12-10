@@ -5196,11 +5196,13 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._lv_copyref_btn = FitButton(t("Copy Ref Epi Data"))
         self._lv_copyref_btn.setHelpToolTip(t(
             "Start this phase's Epi from the Epi of ANOTHER phase (its "
-            "EpiLv.json): set this phase's MV-AoV point and Apex point first. "
+            "EpiLv.json or FullLv.json): set this phase's MV-AoV point and Apex point first. "
             "The reference surface is carried onto this phase's long axis in "
             "proportion to the apex → MV-AoV point length, cut on this phase's "
-            "planes, then the HU + spline correction runs. Not saved until you "
-            "Save."))
+            "planes. A FullLv.json of that phase works too. It stops BEFORE "
+            "the HU + spline correction, so you can first bring the line into "
+            "the correction band (or change the band) and then run it. Not "
+            "saved until you Save."))
         self._lv_copyref_btn.clicked.connect(self._lv_copy_ref_epi)
         # Fit MV: after the MV plane is updated, converge the Epi border to it —
         # delete points on the left-atrium (anti-apex) side of the MV plane and
@@ -20954,7 +20956,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             self._lv_compute_volume(quiet=True)
         self._lv_sync_buttons()          # reflect the region flag on the button
 
-    def _lv_apply_model(self, model, volume=None) -> None:
+    def _lv_apply_model(self, model, volume=None, sax=True) -> None:
         """Enter LV contour mode with a loaded model (axis + borders from file)
         and re-create the on-screen Endo/Epi border measures from it."""
         if self._meas_on:
@@ -20975,7 +20977,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._lv_result_lines = []       # only the volume is shown (set below)
         # Go straight to the short-axis (left pane) so the loaded borders are
         # shown there immediately and the level/centre lines are draggable.
-        if (len(model.endo_contours) >= 3 or len(model.epi_contours) >= 3):
+        if sax and (len(model.endo_contours) >= 3
+                    or len(model.epi_contours) >= 3):
             self._lv_sax_btn.setChecked(True)
             self._lv_toggle_sax()
         # Redisplay a SAVED volume result (after SAX entry, which clears the

@@ -499,13 +499,17 @@ class ValveAutoMixin:
     # ----------------- Copy Ref Epi Data (another phase's Epi as the start)
     def _lv_copy_ref_epi(self, *args, path=None) -> bool:
         """Copy Ref Epi Data (user 2026-12-08): the Epi saved for ANOTHER phase
-        (its EpiLv.json) becomes this phase's starting Epi — the reference
-        surface is carried onto this phase's long axis (Apex → MV-AoV point)
-        by 按分, cut on this phase's planes (core.lv_epi_transfer), then
-        HU＋スプライン補正 runs (the normal search width). Left unsaved.
-        Returns True when the Epi was replaced."""
+        (its EpiLv.json, or the Epi inside its FullLv.json — user 2026-12-11)
+        becomes this phase's starting Epi — the reference surface is carried
+        onto this phase's long axis (Apex → MV-AoV point) by 按分, cut on this
+        phase's planes (core.lv_epi_transfer). It stops BEFORE HU＋スプライン
+        補正 (user 2026-12-11): the long-axis Epi trace is shown with the HU補正
+        band, so the line can first be brought into the band (or the band
+        changed in Settings); the user then runs the correction (the button,
+        or SAX entry). Left unsaved. Returns True when the Epi was replaced."""
         from PyQt6.QtWidgets import QFileDialog, QMessageBox
         import json
+        from multi_dicomviewer.core import full_lv
         from multi_dicomviewer.core import lv_epi_transfer as tr
         from multi_dicomviewer.core.lv_measure import LVModel
         from multi_dicomviewer.core.settings import lv_epi_n_planes
@@ -529,7 +533,8 @@ class ValveAutoMixin:
         if path is None:
             path, _ = QFileDialog.getOpenFileName(
                 self.window(), title, self._lv_save_dir(),
-                "Epi LV (*.EpiLv.json);;JSON (*.json)")
+                "LV (*.EpiLv.json *.FullLv.json);;Epi LV (*.EpiLv.json);;"
+                "Full LV (*.FullLv.json);;JSON (*.json)")
             if not path:
                 return False
         try:
@@ -539,6 +544,8 @@ class ValveAutoMixin:
             QMessageBox.warning(self.window(), title,
                                 t("Load failed: {err}", err=str(exc)))
             return False
+        if full_lv.is_full_lv(data):        # its "epi" IS the EpiLv dict
+            data = data.get("epi")
         if not tr.has_epi(data):
             QMessageBox.warning(self.window(), title,
                                 t("このファイルには Epi 線がありません。"))
@@ -559,22 +566,22 @@ class ValveAutoMixin:
         self._lv_stamp_axis_def(out)
         model = LVModel.from_dict(out)
         self._lv_remember_dir(path)
-        # SAX entry runs HU＋スプライン補正; its own popup is muted here — the
-        # one notice below says so (no two dialogs in a row).
+        # Not into SAX (its entry would run HU＋スプライン補正): the long-axis
+        # Epi trace with the HU補正 band. Prompts muted — one notice below.
         self._lvv_prompt = lambda *_a, **_k: None
         try:
-            self._lv_apply_model(model)
-            if self._lv is not None and not self._lv["model"].epi_hu_done:
-                self._lv_hu_snap_epi(auto=True)
+            self._lv_apply_model(model, sax=False)
         finally:
             del self._lvv_prompt             # back to the class method
         self._lv_dirty = True                # a new Epi: not saved yet
         if isinstance(getattr(self, "_lv_saved_sig", None), dict):
             self._lv_saved_sig.pop("epi", None)
         QMessageBox.information(self.window(), title, t(
-            "参照フェーズの Epi を按分でこのフェーズの長軸にコピーし、HU＋スプライン"
-            "補正をかけました（長さ比 {r:.2f}、まだ保存していません）。HU 差の小さい"
-            "下壁と基部を中心に確認・修正してから Calc Vol → Save してください。",
+            "参照フェーズの Epi を按分でこのフェーズの長軸にコピーしました（長さ比"
+            " {r:.2f}、HU＋スプライン補正はまだです、保存もしていません）。各長軸面で"
+            "Epi 線が HU補正範囲の帯に入っているか確認し、必要なら線を動かすか設定の"
+            "「LV Epi HU補正範囲」を変えてから、HU＋スプライン補正ボタン（または SAX）"
+            "で補正してください。",
             r=float(out.get("copied_from", {}).get("length_ratio", 1.0))))
         return True
 
