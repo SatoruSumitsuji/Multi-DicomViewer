@@ -191,9 +191,9 @@ from multi_dicomviewer.ui import main_window as _mw  # noqa: E402
 dlg = QProgressDialog()
 sets = []
 dlg.setValue = lambda v: sets.append(v)
-fake = type("F", (), {"_scan_entry_for_sender": lambda self: (None, (None, dlg))})()
+fake = type("F", (), {"_scans": {7: (None, dlg)}})()
 for d in range(0, 1401):
-    _mw.MainWindow._on_scan_progress(fake, d, 1400)
+    _mw.MainWindow._on_scan_progress(fake, 7, d, 1400)
 check("scan progress: a burst of 1400 steps repaints only a few times "
       "(first + last kept)", len(sets) <= 20 and sets[0] == 0
       and sets[-1] == 1400, f"{len(sets)} repaints")

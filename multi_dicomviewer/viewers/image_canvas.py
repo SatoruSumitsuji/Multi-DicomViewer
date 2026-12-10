@@ -122,6 +122,9 @@ class ImageCanvas(QWidget):
     #: viewer, which rebuilds the long-axis strip when it no longer matches.
     ivus_view_xform_seen = pyqtSignal()
     ivus_angle_finished = pyqtSignal()
+    #: A mouse drag-rotation step (degrees) — the IVUS viewer turns the
+    #: long-axis cut line with the image, so the strip stays the same.
+    free_rotation_dragged = pyqtSignal(float)
     #: Right-click ▸ Change W/L on the image → the host (XA/IVUS viewer)
     #: opens its small Window/Level popup. The canvas doesn't own the W/L
     #: state, so it just forwards the request.
@@ -1707,9 +1710,10 @@ class ImageCanvas(QWidget):
         # style. Kept at the LOWEST priority so it never steals a measurement,
         # a handle/label edit, or the long-axis centre/cut-line gestures (all
         # handled above). Suppressed while a measure tool is armed (so drawing
-        # wins) and while the long-axis centre marker is shown (its overlays
-        # don't rotate, so a free spin there would visually mismatch).
-        if not self.meas_type and not self.ivus_show_center:
+        # wins). Allowed with the long-axis guide shown too (user 2026-12-10):
+        # the centre marker follows the image (raw_to_view) and the viewer
+        # turns the cut line with it (free_rotation_dragged).
+        if not self.meas_type:
             if self._drag_mode in ("zoom", "wl"):
                 # Zoom / WL drag works on ANY pane (IVUS + angio), even where
                 # free rotation is disabled — an empty drag zooms or windows.
@@ -1764,9 +1768,11 @@ class ImageCanvas(QWidget):
             return
         if self._free_rot_drag is not None:
             now = self._free_rot_angle(sx, sy)
-            self._free_rot = (self._free_rot
-                              + (now - self._free_rot_drag)) % 360.0
+            step = now - self._free_rot_drag
+            self._free_rot = (self._free_rot + step) % 360.0
             self._free_rot_drag = now
+            if step:
+                self.free_rotation_dragged.emit(float(step))
             self.update()
             return
         if self._manual_last is not None:            # zoom / wl drag

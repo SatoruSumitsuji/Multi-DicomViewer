@@ -1054,6 +1054,9 @@ class XAPlane:
         #: the IVUS viewer's manual "colour display" button via
         #: :func:`apply_color_mode_to_planes`. Read by :func:`_plane_decode`.
         self.force_color = force_color
+        #: When True, decode in GRAYSCALE even where the default is colour
+        #: (NIRS-IVUS, always colour) — the カラー表示 toggle turned off.
+        self.force_gray = False
         #: For a multi-FILE stack (Secondary Capture: one DICOM file per frame)
         #: this is the per-frame file list — frame i is decoded from
         #: frame_files[i] lazily/in the background, so the first image shows
@@ -1219,6 +1222,16 @@ def _is_color_capable(ds) -> bool:
     return str(getattr(ds, "PhotometricInterpretation", "")) in _COLOR_PI
 
 
+def is_nirs_ivus(ds) -> bool:
+    """NIRS-IVUS (InfraReDx / Nipro Makoto, TVC catheters): the frame carries
+    the colour chemogram ring, so it is ALWAYS shown in colour (user
+    2026-12-10). Header-only."""
+    man = str(getattr(ds, "Manufacturer", "") or "").upper()
+    mod = str(getattr(ds, "ManufacturerModelName", "") or "").upper()
+    return ("INFRAREDX" in man or "MAKOTO" in mod or "MAKOTO" in man
+            or mod.startswith("TVC"))
+
+
 def _is_color_ds(ds) -> bool:
     # IVUS is fundamentally a grayscale modality. Some scanners export
     # it as YBR_FULL_422 / SamplesPerPixel=3 for JPEG-baseline storage
@@ -1229,8 +1242,9 @@ def _is_color_ds(ds) -> bool:
     # The IVUS viewer can override this per-series via a manual "colour
     # display" toggle (force_color → apply_color_mode_to_planes) for the
     # rare genuinely-colour IVUS (e.g. NIRS chemogram, VH tissue maps).
+    # NIRS-IVUS is the exception: genuinely colour, always shown so.
     if str(getattr(ds, "Modality", "")).upper() == "IVUS":
-        return False
+        return is_nirs_ivus(ds) and _is_color_capable(ds)
     return _is_color_capable(ds)
 
 
@@ -1530,7 +1544,8 @@ def _palette_gray_lut(ds, first_arr) -> np.ndarray | None:
     return lut
 
 
-def _decode_frame(ds, index: int, force_color: bool = False) -> np.ndarray:
+def _decode_frame(ds, index: int, force_color: bool = False,
+                  force_gray: bool = False) -> np.ndarray:
     """One frame ready for display: grayscale -> 2-D float (window/level
     applied later by the viewer); color -> (H, W, 3) uint8 RGB, already
     in display color space (YBR converted, palette LUT applied).
@@ -1539,7 +1554,9 @@ def _decode_frame(ds, index: int, force_color: bool = False) -> np.ndarray:
     capable dataset (used by the IVUS viewer's manual colour toggle, which
     recovers the rare genuinely-colour IVUS that :func:`_is_color_ds`
     otherwise forces to grayscale). It has no effect on a dataset that is
-    not colour-capable — that still decodes to 2-D grayscale."""
+    not colour-capable — that still decodes to 2-D grayscale.
+    *force_gray* is the opposite (the toggle turned off on an IVUS whose
+    default is colour, i.e. NIRS-IVUS)."""
     arr = _raw_frame(ds, index)
     # A PALETTE COLOR image whose pixels only ever use the palette's GREY
     # entries (e.g. Volcano IVUS exported as US with a Windows-style palette:
@@ -1551,7 +1568,8 @@ def _decode_frame(ds, index: int, force_color: bool = False) -> np.ndarray:
         glut = _palette_gray_lut(ds, arr)
         if glut is not None:
             return glut[np.asarray(arr)].astype(np.float32)
-    color = _is_color_ds(ds) or (force_color and _is_color_capable(ds))
+    color = (not force_gray) and (
+        _is_color_ds(ds) or (force_color and _is_color_capable(ds)))
     if not color:
         # IVUS encoded as YBR has the luminance in channel 0; pull THAT
         # rather than averaging Y+Cb+Cr (which would mix in the
@@ -1611,15 +1629,16 @@ def _plane_decode(plane: "XAPlane", i: int) -> np.ndarray:
     reads frame i's own file and matches the volume's colour/grayscale format
     (so the whole stack doesn't have to be decoded up-front)."""
     fc = bool(getattr(plane, "force_color", False))
+    fg = bool(getattr(plane, "force_gray", False))
     ff = getattr(plane, "frame_files", None)
     if ff is None:
         # A reversed single-dataset cine decodes the mirrored frame so lazy /
         # prefetch decodes match the swapped volume (see XAPlane._reversed).
         if getattr(plane, "_reversed", False):
             i = plane.total_frames - 1 - i
-        return _decode_frame(plane._ds, i, force_color=fc)
+        return _decode_frame(plane._ds, i, force_color=fc, force_gray=fg)
     ds = pydicom.dcmread(ff[i], force=True)
-    fr = _decode_frame(ds, 0, force_color=fc)
+    fr = _decode_frame(ds, 0, force_color=fc, force_gray=fg)
     if plane.volume.ndim == 4:                 # (N,H,W,3) colour volume
         if fr.ndim == 2:
             g = np.clip(fr, 0, 255).astype(np.uint8)
@@ -1653,6 +1672,7 @@ def apply_color_mode_to_planes(planes: list["XAPlane"], color: bool) -> bool:
     achieved = False
     for plane in planes:
         plane.force_color = bool(color)
+        plane.force_gray = not color
         # Decode frame 0 in the requested mode to learn its new shape/dtype.
         # force_color is read inside _plane_decode, so this honours the toggle.
         f0 = _plane_decode(plane, 0)

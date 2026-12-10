@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import math
 import os
+import itertools
 import sys
 import traceback
 
@@ -536,6 +537,10 @@ class _Placeholder(QWidget):
         self._label.setText(text)
 
 
+#: a unique id per background worker — its signals carry it (see below)
+_WORKER_TOKENS = itertools.count(1)
+
+
 class _SeriesLoadWorker(QObject):
     """Reads + decodes a series off the GUI thread.
 
@@ -546,27 +551,35 @@ class _SeriesLoadWorker(QObject):
     (numpy volume + header) crosses back; the GPU/VTK pipeline is built by the
     main thread in the ``done`` slot (Qt/GL objects must live on the GUI
     thread). The progress callback fires on THIS thread, so it emits a queued
-    signal rather than touching the dialog directly."""
+    signal rather than touching the dialog directly.
 
-    progress = pyqtSignal(str, int, int)     # phase, done, total
-    done = pyqtSignal(object)                 # LoadedSeries
-    failed = pyqtSignal(str)                  # formatted error text
+    Every signal carries the worker's TOKEN first: the main window matches it
+    against its registry instead of calling sender(), which hands back a
+    dangling pointer once the worker is gone (a Windows access violation in
+    _scan_entry_for_sender, user 2026-12-10)."""
+
+    progress = pyqtSignal(int, str, int, int)     # token, phase, done, total
+    done = pyqtSignal(int, object)                 # token, LoadedSeries
+    failed = pyqtSignal(int, str)                  # token, formatted error
 
     def __init__(self, series):
         super().__init__()
         self._series = series
+        self.token = next(_WORKER_TOKENS)
 
     def run(self) -> None:
+        tok = self.token
         try:
             loaded = dicom_io.load_series(
                 self._series,
-                progress=lambda phase, d, tot: self.progress.emit(phase, d, tot),
+                progress=lambda phase, d, tot: self.progress.emit(
+                    tok, phase, d, tot),
             )
         except Exception as exc:                          # noqa: BLE001
             traceback.print_exc()
-            self.failed.emit(str(exc))
+            self.failed.emit(tok, str(exc))
             return
-        self.done.emit(loaded)
+        self.done.emit(tok, loaded)
 
 
 class _FolderScanWorker(QObject):
@@ -578,25 +591,28 @@ class _FolderScanWorker(QObject):
     folder, drag series, etc. while a big CT study is still being indexed
     (the scan used to run on the GUI thread behind an app-modal dialog, which
     froze the whole window, including the native folder picker). The built
-    Patient tree crosses back via ``done``; it's merged on the GUI thread."""
+    Patient tree crosses back via ``done``; it's merged on the GUI thread.
+    Signals carry the worker's token first (see _SeriesLoadWorker)."""
 
-    progress = pyqtSignal(int, int)          # done, total
-    done = pyqtSignal(object)                 # patients dict
-    failed = pyqtSignal(str)
+    progress = pyqtSignal(int, int, int)     # token, done, total
+    done = pyqtSignal(int, object)            # token, patients dict
+    failed = pyqtSignal(int, str)             # token, error
 
     def __init__(self, scan_fn):
         super().__init__()
         self._scan_fn = scan_fn
+        self.token = next(_WORKER_TOKENS)
 
     def run(self) -> None:
+        tok = self.token
         try:
             patients = self._scan_fn(
-                lambda done, total: self.progress.emit(done, total))
+                lambda done, total: self.progress.emit(tok, done, total))
         except Exception as exc:                          # noqa: BLE001
             traceback.print_exc()
-            self.failed.emit(str(exc))
+            self.failed.emit(tok, str(exc))
             return
-        self.done.emit(patients)
+        self.done.emit(tok, patients)
 
 
 class _StillLabel(QLabel):
@@ -9468,35 +9484,31 @@ class MainWindow(QMainWindow):
         thread = QThread(self)
         worker = _FolderScanWorker(scan_fn)
         worker.moveToThread(thread)
-        self._scans[worker] = (thread, dlg, open_in_pane, spread_roots)
+        # keyed by the worker's token (never sender()); the worker is deleted
+        # IN its own thread as that thread finishes (the standard Qt pattern)
+        self._scans[worker.token] = (thread, dlg, open_in_pane, spread_roots,
+                                     worker)
+        thread.finished.connect(worker.deleteLater)
         worker.progress.connect(self._on_scan_progress)
         worker.done.connect(self._on_scan_done)
         worker.failed.connect(self._on_scan_failed)
         thread.started.connect(worker.run)
         thread.start()
 
-    def _scan_entry_for_sender(self):
-        """(worker, entry) for the scan worker that emitted the running signal,
-        or (None, None) if already cleaned up."""
-        worker = self.sender()
-        entry = self._scans.get(worker)
-        return (worker, entry) if entry is not None else (None, None)
-
-    def _cleanup_scan(self, worker) -> None:
-        entry = self._scans.pop(worker, None)
+    def _cleanup_scan(self, token) -> None:
+        entry = self._scans.pop(token, None)
         if entry is None:
             return
         thread, dlg = entry[0], entry[1]
         dlg.reset()
         dlg.close()
         thread.quit()
-        thread.wait()
-        worker.deleteLater()
+        thread.wait()          # the worker is deleted as its thread finishes
         thread.deleteLater()
 
-    def _on_scan_progress(self, done: int, total: int) -> None:
-        _worker, entry = self._scan_entry_for_sender()
-        if entry is None:
+    def _on_scan_progress(self, token: int, done: int, total: int) -> None:
+        entry = self._scans.get(token)
+        if entry is None:                 # already cleaned up — ignore
             return
         dlg = entry[1]
         # at most ~8 repaints a second: each setValue repaints the dialog
@@ -9512,19 +9524,19 @@ class MainWindow(QMainWindow):
             dlg.setMaximum(total)
         dlg.setValue(done)
 
-    def _on_scan_failed(self, msg: str) -> None:
-        worker, entry = self._scan_entry_for_sender()
+    def _on_scan_failed(self, token: int, msg: str) -> None:
+        entry = self._scans.get(token)
         if entry is None:
             return
-        self._cleanup_scan(worker)
+        self._cleanup_scan(token)
         QMessageBox.critical(self, t("Scan failed"), msg)
 
-    def _on_scan_done(self, new_patients) -> None:
-        worker, entry = self._scan_entry_for_sender()
+    def _on_scan_done(self, token: int, new_patients) -> None:
+        entry = self._scans.get(token)
         if entry is None:
             return
         open_in_pane, spread_roots = entry[2], entry[3]
-        self._cleanup_scan(worker)
+        self._cleanup_scan(token)
         # Series UIDs contributed by THIS folder — used to auto-open the
         # newly dropped study (not whatever sorts first overall).
         new_uids = {
@@ -10366,29 +10378,31 @@ class MainWindow(QMainWindow):
         worker = _SeriesLoadWorker(series)
         worker.moveToThread(thread)
         self._loads[pane] = (thread, worker, dlg, series)
+        thread.finished.connect(worker.deleteLater)   # deleted in its thread
 
         # Connect to BOUND METHODS of self (not lambdas): self lives on the GUI
         # thread, so Qt auto-uses a queued connection and the slot runs on the
         # GUI thread — safe to touch the dialog / build the view. A lambda has
         # no QObject affinity and would run in the WORKER thread instead. The
-        # pane/series context is recovered from the registry via sender().
+        # pane/series context is recovered from the registry by the worker's
+        # token (never sender(): a dangling pointer once the worker is gone).
         worker.progress.connect(self._on_load_progress)
         worker.done.connect(self._on_load_done)
         worker.failed.connect(self._on_load_failed)
         thread.started.connect(worker.run)
         thread.start()
 
-    def _load_entry_for_sender(self):
-        """(pane, entry) for the worker that emitted the signal now running, or
-        (None, None) if it's already been cleaned up."""
-        worker = self.sender()
+    def _load_entry_for_token(self, token):
+        """(pane, entry) for the load worker with *token*, or (None, None) if
+        it's already been cleaned up."""
         for pane, entry in self._loads.items():
-            if entry[1] is worker:
+            if getattr(entry[1], "token", None) == token:
                 return pane, entry
         return None, None
 
-    def _on_load_progress(self, phase: str, done: int, total: int) -> None:
-        _pane, entry = self._load_entry_for_sender()
+    def _on_load_progress(self, token: int, phase: str, done: int,
+                          total: int) -> None:
+        _pane, entry = self._load_entry_for_token(token)
         if entry is None:
             return
         dlg = entry[2]
@@ -10398,14 +10412,14 @@ class MainWindow(QMainWindow):
             dlg.setMaximum(total)
         dlg.setValue(done)
 
-    def _on_load_done(self, loaded) -> None:
-        pane, entry = self._load_entry_for_sender()
+    def _on_load_done(self, token: int, loaded) -> None:
+        pane, entry = self._load_entry_for_token(token)
         if pane is None:
             return
         self._finish_open_series(pane, entry[3], loaded)
 
-    def _on_load_failed(self, msg: str) -> None:
-        pane, entry = self._load_entry_for_sender()
+    def _on_load_failed(self, token: int, msg: str) -> None:
+        pane, entry = self._load_entry_for_token(token)
         if pane is None:
             return
         self._fail_open_series(pane, entry[3], msg)
@@ -10419,8 +10433,7 @@ class MainWindow(QMainWindow):
         thread, worker, dlg = entry[0], entry[1], entry[2]
         dlg.close()
         thread.quit()
-        thread.wait()
-        worker.deleteLater()
+        thread.wait()          # the worker is deleted as its thread finishes
         thread.deleteLater()
 
     def _fail_open_series(self, pane, series, msg: str) -> None:

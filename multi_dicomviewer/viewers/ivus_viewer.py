@@ -265,7 +265,8 @@ class IVUSViewer(XAViewer):
         # Also enable CoSync-style free drag-rotation of the cross-section: an
         # empty left-drag on the image body spins it about the centre (lowest
         # priority — never steals the centre-marker/cut-line or a measurement;
-        # suppressed while the long-axis centre marker is shown). "Reset" (in
+        # with the long axis shown the cut line turns with the image, see
+        # _on_free_rotation_dragged). "Reset" (in
         # the orientation toolbar row) undoes it along with Rt90/Lt90/Flip.
         for c in (self.canvas, self.canvas2):
             c.set_free_rotation_enabled(True)
@@ -276,6 +277,7 @@ class IVUSViewer(XAViewer):
             c.ivus_angle_changed.connect(self._on_la_angle_set)
             c.ivus_angle_finished.connect(self._on_la_rotation_finished)
             c.ivus_view_xform_seen.connect(self._on_view_xform_seen)
+            c.free_rotation_dragged.connect(self._on_free_rotation_dragged)
 
         # The inherited (XA) series-nav row already runs Series…Flip-H/Flip-V
         # and would overflow with the IVUS controls added on the end. So the
@@ -620,7 +622,11 @@ class IVUSViewer(XAViewer):
         user previously chose it for this SeriesInstanceUID."""
         uid = getattr(self, "_loaded_uid", "")
         want = load_ivus_color(uid) if uid else False
-        achieved = self._set_color_mode(True) if want else False
+        if any(getattr(p, "is_color", False) for p in self._planes):
+            # already decoded in colour (NIRS-IVUS — always colour by default)
+            achieved = True
+        else:
+            achieved = self._set_color_mode(True) if want else False
         self._color_btn.blockSignals(True)
         self._color_btn.setChecked(bool(achieved))
         self._color_btn.blockSignals(False)
@@ -1100,6 +1106,24 @@ class IVUSViewer(XAViewer):
             return
         self._rebuild_long_axis(draft=True)
         self._la_wl_timer.start()             # settle → full-res rebuild
+
+    def _on_free_rotation_dragged(self, step_deg: float) -> None:
+        """Drag-rotating the cross-section while the long axis is shown
+        (user 2026-12-10): the cut line turns WITH the image, so it keeps
+        marking the same section and the long-axis strip does not change.
+        (_la_angle is a SCREEN angle; adding the same turn keeps its RAW
+        direction.) With Multi-Rot angle keyframes the shown rotation comes
+        from the keys on every seek, so the line is left as it is there."""
+        if not (self._la_visible and self._planes and self._la_centers):
+            return
+        if self._angle_kf:
+            return
+        self._la_angle = (self._la_angle
+                          + math.radians(float(step_deg))) % (2 * math.pi)
+        self._refresh_center_marker()
+        # Same raw section → the built strip is still right: no rebuild.
+        if getattr(self, "_la_img", None) is not None:
+            self._la_built_sig = self._la_xform_sig()
 
     # ----------------------------- mouse callbacks (long-axis canvas)
     def _on_la_rotated(self, dtheta: float) -> None:
