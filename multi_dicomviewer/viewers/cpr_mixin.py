@@ -217,25 +217,31 @@ class CPRMixin:
     def _coro_show_point(self, point) -> None:
         """Bring the 3-D *point* to the image / crosshair centre of both
         panes (orientation and zoom kept), no undo step — 一括自動延長 shows
-        each line's distal end as it is done (user 2026-12-03)."""
-        if getattr(self, "_image", None) is None \
+        each line's distal end as it is done (user 2026-12-03). (The Mac
+        pygfx viewer has no _image / _center_camera — it did nothing there,
+        user 2026-12-11: its pan is reset instead.)"""
+        if (getattr(self, "_image", None) is None
+                and getattr(self, "_vol", None) is None) \
                 or getattr(self, "_mode", "3D") != "3D":
             return
         p = np.asarray(point, float).reshape(3).copy()
-        if not (hasattr(self, "_center_camera")
-                and hasattr(self, "_clamp_center")):
+        if not hasattr(self, "_clamp_center"):
             if hasattr(self, "sync_center_on"):
                 self.sync_center_on(p)
             return
         self._center = p
         self._clamp_center()
         self._pc = {"A": self._center.copy(), "B": self._center.copy()}
+        if isinstance(getattr(self, "_pan", None), dict):
+            self._pan = {"A": np.zeros(2), "B": np.zeros(2)}   # pygfx
         self._view_initial = False
-        for k in ("A", "B"):
-            self._center_camera(k)
+        if hasattr(self, "_center_camera"):
+            for k in ("A", "B"):
+                self._center_camera(k)
         self._refresh()
-        for k in ("A", "B"):
-            self._redraw_meas(k)
+        if hasattr(self, "_redraw_meas"):
+            for k in ("A", "B"):
+                self._redraw_meas(k)
 
     def _coro_deselect_all(self) -> None:
         """SaveNext / Save&Exit done (user 2026-12-02): the line just saved
