@@ -843,7 +843,10 @@ class CTModeBarMixin:
             tb.setEnabled(has_tree and has_lv)
             mb = getattr(self, "_ct_terr_mgr_btn", None)
             if mb is not None:
-                mb.setEnabled(has_tree)          # the window says what is missing
+                # as Calc (user 2026-12-11: usable with no LV was a
+                # contradiction), or a Territory there (a loaded one)
+                mb.setEnabled((has_tree and has_lv)
+                              or bool(state.get("terr")))
             miss = [x for x, ok in ((t("FullLv（または LV 計測）"), has_lv),
                                     (t("corotree（冠動脈ツリー）"), has_tree))
                     if not ok]

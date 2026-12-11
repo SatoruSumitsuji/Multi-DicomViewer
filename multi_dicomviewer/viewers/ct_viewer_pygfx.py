@@ -3194,7 +3194,11 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self.setStyleSheet(
             "QPushButton {"
             " border:1px solid #c8c8c8; border-radius:6px;"
-            " padding:3px 8px; background:#ededed; color:#101010; }")
+            " padding:3px 8px; background:#ededed; color:#101010; }"
+            # a disabled button reads greyed (user 2026-12-11: Territory
+            # Save looked usable with nothing to save)
+            "QPushButton:disabled { color:#a8a8a8; background:#f5f5f5;"
+            " border:1px solid #dddddd; }")
         self._vol = None
         self._header = None
         self._pbasis = np.eye(3)
@@ -21479,7 +21483,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             self._cpr_load_btn.setEnabled(not pend)
         self._cpr_epi_btn_refresh()          # Epi greyed without an Epi border
         if getattr(self, "_cpr_exit_btn", None) is not None:
-            self._cpr_exit_btn.setEnabled(not pend)
+            # EXIT stays enabled even mid-Draw, as on Windows (a greyed Exit
+            # left no way out; _coronary_exit drops the trace) — 2026-12-11
+            self._cpr_exit_btn.setEnabled(True)
         if getattr(self, "_cpr_save_btn", None) is not None:
             self._cpr_save_btn.setEnabled(cpr and not pend)
         # Save / Save&Exit: enabled whenever a CPR line is set — also after VR表示
@@ -21601,6 +21607,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         """Exit button — leave short-axis (if built) and coronary MPR mode,
         DELETE the traced centreline polyline, and hide the row."""
         self._seed_reset()                           # Draw Point off
+        self._coro_meas_off()                        # Draw Line's Measure off
         self._coronary_mode = False
         self._coronary_mpr_pending = False
         self._cpr_search_ring = None                  # no Auto-Track ring left

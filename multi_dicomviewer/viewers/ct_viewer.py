@@ -3516,7 +3516,11 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self.setStyleSheet(
             "QPushButton {"
             " border:1px solid #c8c8c8; border-radius:6px;"
-            " padding:3px 8px; background:#ededed; color:#101010; }")
+            " padding:3px 8px; background:#ededed; color:#101010; }"
+            # a disabled button reads greyed (user 2026-12-11: Territory
+            # Save looked usable with nothing to save)
+            "QPushButton:disabled { color:#a8a8a8; background:#f5f5f5;"
+            " border:1px solid #dddddd; }")
         self._results_hidden = False         # "Hide/Show All Result" global toggle
         self._image = None
         self._header = None
@@ -22326,6 +22330,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         coronary MPR mode, DELETE the traced centreline polyline, and hide the
         row."""
         self._seed_reset()                           # Draw Point off
+        self._coro_meas_off()                        # Draw Line's Measure off
         self._coronary_mode = False
         self._coronary_mpr_pending = False
         self._cpr_search_ring = None                  # no Auto-Track ring left

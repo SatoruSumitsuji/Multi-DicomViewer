@@ -6292,6 +6292,21 @@ class CPRMixin:
         self._cpr_pt_btn = b
         return b
 
+    def _coro_meas_off(self) -> None:
+        """Measure off (Draw Line turned it on to trace): Exit / Draw Point
+        leave it — it stayed on, the frame orange and 「Measuring (view
+        control: Alt)」, so Exit seemed to do nothing (user 2026-12-11)."""
+        if not getattr(self, "_meas_on", False):
+            return
+        b = getattr(self, "_meas_btn", None)
+        if b is None:
+            return
+        try:
+            b.setChecked(False)
+            self._toggle_measure()
+        except Exception:                                # noqa: BLE001
+            pass
+
     def _seed_hint(self, text) -> None:
         try:
             self._cpr_autotrack_hint(text)
@@ -6329,6 +6344,7 @@ class CPRMixin:
                     self._cpr_vr_stop()
                 except Exception:                        # noqa: BLE001
                     pass
+                self._coro_meas_off()                # (its Measure too)
             if getattr(self, "_cpr", None) is not None:
                 self._seed_hint(t("短軸で線を開いています。Save&Exit / Exit で"
                                   "閉じてから Draw Point を押してください。"))
