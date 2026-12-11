@@ -9,6 +9,12 @@ moment the window is maximized again and fits the screen's available area.
 While the content is still too wide nothing is done (no loop); a normal
 (not maximized) window is never touched.
 
+The case the user hit (SyncCT, two FullLv phases aligned on the MV-AoV
+point + same scale): the SyncCT toolbar's plain push buttons needed ~1.9k px
+and widened the window past a ~1.7k px screen. Its buttons are FitButtons
+now and the bar never sets the window's minimum width: shown on a 900 px
+window, the window stays 900 px.
+
     python tools/test_maximized_fit_screen.py
 """
 import os
@@ -82,6 +88,32 @@ check("label short again → maximized and inside the screen",
       w.isMaximized() and g.width() <= avail.width() + 2
       and g.height() <= avail.height() + 2,
       f"{g.width()}x{g.height()} vs {avail.width()}x{avail.height()}")
+
+# the SyncCT toolbar never widens the window
+lbl.deleteLater()
+pump(0.3)
+from multi_dicomviewer.ui.study_browser import FitButton  # noqa: E402
+from PyQt6.QtWidgets import QPushButton  # noqa: E402
+
+bar = w._syncview_bar
+plain = [b for b in bar.findChildren(QPushButton)
+         if not isinstance(b, FitButton)]
+check("SyncCT bar: every button is a FitButton", not plain,
+      str([b.text() for b in plain]))
+bar.setVisible(True)
+pump(0.8)
+check("SyncCT bar shown: window minimum stays far below the screen",
+      w.minimumSizeHint().width() < 900, str(w.minimumSizeHint().width()))
+w.showNormal()
+pump(0.5)
+w.resize(900, 700)
+pump(0.6)
+check("SyncCT bar shown on a 900 px window: it stays 900 px",
+      abs(w.geometry().width() - 900) <= 2, str(w.geometry().width()))
+bar.setVisible(False)
+pump(0.3)
+w.showMaximized()
+pump(1.0)
 
 # a normal window is never touched
 w.showNormal()

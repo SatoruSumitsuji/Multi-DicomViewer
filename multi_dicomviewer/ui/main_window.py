@@ -2091,9 +2091,18 @@ class MainWindow(QMainWindow):
         view controls (Bi/Lt/Rt, CenterLine, Measure, the interaction tools, the
         2-D transforms, Undo/Redo). Row 2 = SyncCT meta (level-sync 按分/mm,
         match-scale, End). Hidden otherwise. SyncCT is view-only — no image or
-        border editing (Measure prompts to leave SyncCT)."""
+        border editing (Measure prompts to leave SyncCT).
+
+        The buttons are FitButtons (user 2026-12-11): plain push buttons
+        never shrink, so the two rows needed ~1.9k px — on a narrower screen
+        the maximized window grew past it and the right edge of the images
+        was cut off. Now a narrow window elides the labels instead, and the
+        bar never widens the window (its horizontal minimum is ignored: what
+        still does not fit is cut at the bar's right end, not the images)."""
         self._syncview_link = None
         bar = QWidget()
+        bar.setSizePolicy(QSizePolicy.Policy.Ignored,
+                          QSizePolicy.Policy.Preferred)
         outer = QVBoxLayout(bar)
         outer.setContentsMargins(8, 2, 8, 2)
         outer.setSpacing(2)
@@ -2105,31 +2114,31 @@ class MainWindow(QMainWindow):
         # ---- Row 1: the shared view controls (both panes) ----
         self._sv_side_btns = {}
         for side, lab in (("Bi", "Bi"), ("Lt", "Lt"), ("Rt", "Rt")):
-            b = QPushButton(t(lab)); b.setCheckable(True)
+            b = FitButton(t(lab)); b.setCheckable(True)
             b.setMaximumWidth(40)                 # 2-char label → narrow
             b.setToolTip(t("Show both / left / right MPR pane in BOTH viewers"))
             b.clicked.connect(lambda _c, s=side: self._sv_side(s))
             self._sv_side_btns[side] = b
             r1.addWidget(b)
         # Reset + Color (view utilities) drive BOTH panes, next to Bi/Lt/Rt.
-        self._sv_reset_btn = QPushButton(t("Reset"))
+        self._sv_reset_btn = FitButton(t("Reset"))
         self._sv_reset_btn.setToolTip(t(
             "両ペインの表示位置をリセット（初期位置で再クリックすると W/L も）"))
         self._sv_reset_btn.clicked.connect(self._sv_reset)
         r1.addWidget(self._sv_reset_btn)
-        self._sv_color_btn = QPushButton(t("Color")); self._sv_color_btn.setCheckable(True)
+        self._sv_color_btn = FitButton(t("Color")); self._sv_color_btn.setCheckable(True)
         self._sv_color_btn.setStyleSheet(
             "QPushButton:checked{background:#e3ddaa;color:#101010;}")
         self._sv_color_btn.setToolTip(t("両ペインのHU疑似カラー表示を切替"))
         self._sv_color_btn.clicked.connect(self._sv_color)
         r1.addWidget(self._sv_color_btn)
         r1.addWidget(self._sv_sep())
-        self._sv_cl_btn = QPushButton(t("CenterLine")); self._sv_cl_btn.setCheckable(True)
+        self._sv_cl_btn = FitButton(t("CenterLine")); self._sv_cl_btn.setCheckable(True)
         self._sv_cl_btn.setChecked(True)
         self._sv_cl_btn.setToolTip(t("Show/hide the crosshair on both panes"))
         self._sv_cl_btn.clicked.connect(self._sv_centerline)
         r1.addWidget(self._sv_cl_btn)
-        self._sv_meas_btn = QPushButton("📏 " + t("Measure"))
+        self._sv_meas_btn = FitButton("📏 " + t("Measure"))
         self._sv_meas_btn.setToolTip(t(
             "Measuring is per-pane — it needs SyncCT off. Click to leave "
             "SyncCT (re-enter later via Tools ▸ SyncCT)."))
@@ -2152,36 +2161,36 @@ class MainWindow(QMainWindow):
         for name, lab in (("ZOOM", "Zoom"), ("MOVE", "Move"), ("ROTATE", "Rotate"),
                           ("SPIN", "Spin"), ("PAGING", "Paging"),
                           ("THICK", "Thick"), ("WL", "WL")):
-            b = QPushButton(t(lab)); b.setCheckable(True)
+            b = FitButton(t(lab)); b.setCheckable(True)
             b.clicked.connect(lambda _c, n=name: self._sv_tool(n))
             self._sv_tool_btns[name] = b
             r1.addWidget(b)
         r1.addWidget(self._sv_sep())
         for kind, lab in (("rt90", "Rt90°"), ("lt90", "Lt90°"),
                           ("fliph", "Flip-H"), ("flipv", "Flip-V")):
-            b = QPushButton(t(lab))
+            b = FitButton(t(lab))
             b.setMaximumWidth(58)                 # compact — free width for r1
             b.clicked.connect(lambda _c, k=kind: self._sv_action("transform", k))
             r1.addWidget(b)
-        _spin = QPushButton(t("Spin+"))
+        _spin = FitButton(t("Spin+"))
         _spin.setMaximumWidth(52)
         _spin.clicked.connect(lambda: self._sv_action("spin_snap"))
         r1.addWidget(_spin)
         # Spin= (as in the CT viewers, right of Spin+): head up / feet down
-        self._sv_spin_eq_btn = QPushButton(t("Spin="))
+        self._sv_spin_eq_btn = FitButton(t("Spin="))
         self._sv_spin_eq_btn.setMaximumWidth(58)
         self._sv_spin_eq_btn.setToolTip(t("Spin=：断面の中で画像を回し、体の頭側を上・尾側を下にそろえます（左室短軸なら肝臓側の下縁が水平に）。Shift+クリックで両ペイン"))
         self._sv_spin_eq_btn.clicked.connect(
             lambda: self._sv_action("spin_eq_snap"))
         r1.addWidget(self._sv_spin_eq_btn)
-        self._sv_wb_btn = QPushButton(t("WB reverse")); self._sv_wb_btn.setCheckable(True)
+        self._sv_wb_btn = FitButton(t("WB reverse")); self._sv_wb_btn.setCheckable(True)
         self._sv_wb_btn.clicked.connect(self._sv_wb)
         r1.addWidget(self._sv_wb_btn)
         r1.addWidget(self._sv_sep())
-        self._sv_undo_btn = QPushButton(t("Undo"))
+        self._sv_undo_btn = FitButton(t("Undo"))
         self._sv_undo_btn.clicked.connect(self._sv_undo)
         r1.addWidget(self._sv_undo_btn)
-        self._sv_redo_btn = QPushButton(t("Redo"))
+        self._sv_redo_btn = FitButton(t("Redo"))
         self._sv_redo_btn.clicked.connect(self._sv_redo)
         r1.addWidget(self._sv_redo_btn)
         r1.addStretch(1)
@@ -2193,12 +2202,12 @@ class MainWindow(QMainWindow):
         r2.addSpacing(10)
         # Redo the start-up choices without leaving SyncCT (user 2026-11-23):
         # 位置合わせ = the 「画像位置合わせ」 dialog, 縮尺合わせ = same zoom.
-        self._sv_align_btn = QPushButton(t("位置合わせ"))
+        self._sv_align_btn = FitButton(t("位置合わせ"))
         self._sv_align_btn.setToolTip(t(
             "画像位置合わせをやり直す（今のまま / MV-AoV点 / Apex点 / 再設定）"))
         self._sv_align_btn.clicked.connect(self._sv_realign)
         r2.addWidget(self._sv_align_btn)
-        self._sv_scale_btn = QPushButton(t("縮尺合わせ"))
+        self._sv_scale_btn = FitButton(t("縮尺合わせ"))
         self._sv_scale_btn.setToolTip(t(
             "両ペインを同じズームに合わせ直す（各自でズームした後に）"))
         self._sv_scale_btn.clicked.connect(self._sv_match_scale)
@@ -2206,13 +2215,13 @@ class MainWindow(QMainWindow):
         r2.addSpacing(10)
         self._sv_level_cap = QLabel(t("レベル同期:"))
         r2.addWidget(self._sv_level_cap)
-        self._sv_frac_btn = QPushButton(t("按分")); self._sv_frac_btn.setCheckable(True)
+        self._sv_frac_btn = FitButton(t("按分")); self._sv_frac_btn.setCheckable(True)
         self._sv_frac_btn.setToolTip(t(
             "apex→M弁中心を 0〜100% で対応（左室長が違っても同じ相対レベルを"
             "並べる＝フェーズ間比較向け）"))
         self._sv_frac_btn.clicked.connect(lambda: self._sv_set_level_mode(True))
         r2.addWidget(self._sv_frac_btn)
-        self._sv_mm_btn = QPushButton(t("mm")); self._sv_mm_btn.setCheckable(True)
+        self._sv_mm_btn = FitButton(t("mm")); self._sv_mm_btn.setCheckable(True)
         self._sv_mm_btn.setToolTip(t("MV-AoV点からの絶対 mm で対応（左室長の差が見える）"))
         self._sv_mm_btn.clicked.connect(lambda: self._sv_set_level_mode(False))
         r2.addWidget(self._sv_mm_btn)
@@ -2222,7 +2231,7 @@ class MainWindow(QMainWindow):
         self._sv_level_na.setStyleSheet("color:black;")
         r2.addWidget(self._sv_level_na)
         r2.addSpacing(16)
-        self._sv_exit_btn = QPushButton(t("SyncCT終了"))
+        self._sv_exit_btn = FitButton(t("SyncCT終了"))
         self._sv_exit_btn.clicked.connect(self._stop_syncview)
         r2.addWidget(self._sv_exit_btn)
         r2.addStretch(1)

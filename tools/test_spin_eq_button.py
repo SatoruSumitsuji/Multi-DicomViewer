@@ -138,7 +138,7 @@ mw = (ROOT / "multi_dicomviewer/ui/main_window.py").read_text("utf-8")
 i_spin = mw.index('_spin.clicked.connect(lambda: self._sv_action("spin_snap"))')
 i_spin_eq = mw.find('self._sv_action("spin_eq_snap")')
 check("SyncCT toolbar: Spin= right after Spin+",
-      0 < i_spin_eq - i_spin < 600 and 'QPushButton(t("Spin="))' in mw[i_spin:i_spin_eq])
+      0 < i_spin_eq - i_spin < 600 and 'FitButton(t("Spin="))' in mw[i_spin:i_spin_eq])
 
 src = (ROOT / "multi_dicomviewer/viewers/ct_viewer_pygfx.py").read_text("utf-8")
 check("pygfx: SyncCT 'spin_eq_snap' and the retranslated Spin= label",
