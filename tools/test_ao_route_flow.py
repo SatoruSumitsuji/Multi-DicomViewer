@@ -3,8 +3,10 @@
 
 AoRoute点: once set (green + / button green), the cursor over the green +
 says how to move it (the button first); the button pressed → red, the +
-hidden, no dialog; a click on the image → set there, the + back, the
-button green again. Pressed again while red → cancelled, the + back.
+hidden, no dialog. Set like the MV-AoV point (user 2026-12-11): a click on
+the image does NOT set it any more — the centreline crossing is put on the
+aortic root and the red 「AoRoute設定」 pressed → set at the crossing, the +
+back, the button green again.
 
 軽量化: a refresh paints each pane ONCE (it painted the Coronary Tree panes
 2-3×: the reslice, the traces, the AoRoute +); the tree overlay / its
@@ -225,17 +227,18 @@ check("pick: the same line as before (on / near / off a line)",
 # ---- AoRoute点 flow ---------------------------------------------------------
 btn = v._coro_ao_btn2
 mk = v._coro_ao_mark_pt("B")
-check("set: the green + shown, the button green ✓",
+check("set: the green + shown, the button green 「AoRoute設定」",
       mk is not None and v.pane["B"].ao_mark.GetVisibility()
-      and "✓" in btn.text() and "2e8b57" in btn.styleSheet()
+      and btn.text() == t("AoRoute設定") and "2e8b57" in btn.styleSheet()
       and not btn.isChecked())
 sx, sy = v._world_to_qt("B", *mk)
 tips.clear()
 v._coro_ao_hover("B", sx + 40, sy + 40)
 check("hover: away from the + → nothing", tips == [])
 v._coro_ao_hover("B", sx + 3, sy - 2)
-msg = t("AoRoute点の位置を変更するには、AoRoute点ボタンをクリックして赤に"
-        "してから、画像上でAoRoute点を設定してください。")
+msg = t("AoRoute点の位置を変更するには、AoRoute設定ボタンをクリックして赤に"
+        "し、センターライン交点を大動脈基部に合わせてから、もう一度ボタンを"
+        "押してください。")
 check("hover: over the + → how to move it", tips == [msg], tips)
 v._coro_ao_hover("B", sx + 4, sy - 1)
 check("hover: shown once per visit", len(tips) == 1)
@@ -245,7 +248,7 @@ check("hover: again after leaving", len(tips) == 2)
 infos.clear()
 v._coro_ao_btn_clicked()                         # → red, + hidden
 app.processEvents()
-check("button: red (checked, waiting for the click)",
+check("button: red (checked, waiting)",
       btn.isChecked() and v._coro_ao_pick)
 check("button: the green + hidden",
       v._coro_ao_mark_pt("B") is None
@@ -257,18 +260,17 @@ check("hover: no hint while it is hidden", tips == [])
 qx, qy = v._world_to_qt("B", *v._world3d_to_out("B", c0 + [8.0, 0, 0]))
 used = v._coro_ao_pick_click("B", qx, qy)
 app.processEvents()
-P = v._coro_ao_root()
-check("click: set at the clicked spot", used and P is not None
-      and np.linalg.norm(P - (c0 + [8.0, 0, 0])) < 1.0, P)
-check("click: the + back, the button green ✓ (not red)",
-      v.pane["B"].ao_mark.GetVisibility() and not btn.isChecked()
-      and "✓" in btn.text() and not v._coro_ao_pick)
-v._coro_ao_btn_clicked()
-v._coro_ao_btn_clicked()                         # pressed again: cancelled
+check("click on the image: NOT used, nothing set (still red)",
+      not used and v._coro_ao_pick and np.allclose(v._coro_ao_root(), c0))
+v._center = c0 + [8.0, 0, 0]                     # the crossing moved there
+v._coro_ao_btn_clicked()                         # the red button pressed
 app.processEvents()
-check("button twice: cancelled, the + back, the point kept",
-      not v._coro_ao_pick and v.pane["B"].ao_mark.GetVisibility()
-      and np.allclose(v._coro_ao_root(), P))
+P = v._coro_ao_root()
+check("red button: set at the centreline crossing", P is not None
+      and np.linalg.norm(P - (c0 + [8.0, 0, 0])) < 1e-6, P)
+check("… the + back, the button green (not red)",
+      v.pane["B"].ao_mark.GetVisibility() and not btn.isChecked()
+      and "2e8b57" in btn.styleSheet() and not v._coro_ao_pick)
 v._coro_ao_local = None
 v._coro_ao_sync_btn()
 infos.clear()

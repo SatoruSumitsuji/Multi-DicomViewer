@@ -47,9 +47,10 @@ def check(name, ok, info=""):
 
 
 v = CTViewer()
-check("one Draw button, checkable; no Draw(延長) button",
+check("Draw Line (the one Draw) + Draw Point, checkable; no Draw(延長)",
       v._cpr_draw_btn is not None and v._cpr_draw_btn.isCheckable()
-      and v._cpr_draw_btn.text() == "Draw"
+      and v._cpr_draw_btn.text() == "Draw Line"
+      and v._cpr_pt_btn.text() == "Draw Point"
       and getattr(v, "_cpr_draw_ext_btn", None) is None)
 
 # user 2026-11-30: 全自動抽出 / RCA想定空間 / LCA想定空間 hidden (the
@@ -85,6 +86,15 @@ def fake_draw():
 v._coronary_draw = fake_draw
 v._coronary_mode = True
 v._coronary_mpr_pending = False
+v._coronary_sync_ui()
+check("no AoRoute点 yet: Draw Line / Draw Point greyed (not red)",
+      not v._cpr_draw_btn.isEnabled() and not v._cpr_pt_btn.isEnabled()
+      and not v._cpr_draw_btn.isChecked())
+v._coro_ao_local = [1.0, 2.0, 3.0]              # the AoRoute点 set
+v._coronary_sync_ui()
+check("AoRoute点 set: both usable, neither red",
+      v._cpr_draw_btn.isEnabled() and v._cpr_pt_btn.isEnabled()
+      and not v._cpr_draw_btn.isChecked() and not v._cpr_pt_btn.isChecked())
 v._cpr_draw_btn.click()
 check("Draw click: armed (延長), checked + red",
       v._coronary_mpr_pending and v._cpr_draw_mode_get() == "extend"

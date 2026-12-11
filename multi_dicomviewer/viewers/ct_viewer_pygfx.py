@@ -922,6 +922,7 @@ class _Overlay(QWidget):
         self._paint_measures(p, key, w, h)
         self._paint_cpr_forks(p, key)
         self._paint_coro_ao(p, key)      # the AoRoute点: a green +
+        self._paint_coro_seeds(p, key)   # Draw Point's points
         if v._lv is not None:
             self._paint_lv(p, key, w, h)
         if v._lvv is not None:
@@ -1361,6 +1362,30 @@ class _Overlay(QWidget):
             p.setPen(QPen(col, wd))
             p.drawLine(QPointF(sx - s, sy), QPointF(sx + s, sy))
             p.drawLine(QPointF(sx, sy - s), QPointF(sx, sy + s))
+
+    def _paint_coro_seeds(self, p, key) -> None:
+        """Draw Point's points (user 2026-12-11): orange dots numbered in
+        the order they were set, projected onto the shown plane."""
+        v = self._v
+        pts = v._seed_mark_pts(key)
+        if not pts:
+            return
+        col = QColor(*v._SEED_RGB)
+        f = QFont()
+        f.setPointSize(v._rfs(11))
+        f.setBold(True)
+        p.setFont(f)
+        fm = QFontMetricsF(f)
+        for n, (x, y) in pts:
+            sx, sy = v._world_to_screen(key, x, y)
+            p.setPen(QPen(QColor(0, 0, 0, 200), 2.0))
+            p.setBrush(col)
+            p.drawEllipse(QPointF(sx, sy), 5.0, 5.0)
+            text = str(n)
+            tw, th = fm.horizontalAdvance(text) + 4, fm.height()
+            _draw_outlined_text(
+                p, QRectF(sx + 6, sy - 6 - th, tw, th),
+                int(Qt.AlignmentFlag.AlignCenter), text, col, width=1.0)
 
     def _paint_cpr_forks(self, p, key) -> None:
         """Auto-Track waiting at a fork: a ring + the number 1, 2, … beside
@@ -3783,6 +3808,13 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 and self._coro_ao_pick_click(key, x, y)):
             self._reset_pointer_state()
             return
+        # Draw Point (user 2026-12-11): a point set / grabbed (Alt = the
+        # view tools)
+        if (self._drag_btn == 1 and "Alt" not in (ev.get("modifiers") or ())
+                and self._seed_press(key, x, y)):
+            if not self._seed_dragging():
+                self._reset_pointer_state()
+            return
         # 側枝候補 (user 2026-11-30): Draw(延長) on the short axis — a
         # left-click sets a candidate point on this section, a right-click
         # confirms + saves it (before every other short-axis action; Alt =
@@ -4186,6 +4218,13 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
 
     def _on_move(self, key, ev):
         x, y = ev["x"], ev["y"]
+        if self._seed_dragging():                # Draw Point: a point dragged
+            if ev.get("buttons"):
+                self._seed_move(key, x, y)
+            else:
+                self._seed_release()
+                self._reset_pointer_state()
+            return
         if self._coro_bg_view_only() and not self._vr_on.get(key):
             if (getattr(self, "_bgv_drag", False) and self._last is not None
                     and ev.get("buttons")):
@@ -4369,6 +4408,10 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._drag(key, dx, dy, shift, x, y, ctrl=ctrl)
 
     def _on_up(self, key, ev):
+        if self._seed_dragging():                # Draw Point: drag ended
+            self._seed_release()
+            self._reset_pointer_state()
+            return
         if self._coro_bg_view_only() and (not self._vr_on.get(key)
                                           or ev.get("button") != 1):
             self._bgv_drag = False
@@ -19698,6 +19741,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             return                        # 背景心臓 hidden: view only
         if self._cpr_branch_undo():       # 側枝候補: its own steps only
             return
+        if getattr(self, "_seed_undo_step", lambda: False)():
+            # Draw Point: its points only
+            return
         if self._draft is not None and self._draft.get("pts"):
             self._draft_pop_point()
             return
@@ -19718,6 +19764,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         if self._coro_bg_view_only():
             return                        # 背景心臓 hidden: view only
         if self._cpr_branch_redo():       # 側枝候補: its own steps only
+            return
+        if getattr(self, "_seed_redo_step", lambda: False)():
+            # Draw Point: its points only
             return
         if self._draft is not None and getattr(self, "_draft_redo", None):
             self._draft_push_point()
@@ -21082,7 +21131,10 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # Draw buttons made one); with a short axis open it is 側枝候補
         # AoRoute点 first (user 2026-12-02): green once set
         self._coro_ao_btn2 = self._coro_ao_make_btn(row)
-        self._cpr_draw_btn = FitButton(t("Draw"))
+        # Draw Line / Draw Point (user 2026-12-11): Draw Line = the Draw as
+        # before; Draw Point = points on the vessels → centrelines grown
+        # from them (both greyed until the AoRoute点 is set)
+        self._cpr_draw_btn = FitButton(t("Draw Line"))
         self._cpr_draw_btn.setCheckable(True)
         self._cpr_draw_btn.setHelpToolTip(t(
             "Draw：始点・（任意の中点）・終点をクリックして右クリックで確定すると、"
@@ -21094,6 +21146,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._cpr_draw_btn.clicked.connect(
             lambda: self._coronary_draw_mode("extend"))
         row.addWidget(self._cpr_draw_btn)
+        self._seed_make_btn(row)                     # Draw Point
         # 全自動抽出 (user 2026-11-28): the ostia by hand, then every
         # coronary line at once (inside the LV Epi shell + the RCA corridor)
         self._cpr_autotree_btn = FitButton(t("全自動抽出"))
@@ -21474,7 +21527,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # image area) doesn't re-fit and shift the image on entry.
         self._view_initial = False
         self._coronary_sync_ui()
-        self._coronary_draw()                # auto-arm Draw on entering CPR mode
+        # (no auto-armed Draw any more, user 2026-12-11: Draw Line / Draw
+        # Point are greyed until the AoRoute点 is set, then the user picks)
 
     def _coronary_draw(self):
         """Draw button on the coronary row — arm (or disarm) Measure + Polyline
@@ -21484,6 +21538,10 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             return                                   # back from a Polygon lasso
         if self._vol is None or self._mode != "3D":
             self._coronary_sync_ui()
+            return
+        if (getattr(self, "_seed_state", None) is not None
+                and not getattr(self, "_coronary_mpr_pending", False)):
+            self._coronary_sync_ui()                 # Draw Point in use
             return
         self._coronary_mode = True
         if getattr(self, "_coronary_mpr_pending", False):
@@ -21510,6 +21568,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
     def _coronary_exit(self):
         """Exit button — leave short-axis (if built) and coronary MPR mode,
         DELETE the traced centreline polyline, and hide the row."""
+        self._seed_reset()                           # Draw Point off
         self._coronary_mode = False
         self._coronary_mpr_pending = False
         self._cpr_search_ring = None                  # no Auto-Track ring left

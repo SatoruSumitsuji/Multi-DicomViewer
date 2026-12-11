@@ -1,0 +1,348 @@
+# -*- coding: utf-8 -*-
+"""Draw Line / Draw Point on the CPR row (user 2026-12-11).
+
+- the row: AoRoute設定, Draw Line, Draw Point; both Draw greyed until the
+  AoRoute点 is set; entering CoronaryTreeモード arms nothing
+- Draw Point: red while points are set; a click on a vessel sets a point
+  (the brightest along the slab's line of sight); a click with no lumen →
+  「この点は内腔が選択されていません。再設定してください。」, no point; a
+  point can be dragged; Ctrl+Z / Ctrl+Y undo / redo the points; the points
+  are drawn numbered; Draw Line greyed meanwhile
+- Draw Point again → green + 「これらのPointから内腔中心線を設定していいです
+  か？」: No → red again (points kept); Cancel → 「Cancelを進めると全ての点が
+  消去されますがいいですか？」 No → points kept, Yes → all deleted; Yes →
+  the centrelines grown (MainWindow.coronary_seed_trace) and the points
+  cleared
+- MainWindow.coronary_seed_trace: the lines go into the Coronary Tree's
+  vessel list (unconnected, a .cpr.json each)
+Synthetic CT (a vessel tree), fake HOME, no real dialogs. VTK, else pygfx.
+
+    python tools/test_draw_point_ui.py
+"""
+import os
+import sys
+import tempfile
+from pathlib import Path
+from types import SimpleNamespace
+
+HOME = tempfile.mkdtemp()
+os.environ["HOME"] = os.environ["USERPROFILE"] = HOME
+os.environ["QT_QPA_PLATFORM"] = ("windows" if sys.platform == "win32"
+                                 else os.environ.get("QT_QPA_PLATFORM",
+                                                     "offscreen"))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+import numpy as np  # noqa: E402
+from PyQt6.QtWidgets import QApplication, QMessageBox  # noqa: E402
+
+app = QApplication.instance() or QApplication([])
+ASK = {"answers": [], "log": [], "warn": []}
+
+
+def _q(*a, **k):
+    ASK["log"].append(str(a[2] if len(a) > 2 else ""))
+    return (ASK["answers"].pop(0) if ASK["answers"]
+            else QMessageBox.StandardButton.No)
+
+
+QMessageBox.question = staticmethod(_q)
+QMessageBox.warning = staticmethod(
+    lambda *a, **k: ASK["warn"].append(str(a[2] if len(a) > 2 else "")))
+QMessageBox.information = staticmethod(lambda *a, **k: None)
+QMessageBox.exec = lambda self: 0
+from multi_dicomviewer.core import settings  # noqa: E402
+
+assert str(settings.SETTINGS_DIR).startswith(HOME), settings.SETTINGS_DIR
+import multi_dicomviewer.ui.autotrack_progress as atp  # noqa: E402
+
+atp.show_result = lambda *a, **k: ASK["log"].append(
+    "result: " + str(a[1] if len(a) > 1 else ""))
+from multi_dicomviewer.core.dicom_io import LoadedSeries  # noqa: E402
+from multi_dicomviewer.core.study_model import Modality  # noqa: E402
+from multi_dicomviewer.i18n import t  # noqa: E402
+
+try:
+    from multi_dicomviewer.viewers.ct_viewer import CTViewer
+    VTK = True
+except Exception:                                        # noqa: BLE001
+    from multi_dicomviewer.viewers.ct_viewer_pygfx import CTViewer
+    VTK = False
+Y, N, C = (QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.No,
+           QMessageBox.StandardButton.Cancel)
+fails = []
+
+
+def check(name, ok, info=""):
+    print(("PASS " if ok else "FAIL ") + name, info if not ok else "")
+    if not ok:
+        fails.append(name)
+
+
+# ---- a synthetic CT: an 'aorta' ball and a curved vessel ------------------
+H = 0.5
+NZ, NY, NX = 120, 140, 140
+zz, yy, xx = np.meshgrid(*(np.arange(n) * H for n in (NZ, NY, NX)),
+                         indexing="ij")
+vol = np.full((NZ, NY, NX), -50.0, np.float32)
+AO = np.array([20.0, 35.0, 30.0])
+vol[np.linalg.norm(np.stack([xx, yy, zz], -1) - AO, axis=-1) <= 11.0] = 420.0
+s = np.linspace(0, 1, 60)
+trunk = np.stack([30.0 + 30 * s, 35.0 + 8 * np.sin(np.pi * s),
+                  30.0 + 0.0 * s], -1)
+for a, b in zip(trunk[:-1], trunk[1:]):
+    Q = np.stack([xx, yy, zz], -1)
+    ab = b - a
+    tt = np.clip(((Q - a) @ ab) / float(ab @ ab), 0, 1)
+    d = np.linalg.norm(Q - (a + tt[..., None] * ab), axis=-1)
+    vol[d <= 1.6] = 420.0
+ser = LoadedSeries(modality=Modality.CT, volume=vol.astype(np.int16),
+                   spacing_mm=(H, H), cine_fps=None, window=800.0,
+                   level=200.0, slice_mm=H, patient_basis=None,
+                   series_uid="draw-point-uid")
+v = CTViewer()
+v.resize(1300, 800)
+v.show()
+v.load_series(ser, "dp")
+app.processEvents()
+v._set_mode("3D")
+app.processEvents()
+v._ct_current_mode = lambda: "coronary"
+runs = []
+shell = SimpleNamespace(
+    coronary_seed_trace=lambda viewer, pts: runs.append(
+        [np.asarray(p, float) for p in pts]) or {"lines": 1})
+v._ct_mode_shell = lambda: shell
+v._coronary_mode = True
+v._coronary_sync_ui()
+
+# ---- the row ----------------------------------------------------------------
+def _row_of(btn, lay):
+    for i in range(lay.count()):
+        it = lay.itemAt(i)
+        if it.widget() is btn:
+            return lay
+        if it.layout() is not None:
+            r = _row_of(btn, it.layout())
+            if r is not None:
+                return r
+    return None
+
+
+lay = _row_of(v._cpr_draw_btn, v._cpr_wrap.layout())
+order = [lay.itemAt(i).widget() for i in range(lay.count())]
+i_ao = order.index(v._coro_ao_btn2)
+check("row: AoRoute設定, Draw Line, Draw Point",
+      order[i_ao + 1] is v._cpr_draw_btn and order[i_ao + 2] is v._cpr_pt_btn
+      and v._cpr_draw_btn.text() == "Draw Line"
+      and v._cpr_pt_btn.text() == "Draw Point")
+check("no AoRoute点: both Draw greyed, nothing armed",
+      not v._cpr_draw_btn.isEnabled() and not v._cpr_pt_btn.isEnabled()
+      and not getattr(v, "_coronary_mpr_pending", False))
+src = (ROOT / "multi_dicomviewer/viewers/ct_viewer.py").read_text("utf-8")
+srcg = (ROOT / "multi_dicomviewer/viewers/ct_viewer_pygfx.py").read_text(
+    "utf-8")
+check("entering CoronaryTreeモード no longer arms Draw (both viewers)",
+      "auto-arm Draw on entering CPR mode" not in src
+      and "auto-arm Draw on entering CPR mode" not in srcg)
+v._coro_ao_local = AO.copy()                     # the AoRoute点 set
+v._coronary_sync_ui()
+check("AoRoute点 set: both usable, neither red",
+      v._cpr_draw_btn.isEnabled() and v._cpr_pt_btn.isEnabled()
+      and not v._cpr_pt_btn.isChecked() and not v._cpr_draw_btn.isChecked())
+
+# ---- Draw Point: set points ---------------------------------------------------
+v._cpr_pt_btn.click()
+app.processEvents()
+red = v._LV_STY["trace"]
+check("Draw Point: red, Draw Line greyed meanwhile",
+      v._cpr_pt_btn.isChecked() and v._cpr_pt_btn.styleSheet() == red
+      and not v._cpr_draw_btn.isEnabled() and v._seed_on())
+
+P1 = trunk[40]
+v.sync_center_on(P1)                             # the plane through it
+app.processEvents()
+
+
+def scr(P, key="B"):
+    return v._seed_screen(key, P)
+
+
+x, y = scr(P1)
+ok = v._seed_press("B", x, y)
+app.processEvents()
+pts = v._seed_pts_get()
+check("a click on the vessel: a point set (on its lumen)",
+      ok and len(pts) == 1
+      and float(np.linalg.norm(pts[0] - P1)) < 2.0,
+      pts and float(np.linalg.norm(pts[0] - P1)))
+P2 = trunk[15]
+v.sync_center_on(P2)
+app.processEvents()
+x2, y2 = scr(P2)
+v._seed_press("B", x2, y2)
+app.processEvents()
+check("a second point", len(v._seed_pts_get()) == 2)
+# no lumen: in the fat beside the vessel (in the shown plane)
+ASK["warn"].clear()
+_u, _v, _n = v._axes_for("B")
+Pf = trunk[15] + 12.0 * np.asarray(_v, float)
+xf, yf = scr(Pf)
+v._seed_press("B", xf, yf)
+app.processEvents()
+check("a click with no lumen: the warning, no point",
+      len(v._seed_pts_get()) == 2 and ASK["warn"]
+      and t("この点は内腔が選択されていません。再設定してください。")
+      in ASK["warn"][-1], ASK["warn"])
+# the marks
+if VTK:
+    nm = len(getattr(v.pane["B"], "seed_marks", []) or [])
+    check("the points drawn, numbered (VTK: a dot + a number each)",
+          nm == 4, nm)
+else:
+    check("the points drawn, numbered (pygfx)",
+          [n for n, _xy in v._seed_mark_pts("B")] == [1, 2])
+# drag the 2nd point along the vessel
+x3, y3 = scr(trunk[18])
+v._seed_press("B", x2, y2)                       # on the point → grab
+check("press on a point: it is grabbed (no new point)",
+      v._seed_dragging() and len(v._seed_pts_get()) == 2)
+v._seed_move("B", (x2 + x3) / 2, (y2 + y3) / 2)
+v._seed_move("B", x3, y3)
+v._seed_release()
+app.processEvents()
+p2 = v._seed_pts_get()[1]
+check("dragged: the point moved (still on the vessel)",
+      float(np.linalg.norm(p2 - trunk[18])) < 2.0
+      and not v._seed_dragging(), float(np.linalg.norm(p2 - trunk[18])))
+# dragging into the fat: refused, back where it was
+v._seed_press("B", x3, y3)
+v._seed_move("B", xf, yf)
+ASK["warn"].clear()
+v._seed_release()
+check("dragged where there is no lumen: back, with the warning",
+      np.allclose(v._seed_pts_get()[1], p2) and len(ASK["warn"]) == 1)
+# Ctrl+Z / Ctrl+Y
+v._undo_last()
+check("Ctrl+Z: the move undone",
+      float(np.linalg.norm(v._seed_pts_get()[1] - trunk[18])) > 1.0
+      and len(v._seed_pts_get()) == 2)
+v._undo_last()
+check("Ctrl+Z again: the 2nd point removed", len(v._seed_pts_get()) == 1)
+v._redo_last()
+check("Ctrl+Y: back", len(v._seed_pts_get()) == 2)
+v._seed_press("B", x3, y3)                       # a third point (on trunk 18)
+v._seed_release()
+n_now = len(v._seed_pts_get())
+
+# ---- Draw Point again: the question --------------------------------------------
+ASK["log"].clear()
+seen = {}
+_orig_sync = v._seed_sync
+
+
+def _spy_sync():
+    _orig_sync()
+    seen.setdefault("styles", []).append(v._cpr_pt_btn.styleSheet())
+
+
+v._seed_sync = _spy_sync
+ASK["answers"] = [N]
+v._cpr_pt_btn.click()
+app.processEvents()
+check("Draw Point again: green while asked",
+      any("2e8b57" in s for s in seen.get("styles", [])))
+check("… 「これらのPointから内腔中心線を設定していいですか？」",
+      ASK["log"] and "内腔中心線を設定していいですか" in ASK["log"][0]
+      or (ASK["log"] and "centreline" in ASK["log"][0].lower()),
+      ASK["log"])
+check("No: red again, the points kept",
+      v._seed_on() and v._cpr_pt_btn.styleSheet() == red
+      and len(v._seed_pts_get()) == n_now)
+ASK["answers"] = [C, N]
+v._cpr_pt_btn.click()
+app.processEvents()
+check("Cancel → asked again; No: back, the points kept",
+      v._seed_on() and len(v._seed_pts_get()) == n_now
+      and any("Cancelを進めると" in s or "cancel" in s.lower()
+              for s in ASK["log"]))
+ASK["answers"] = [Y]
+runs.clear()
+v._cpr_pt_btn.click()
+app.processEvents()
+check("Yes: the centrelines grown from the points (MainWindow), "
+      "the points cleared, Draw Point off",
+      len(runs) == 1 and len(runs[0]) == n_now
+      and v._seed_pts_get() == [] and not v._seed_on()
+      and not v._cpr_pt_btn.isChecked())
+check("… Draw Line usable again", v._cpr_draw_btn.isEnabled())
+# Cancel → Yes: everything deleted
+v._cpr_pt_btn.click()
+v._seed_press("B", x, y)
+ASK["answers"] = [C, Y]
+v._cpr_pt_btn.click()
+app.processEvents()
+check("Cancel → Yes: all points deleted, back to Draw Line / Point",
+      v._seed_pts_get() == [] and getattr(v, "_seed_state", 1) is None
+      and v._cpr_pt_btn.isEnabled() and v._cpr_draw_btn.isEnabled())
+# Draw Line while Draw Point is on: refused (greyed); Draw Line armed →
+# Draw Point turns it off
+v._cpr_draw_btn.click()
+app.processEvents()
+armed = bool(getattr(v, "_coronary_mpr_pending", False))
+v._cpr_pt_btn.click()
+app.processEvents()
+check("Draw Line armed (no point yet) → Draw Point: Draw Line off",
+      armed and not v._coronary_mpr_pending and v._seed_on())
+v._cpr_pt_btn.click()                            # no points: just off
+check("Draw Point with no points: just off (no question)",
+      getattr(v, "_seed_state", 1) is None)
+
+# ---- MainWindow.coronary_seed_trace: into the vessel list ---------------------
+from multi_dicomviewer.ui.main_window import MainWindow  # noqa: E402
+
+m = MainWindow()
+m.show()
+app.processEvents()
+out_dir = os.path.join(HOME, "cpr")
+os.makedirs(out_dir, exist_ok=True)
+fake = SimpleNamespace(
+    _vol=vol, _dims=(H, H, H), _coro_ao_root=lambda: AO.copy(),
+    _lv_series_meta=lambda: {"series_uid": "draw-point-uid"},
+    _lv_series_dir=lambda: "", _cpr_next_dir=lambda: out_dir,
+    pane={}, _full_lv_epi_dict=lambda: None)
+m._pane_of_viewer = lambda _v: None
+res = m.coronary_seed_trace(fake, [trunk[40], trunk[12]])
+w = m._corotree_win
+names = [vv.name for vv in w._tree.vessels.values()]
+check("coronary_seed_trace: ONE line (both points on one vessel) in the "
+      "vessel list, unconnected", res is not None and res["lines"] == 1
+      and len(w._tree.vessels) == 1
+      and all(vv.parent is None for vv in w._tree.vessels.values()),
+      (res, names))
+check("… its .cpr.json written",
+      res is not None and all(os.path.isfile(p) for p in res["paths"])
+      and len(res["paths"]) == 1)
+check("… a log without patient data (drawpoint_log.json)",
+      res is not None and os.path.isfile(os.path.join(
+          os.path.dirname(res["paths"][0]), "drawpoint_log.json")))
+vs = list(w._tree.vessels.values())[0] if w._tree.vessels else None
+check("… the line runs along the vessel (proximal end near the aorta)",
+      vs is not None
+      and np.linalg.norm(np.asarray(vs.points[0]) - AO) < 20.0
+      and np.linalg.norm(np.asarray(vs.points[-1]) - trunk[-1]) < 6.0,
+      vs is not None and (np.linalg.norm(np.asarray(vs.points[0]) - AO),
+                          np.linalg.norm(np.asarray(vs.points[-1])
+                                         - trunk[-1])))
+res2 = m.coronary_seed_trace(fake, [trunk[30]])
+check("a point on a line already there: nothing new (told)",
+      res2 is None and len(w._tree.vessels) == 1
+      and any(t("Draw Point：線を作れませんでした（点が既存の線の上にある、"
+                "または内腔がありません）。") in s for s in ASK["log"]),
+      ASK["log"][-2:])
+
+v.close()
+m.hide()
+print("ALL PASS" if not fails else f"{len(fails)} FAIL: {fails}")
+sys.stdout.flush()
+os._exit(1 if fails else 0)

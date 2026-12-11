@@ -1950,13 +1950,24 @@ class CPRMixin:
                 sl.blockSignals(False)
 
     def _cpr_draw_btns_sync(self, pend, off_sty) -> None:
-        """The one Draw button (user 2026-11-30): checked + red while Draw
+        """Draw Line (the one Draw, user 2026-11-30): checked + red while it
         is armed or 側枝候補 is on. Greyed while a line is open in the short
         axis for editing (user 2026-12-03: a left-click there does not
         draw — Save&Exit / Exit closes it first), except with 側枝候補 on
-        (Draw turns it off)."""
+        (Draw turns it off). Draw Line / Draw Point (user 2026-12-11): both
+        greyed until the AoRoute点 is set; the one in use red (Draw Point
+        green while its 'go?' question is up); the other one greyed while
+        Draw Point is in use."""
         self._cpr_branch_tidy()                  # its short-axis was left
         sty = getattr(self, "_LV_STY", None) or {}
+        ao_fn = getattr(self, "_coro_ao_root", None)
+        try:
+            have_ao = True if ao_fn is None else ao_fn() is not None
+        except Exception:                                # noqa: BLE001
+            have_ao = True
+        seed = getattr(self, "_seed_state", None)
+        editing = (getattr(self, "_cpr", None) is not None
+                   and not self._cpr_branch_on())
         for b in (getattr(self, "_cpr_draw_btn", None),):
             if b is None:
                 continue
@@ -1965,9 +1976,17 @@ class CPRMixin:
             b.setChecked(on)
             b.blockSignals(False)
             b.setStyleSheet(sty.get("trace", "") if on else off_sty)
-            editing = (getattr(self, "_cpr", None) is not None
-                       and not self._cpr_branch_on())
-            b.setEnabled(not editing)
+            b.setEnabled(not editing and (on or (have_ao and seed is None)))
+        b = getattr(self, "_cpr_pt_btn", None)
+        if b is not None:
+            on = seed is not None
+            b.blockSignals(True)
+            b.setChecked(on)
+            b.blockSignals(False)
+            b.setStyleSheet(self._SEED_BTN_GO if seed == "confirm"
+                            else sty.get("trace", "") if on else off_sty)
+            b.setEnabled(on or (have_ao and not editing
+                                and not self._cpr_branch_on()))
 
     def _cpr_plans_done(self, out) -> None:
         """側枝抽出 drew these Draw(範囲内) / (延長) lines: the session's
@@ -5987,11 +6006,18 @@ class CPRMixin:
         ao = getattr(self, "_coro_ao_local", None)
         return None if ao is None else np.asarray(ao, float)
 
+    #: how the AoRoute点 is set (user 2026-12-11: like the MV-AoV point —
+    #: the centreline crossing onto the aortic root, then the red button;
+    #: a click on the image no longer sets it)
+    _AO_HOW = ("センターライン交点を大動脈基部（冠動脈入口部の高さの大動脈の中心）"
+               "に合わせて、赤い「AoRoute設定」ボタンを押してください。")
+
     def _coro_ao_require(self, force: bool = False) -> bool:
         """CoronaryTreeモード: the Ao 基部点 must be set — when it is not (or
-        *force*: the 「Ao基部点」 button, to set it again) the next left-click
-        on an image pane sets it (Alt+drag still runs the view tools to find
-        it). True when it is set already."""
+        *force*: the 「AoRoute設定」 button, to set it again) the button turns
+        red and waits: the centreline crossing is put on the aortic root,
+        then the button pressed again sets it there (user 2026-12-11; the
+        click on the image is gone). True when it is set already."""
         if getattr(self, "_mode", "3D") != "3D":
             return self._coro_ao_root() is not None
         if not force and self._coro_ao_root() is not None:
@@ -6001,10 +6027,7 @@ class CPRMixin:
         self._coro_ao_pick = True
         self._coro_ao_sync_btn()
         self._coro_ao_redraw_mark()              # the green + hidden (12-03)
-        msg = t("AoRoute点を1点設定してください：大動脈基部（冠動脈入口部の"
-                "高さの大動脈の中心）を画像上でクリックします（Alt+ドラッグで"
-                "画像を動かせます）。幹（LM / LAD / LCX / RCA）は、この点に近い"
-                "端を近位とします。")
+        msg = t("AoRoute点を設定してください：") + t(self._AO_HOW)
         try:
             self._cpr_autotrack_hint(msg)
         except Exception:                                # noqa: BLE001
@@ -6047,7 +6070,7 @@ class CPRMixin:
         self._coro_ao_hovering = on
         if not on or was:
             return
-        msg = t("AoRoute点の位置を変更するには、AoRoute点ボタンをクリックして赤にしてから、画像上でAoRoute点を設定してください。")
+        msg = t("AoRoute点の位置を変更するには、AoRoute設定ボタンをクリックして赤にし、センターライン交点を大動脈基部に合わせてから、もう一度ボタンを押してください。")
         try:
             from PyQt6.QtGui import QCursor
             from PyQt6.QtWidgets import QToolTip
@@ -6060,18 +6083,19 @@ class CPRMixin:
             pass
 
     def _coro_ao_pick_click(self, which, sx, sy) -> bool:
-        """A left-click while the Ao 基部点 is asked for: it is set at the
-        clicked spot of the image (the MPR plane). True when consumed."""
-        if not getattr(self, "_coro_ao_pick", False):
+        """(A left-click on the image no longer sets the AoRoute点 — user
+        2026-12-11: it confused; the crossing + the red button set it.)
+        Never consumes the click."""
+        return False
+
+    def _coro_ao_set_at_crossing(self) -> bool:
+        """The red 「AoRoute設定」 pressed: the AoRoute点 is set at the
+        centreline crossing (as the MV-AoV point). True when set."""
+        c = getattr(self, "_center", None)
+        if c is None:
             return False
-        if (getattr(self, "_vr_on", {}) or {}).get(which):
-            return False                 # VR: no plane to click on
-        if getattr(self, "_cpr", None) is not None and which == "A":
-            return False                 # the short-axis: not a plane of the CT
-        try:
-            wx, wy = self._disp_to_world(which, sx, sy)
-            P = np.asarray(self._out_to_world3d(which, wx, wy), float)
-        except Exception:                                # noqa: BLE001
+        P = np.asarray(c, float).reshape(-1)
+        if P.size != 3 or not np.all(np.isfinite(P)):
             return False
         self._coro_ao_set(P)
         return True
@@ -6094,6 +6118,10 @@ class CPRMixin:
                 import traceback
                 traceback.print_exc()
         self._coro_ao_sync_btn()
+        try:
+            self._coronary_sync_ui()             # Draw Line / Point usable now
+        except Exception:                                # noqa: BLE001
+            pass
         msg = t("AoRoute点を設定しました。幹はこの点に近い端を近位とします。")
         if flipped:
             msg += " " + t("（{n} 本の幹の向きを近位→遠位に揃えました）",
@@ -6111,9 +6139,10 @@ class CPRMixin:
                 from PyQt6.QtWidgets import QMessageBox
                 QMessageBox.information(
                     self.window(), t("AoRoute点"),
-                    t("AoRoute点が設定されました。Coronary TreeのためのCPR線設定に"
-                      "進めます。AoRoute点の再設定時にはAoRoute点ボタンをクリック"
-                      "後に再設定してください"))
+                    t("AoRoute点が設定されました。Draw Line（線を描く）または "
+                      "Draw Point（点を置く）で Coronary Tree の線を設定できます。"
+                      "AoRoute点を設定し直すときは、AoRoute設定ボタンを押して赤に"
+                      "し、センターライン交点を合わせてもう一度押してください。"))
             except Exception:                            # noqa: BLE001
                 pass
         then = self.__dict__.pop("_coro_ao_then", None)
@@ -6179,18 +6208,20 @@ class CPRMixin:
                    "QPushButton:checked{background:#c0392b;color:white;}")
 
     def _coro_ao_make_btn(self, row):
-        """The 「AoRoute点」 button (user 2026-12-02): press, then click the
-        aortic root on the image. Green = set, ⚠ = not set, red = waiting
-        for the click (pressed again: cancelled, when one is set)."""
+        """The 「AoRoute設定」 button (user 2026-12-02; 2026-12-11 like the
+        MV-AoV point): red = waiting — the centreline crossing onto the
+        aortic root, then this button again sets it there; green = set
+        (pressed: red again, to set it anew)."""
         from multi_dicomviewer.ui.study_browser import FitButton
-        b = FitButton(t("AoRoute点") + " ⚠")
+        b = FitButton(t("AoRoute設定"))
         b.setCheckable(True)
         b.setStyleSheet(self._AO_BTN_PICK)
         b.setHelpToolTip(t(
-            "AoRoute点（大動脈基部）を設定します。押してから画像上の大動脈"
-            "基部をクリックします（Alt+ドラッグで画像を動かせます）。幹（LM / "
-            "LAD / LCX / RCA）は、この点に近い端を近位とします。緑 = 設定済み"
-            "・⚠ = 未設定・赤 = クリック待ち（もう一度押すと取り消し）。"))
+            "AoRoute点（大動脈基部）を設定します。赤のときに、センターライン"
+            "交点を大動脈基部（冠動脈入口部の高さの大動脈の中心）に合わせて"
+            "このボタンを押すと、その位置に設定されます。幹（LM / LAD / LCX / "
+            "RCA）は、この点に近い端を近位とします。緑 = 設定済み（押すと赤に"
+            "戻り、設定し直せます）・赤 = 設定待ち。"))
         b.clicked.connect(lambda _=False: self._coro_ao_btn_clicked())
         row.addWidget(b)
         btns = list(getattr(self, "_coro_ao_btns", []) or [])
@@ -6199,17 +6230,12 @@ class CPRMixin:
         return b
 
     def _coro_ao_btn_clicked(self) -> None:
-        self.__dict__.pop("_coro_ao_then", None)  # by hand: nothing waits
-        if (getattr(self, "_coro_ao_pick", False)
-                and self._coro_ao_root() is not None):
-            self._coro_ao_pick = False           # cancelled: the old one stays
-            self._coro_ao_sync_btn()
-            self._coro_ao_redraw_mark()          # its + shown again
-            try:
-                self._cpr_autotrack_hint("")
-            except Exception:                            # noqa: BLE001
-                pass
+        if getattr(self, "_coro_ao_pick", False):
+            # red: set at the centreline crossing (what waited goes on)
+            if not self._coro_ao_set_at_crossing():
+                self._coro_ao_sync_btn()
             return
+        self.__dict__.pop("_coro_ao_then", None)  # by hand: nothing waits
         self._coro_ao_require(force=True)
 
     def _coro_ao_sync_btn(self) -> None:
@@ -6221,9 +6247,329 @@ class CPRMixin:
             b.blockSignals(True)
             b.setChecked(picking)
             b.blockSignals(False)
-            b.setText(t("AoRoute点") + (" ✓" if have and not picking
-                                         else "" if have else " ⚠"))
+            b.setText(t("AoRoute設定"))
             b.setStyleSheet(self._AO_BTN_SET if have else self._AO_BTN_PICK)
+
+    # ---- Draw Point (user 2026-12-11) ------------------------------------
+    # Points are clicked on the coronaries (the 5 mm slab MIP: the
+    # brightest point on the line of sight); Draw Point again → 「これらの
+    # Pointから内腔中心線を設定していいですか？」 Yes = each point grown into
+    # a centreline both ways (core.coronary_seedtrace, the point nearest the
+    # AoRoute点 first), No = back to setting points, Cancel = all points
+    # deleted (asked once more). A point can be dragged; Ctrl+Z / Ctrl+Y
+    # undo / redo the points.
+
+    _SEED_RGB = (255, 170, 0)
+    _SEED_HIT_PX = 10.0
+    _SEED_BTN_GO = "QPushButton{background:#2e8b57;color:white;}"
+
+    def _seed_on(self) -> bool:
+        return getattr(self, "_seed_state", None) == "placing"
+
+    def _seed_pts_get(self) -> list:
+        return [np.asarray(p, float) for p in
+                (getattr(self, "_seed_pts", None) or [])]
+
+    def _seed_make_btn(self, row):
+        from multi_dicomviewer.ui.study_browser import FitButton
+        b = FitButton(t("Draw Point"))
+        b.setCheckable(True)
+        b.setHelpToolTip(t(
+            "Draw Point：冠動脈の上をクリックして点を置きます（5 mm SlabMIP の"
+            "視線上で最も HU 値が高い点）。点はドラッグで移動、Ctrl+Z で取り消し"
+            "です。置き終わったらもう一度押すと確認が出て、Yes で各点から内腔"
+            "中心線を両方向に延ばします（AoRoute点に近い点から順に。既存の"
+            "中心線・大動脈・急に太くなる所で停止）。できた線は Coronary Tree "
+            "タブの血管リストに入るので、幹と親を設定してください"))
+        b.clicked.connect(lambda _=False: self._seed_btn_clicked())
+        row.addWidget(b)
+        self._cpr_pt_btn = b
+        return b
+
+    def _seed_hint(self, text) -> None:
+        try:
+            self._cpr_autotrack_hint(text)
+        except Exception:                                # noqa: BLE001
+            pass
+
+    def _seed_sync(self) -> None:
+        try:
+            self._coronary_sync_ui()
+        except Exception:                                # noqa: BLE001
+            pass
+        self._seed_redraw()
+
+    def _seed_btn_clicked(self) -> None:
+        from PyQt6.QtWidgets import QMessageBox
+        st = getattr(self, "_seed_state", None)
+        if st is None:
+            if self._coro_ao_root() is None:
+                self._seed_hint(t("先に AoRoute点を設定してください。"))
+                self._seed_sync()
+                return
+            if getattr(self, "_coronary_mpr_pending", False):
+                d = getattr(self, "_draft", None)
+                if isinstance(d, dict) and d.get("pts"):
+                    self._seed_hint(t("Draw Line で描画中です。右クリックで線を"
+                                      "確定してから Draw Point を押してください。"))
+                    self._seed_sync()
+                    return
+                self._coronary_mpr_pending = False   # Draw Line off
+                try:
+                    self._cpr_vr_stop()
+                except Exception:                        # noqa: BLE001
+                    pass
+            if getattr(self, "_cpr", None) is not None:
+                self._seed_hint(t("短軸で線を開いています。Save&Exit / Exit で"
+                                  "閉じてから Draw Point を押してください。"))
+                self._seed_sync()
+                return
+            self._seed_state = "placing"
+            self._seed_pts = self._seed_pts_get()   # (kept from before)
+            self._seed_undo, self._seed_redo = [], []
+            self._seed_hint(t(
+                "Draw Point：冠動脈の上をクリックして点を置いてください（ドラッグ"
+                "で移動・Ctrl+Z で取り消し）。置き終わったら Draw Point をもう一度"
+                "押します。"))
+            self._seed_sync()
+            return
+        if st != "placing":
+            return
+        pts = self._seed_pts_get()
+        if not pts:                              # nothing set: just off
+            self._seed_state = None
+            self._seed_hint("")
+            self._seed_sync()
+            return
+        self._seed_state = "confirm"             # green while asked
+        self._seed_sync()
+        ans = QMessageBox.question(
+            self.window(), t("Draw Point"),
+            t("これらのPointから内腔中心線を設定していいですか？（{n} 点）",
+              n=len(pts)),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+            | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Yes)
+        if ans == QMessageBox.StandardButton.Yes:
+            self._seed_run()
+            return
+        if ans == QMessageBox.StandardButton.Cancel:
+            ok = QMessageBox.question(
+                self.window(), t("Draw Point"),
+                t("Cancelを進めると全ての点が消去されますがいいですか？"),
+                QMessageBox.StandardButton.Yes
+                | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No)
+            if ok == QMessageBox.StandardButton.Yes:
+                self._seed_pts = []
+                self._seed_undo, self._seed_redo = [], []
+                self._seed_state = None
+                self._seed_hint(t("Draw Point の点をすべて消去しました。"))
+                self._seed_sync()
+                return
+        self._seed_state = "placing"             # No: go on setting points
+        self._seed_sync()
+
+    def _seed_run(self) -> None:
+        """Yes: the centrelines are grown (MainWindow.coronary_seed_trace);
+        done → the points are cleared; stopped / failed → kept (red)."""
+        pts = self._seed_pts_get()
+        self._seed_state = None
+        self._seed_sync()
+        shell = (self._ct_mode_shell() if hasattr(self, "_ct_mode_shell")
+                 else None)
+        out = None
+        if shell is not None and hasattr(shell, "coronary_seed_trace"):
+            try:
+                out = shell.coronary_seed_trace(self, pts)
+            except Exception:                            # noqa: BLE001
+                import traceback
+                traceback.print_exc()
+                out = None
+        if out is None:
+            self._seed_state = "placing"         # the points stay
+        else:
+            self._seed_pts = []
+            self._seed_undo, self._seed_redo = [], []
+        self._seed_sync()
+
+    def _seed_snap_push(self) -> None:
+        self._seed_undo = list(getattr(self, "_seed_undo", None) or [])
+        self._seed_undo.append([p.copy() for p in self._seed_pts_get()])
+        self._seed_redo = []
+
+    def _seed_undo_step(self) -> bool:
+        """Ctrl+Z while Draw Point is on: the last point change undone.
+        True (consumed) whenever Draw Point is on."""
+        if not self._seed_on():
+            return False
+        u = list(getattr(self, "_seed_undo", None) or [])
+        if u:
+            self._seed_redo = list(getattr(self, "_seed_redo", None) or [])
+            self._seed_redo.append([p.copy() for p in self._seed_pts_get()])
+            self._seed_pts = u.pop()
+            self._seed_undo = u
+            self._seed_redraw()
+        return True
+
+    def _seed_redo_step(self) -> bool:
+        if not self._seed_on():
+            return False
+        r = list(getattr(self, "_seed_redo", None) or [])
+        if r:
+            self._seed_undo = list(getattr(self, "_seed_undo", None) or [])
+            self._seed_undo.append([p.copy() for p in self._seed_pts_get()])
+            self._seed_pts = r.pop()
+            self._seed_redo = r
+            self._seed_redraw()
+        return True
+
+    def _seed_pane_ok(self, which) -> bool:
+        if (getattr(self, "_vr_on", None) or {}).get(which):
+            return False
+        if getattr(self, "_cpr", None) is not None and which == "A":
+            return False
+        return getattr(self, "_mode", "3D") == "3D"
+
+    def _seed_screen(self, which, P):
+        x, y = self._world3d_to_out(which, np.asarray(P, float))
+        if hasattr(self, "_world_to_qt"):
+            return self._world_to_qt(which, x, y)
+        return self._world_to_screen(which, x, y)
+
+    def _seed_hit(self, which, sx, sy):
+        best = None
+        for k, P in enumerate(self._seed_pts_get()):
+            try:
+                qx, qy = self._seed_screen(which, P)
+            except Exception:                            # noqa: BLE001
+                continue
+            d = float(np.hypot(qx - sx, qy - sy))
+            if d <= self._SEED_HIT_PX and (best is None or d < best[0]):
+                best = (d, k)
+        return None if best is None else best[1]
+
+    def _seed_pick(self, which, sx, sy):
+        """The 3-D point under the cursor: on the shown plane, then along
+        its normal to the lumen the slab MIP showed (the brightest)."""
+        try:
+            wx, wy = self._disp_to_world(which, sx, sy)
+            P = np.asarray(self._out_to_world3d(which, wx, wy), float)
+            _u, _v, n = self._axes_for(which)
+            return np.asarray(self._snap_to_lumen(P, n), float)
+        except Exception:                                # noqa: BLE001
+            return None
+
+    def _seed_lumen_ok(self, P) -> bool:
+        from multi_dicomviewer.core.coronary_seedtrace import has_lumen
+        vol = getattr(self, "_vol", None)
+        dims = getattr(self, "_dims", None)
+        if vol is None or dims is None or P is None:
+            return False
+        try:
+            return bool(has_lumen(vol, dims, P))
+        except Exception:                                # noqa: BLE001
+            return False
+
+    def _seed_warn_no_lumen(self) -> None:
+        from PyQt6.QtWidgets import QMessageBox
+        QMessageBox.warning(self.window(), t("Draw Point"),
+                            t("この点は内腔が選択されていません。"
+                              "再設定してください。"))
+
+    def _seed_press(self, which, sx, sy) -> bool:
+        """A left press while Draw Point is on: on a point → drag it, else a
+        new point (refused, with the warning, where there is no lumen).
+        True when consumed."""
+        if not self._seed_on() or not self._seed_pane_ok(which):
+            return False
+        k = self._seed_hit(which, sx, sy)
+        if k is not None:
+            self._seed_drag = {"k": k, "which": which,
+                               "orig": self._seed_pts_get()[k].copy(),
+                               "moved": False}
+            return True
+        P = self._seed_pick(which, sx, sy)
+        if P is None:
+            return True
+        if not self._seed_lumen_ok(P):
+            self._seed_warn_no_lumen()
+            return True
+        self._seed_snap_push()
+        pts = self._seed_pts_get()
+        pts.append(P)
+        self._seed_pts = pts
+        self._seed_hint(t("Draw Point：{n} 点（終わったら Draw Point をもう一度"
+                          "押してください）", n=len(pts)))
+        self._seed_redraw()
+        return True
+
+    def _seed_dragging(self) -> bool:
+        return getattr(self, "_seed_drag", None) is not None
+
+    def _seed_move(self, which, sx, sy) -> None:
+        dr = getattr(self, "_seed_drag", None)
+        if dr is None:
+            return
+        P = self._seed_pick(dr["which"], sx, sy)
+        if P is None:
+            return
+        pts = self._seed_pts_get()
+        if not (0 <= dr["k"] < len(pts)):
+            return
+        if not dr["moved"]:
+            self._seed_snap_push()
+            dr["moved"] = True
+        pts[dr["k"]] = P
+        self._seed_pts = pts
+        self._seed_redraw()
+
+    def _seed_release(self) -> None:
+        dr = getattr(self, "_seed_drag", None)
+        self._seed_drag = None
+        if dr is None or not dr["moved"]:
+            return
+        pts = self._seed_pts_get()
+        if 0 <= dr["k"] < len(pts) and not self._seed_lumen_ok(pts[dr["k"]]):
+            pts[dr["k"]] = dr["orig"]            # back where it was
+            self._seed_pts = pts
+            u = list(getattr(self, "_seed_undo", None) or [])
+            if u:
+                u.pop()
+                self._seed_undo = u
+            self._seed_redraw()
+            self._seed_warn_no_lumen()
+
+    def _seed_mark_pts(self, key) -> list:
+        """[(number, (x, y))] of the Draw Point points on pane *key* (its
+        2-D output-plane coords, projected), [] when not shown."""
+        if getattr(self, "_seed_state", None) is None:
+            return []
+        if not self._seed_pane_ok(key):
+            return []
+        out = []
+        for k, P in enumerate(self._seed_pts_get()):
+            try:
+                x, y = self._world3d_to_out(key, P)
+            except Exception:                            # noqa: BLE001
+                continue
+            out.append((k + 1, (float(x), float(y))))
+        return out
+
+    def _seed_redraw(self) -> None:
+        try:
+            if hasattr(self, "_draw_coro_seeds"):
+                self._draw_coro_seeds()          # VTK: just the marks
+            else:
+                self._refresh()                  # pygfx: a repaint
+        except Exception:                                # noqa: BLE001
+            pass
+
+    def _seed_reset(self) -> None:
+        """CoronaryTree left: Draw Point off (its points kept for the next
+        Draw Point)."""
+        self._seed_state = None
+        self._seed_drag = None
 
     def _cpr_vr_build_group(self, row) -> None:
         """[Open VR] <Epi in use> [回転連動] — CoronaryTree support

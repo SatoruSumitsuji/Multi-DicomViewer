@@ -5196,6 +5196,117 @@ class MainWindow(QMainWindow):
                         f=os.path.basename(folder)))
         return out
 
+    def coronary_seed_trace(self, viewer, seeds):
+        """Draw Point (user 2026-12-11) on *viewer*: a centreline grown from
+        each point both ways (core.coronary_seedtrace — the point nearest
+        the AoRoute点 first, stopping on the lines already there, at the
+        aorta / a sudden widening, after two Auto-Tracks in a row add
+        nothing, at the limits), the lines added to the tree unconnected
+        (the user then sets the trunks and parents). The result dict, or
+        None (stopped / failed: nothing registered, the points stay)."""
+        import os
+        from datetime import datetime
+
+        import numpy as np
+
+        from multi_dicomviewer.core.coronary_seedtrace import trace_from_seeds
+        from multi_dicomviewer.ui.autotrack_progress import (
+            AutoTrackProgress, show_result)
+        vol = getattr(viewer, "_vol", None)
+        dims = getattr(viewer, "_dims", None)
+        if vol is None or dims is None or not seeds:
+            return None
+        w = self._open_coronary_tree()
+        if w is None:
+            return None
+        pane = self._pane_of_viewer(viewer)
+        uid = (pane.shown_series_uid() or "") if pane is not None else ""
+        series = (viewer._lv_series_meta()
+                  if hasattr(viewer, "_lv_series_meta") else {}) or {}
+        src_dir = (viewer._lv_series_dir()
+                   if hasattr(viewer, "_lv_series_dir") else "") or ""
+        u = w.uid_for_series(uid) if (uid and hasattr(w, "uid_for_series")) \
+            else ""
+        w._use_uid(u or series.get("series_uid", "") or uid,
+                   ct_dir=src_dir, series=series)
+        lines = [P for P, _a, _b in w._stop_lines_of(w._tree)]
+        ao = viewer._coro_ao_root() if hasattr(viewer, "_coro_ao_root") \
+            else None
+        epi = None
+        try:
+            e = self._autotree_epi(viewer)
+            if e is not None:
+                epi = (e[0], e[1], e[2], e[3], dims)
+        except Exception:                                # noqa: BLE001
+            traceback.print_exc()
+        base = self._viewer_next_dir(viewer)
+        if not base and hasattr(viewer, "_cpr_next_pick_dir"):
+            base = viewer._cpr_next_pick_dir()
+        if not base:
+            return None
+        folder = os.path.join(base, "DrawPoint_"
+                              + datetime.now().strftime("%Y%m%d_%H%M%S"))
+        n = len(seeds)
+        try:
+            panes = getattr(viewer, "pane", None) or {}
+            anchor = ([panes[k].canvas for k in ("A", "B") if k in panes]
+                      or viewer)
+            with AutoTrackProgress(self, name=t("Draw Point"),
+                                   anchor=anchor) as pg:
+                def prog(i, _n, mm):
+                    pg.update("seed", 0, 0, name=t(
+                        "点 {k}/{n} から内腔中心線を延長中",
+                        k=int(i) + 1, n=n) + (
+                        "" if mm is None else f" {float(mm):.0f} mm"))
+                res = trace_from_seeds(vol, dims, seeds, ao_root=ao,
+                                       lines=lines, epi=epi,
+                                       progress=prog, cancel=pg.cancelled)
+        except Exception as exc:                         # noqa: BLE001
+            traceback.print_exc()
+            show_result(self, t("Draw Point でエラーが発生しました: {e}",
+                                e=f"{type(exc).__name__}: {exc}"), ok=False)
+            return None
+        if res.stop == "cancel":
+            show_result(self, t("Draw Point を停止しました（線は登録していません。"
+                                "点はそのまま残っています）。"), ok=False)
+            return None
+        if not res.lines:
+            show_result(self, t("Draw Point：線を作れませんでした（点が既存の線の"
+                                "上にある、または内腔がありません）。"), ok=False)
+            return None
+        out = w.install_seed_lines(res.lines, folder, series=series,
+                                   src_dir=src_dir)
+        try:
+            import json
+            rec = {"format": "MDV-DrawPoint-log", "stop": res.stop,
+                   "order": res.order,
+                   "seeds_mm": [[round(float(c), 2) for c in
+                                 np.asarray(p, float)] for p in seeds],
+                   "skipped": [[int(i), r] for i, r in res.skipped],
+                   "lines": [{"seeds": [int(s) for s in ln.seeds],
+                              "stops": list(ln.stops),
+                              "pts": int(len(ln.ctrl))} for ln in res.lines],
+                   "log": res.log}
+            with open(os.path.join(folder, "drawpoint_log.json"), "w",
+                      encoding="utf-8") as f:
+                json.dump(rec, f, ensure_ascii=False, indent=1,
+                          default=lambda o: o.tolist() if hasattr(o, "tolist")
+                          else str(o))
+        except Exception:                                # noqa: BLE001
+            traceback.print_exc()
+        self.coronary_overlay_refresh()
+        self.refresh_ct_mode_bars()
+        try:
+            w.show()
+            w.raise_()
+        except Exception:                                # noqa: BLE001
+            pass
+        txt = w.seed_lines_text(out, skipped=len(res.skipped))
+        if res.stop == "time":
+            txt += "\n" + t("（時間の上限に達したため、残りの点は計算していません）")
+        show_result(self, txt)
+        return out
+
     def coronary_batch_extend(self, viewer, mode: str = "one"):
         """「自動延長」 (mode "one", the button under the images) / 「一括自動延長」
         (mode "all", the CoronaryTree tab) on *viewer* (user 2026-12-03,
@@ -5254,8 +5365,10 @@ class MainWindow(QMainWindow):
                         self.coronary_batch_extend(_v, _m))
                     try:
                         self.statusBar().showMessage(t(
-                            "まず Ao基部点を設定してください（画像を左クリック）。"
-                            "設定すると{n}を続けます。", n=name), 60000)
+                            "まず AoRoute点を設定してください（センターライン"
+                            "交点を大動脈基部に合わせて、赤い「AoRoute設定」を"
+                            "押します）。設定すると{n}を続けます。", n=name),
+                            60000)
                     except Exception:                    # noqa: BLE001
                         pass
                 return None

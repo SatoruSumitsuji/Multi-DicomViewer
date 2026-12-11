@@ -4939,6 +4939,55 @@ class CoronaryTreeWindow(SnapDock):
         self._hint.setText(self.auto_tree_text(out))
         return out
 
+    def install_seed_lines(self, lines, folder: str, series=None,
+                           src_dir: str = "") -> dict:
+        """Draw Point (user 2026-12-11): the grown centrelines
+        (core.coronary_seedtrace.SeedLine) ADDED to the active CT's tree,
+        each its own NN.cpr.json in *folder* (auto_traced), unconnected —
+        the user sets the trunks (LM / LAD / LCX / RCA) and the parents in
+        the list. {"lines", "paths", "vids"}."""
+        b = self._bundle()
+        if series:
+            b["series"] = dict(series)
+        if src_dir and not b.get("ct_dir"):
+            b["ct_dir"] = src_dir
+        tree = self._tree
+        os.makedirs(folder, exist_ok=True)
+        out = {"lines": 0, "paths": [], "vids": []}
+        for ln in lines or []:
+            ctrl = np.asarray(getattr(ln, "ctrl", ln), float).reshape(-1, 3)
+            if len(ctrl) < 2:
+                continue
+            name = self._serial_name(folder)
+            vid = self._unique_vid()
+            pts = CenterLine.from_points(ctrl, step_mm=_CPR_STEP_MM).points
+            nv = tree.add_vessel(vid, name, "branch", pts, ctrl=ctrl)
+            nv.auto_traced = True
+            p = os.path.join(folder, name + ".cpr.json")
+            rec = self._cpr_file_with(None, ctrl, b.get("series"),
+                                      b.get("ct_dir", "") or src_dir)
+            rec["auto_traced"] = True
+            if self._write_cpr(p, rec):
+                b["paths"][vid] = p
+                out["paths"].append(p)
+            out["lines"] += 1
+            out["vids"].append(vid)
+        self._populate()
+        self.treeChanged.emit()
+        self._push_overlay()
+        self._hint.setText(self.seed_lines_text(out))
+        return out
+
+    @staticmethod
+    def seed_lines_text(out, skipped: int = 0) -> str:
+        s = t("Draw Point：{n} 本の線を血管リストに登録しました。", n=out.get(
+            "lines", 0))
+        if skipped:
+            s += " " + t("（{k} 点は既存の線の上・内腔なしのため使いませんでした）",
+                         k=skipped)
+        return s + " " + t("幹（LM / LAD / LCX / RCA）と各枝の親を設定して"
+                           "ください。")
+
     @staticmethod
     def auto_tree_text(out) -> str:
         return t("全自動抽出：{n} 本（幹 {r} / 枝 {b} / 未接続 {u}）を登録しました。"

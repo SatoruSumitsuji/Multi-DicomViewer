@@ -1393,6 +1393,16 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
             self._cross = False
             self._meas_drag = False
             return
+        # Draw Point (user 2026-12-11): a point set / grabbed (Alt = the
+        # view tools)
+        if (e.button() == Qt.MouseButton.LeftButton
+                and not (e.modifiers() & Qt.KeyboardModifier.AltModifier)
+                and o._seed_press(self._which, e.position().x(),
+                                  e.position().y())):
+            self._last = None
+            self._cross = False
+            self._meas_drag = False
+            return
         # MV+Apex / AoV Auto: remember a left press — its release without a drag
         # is the pick (see mouseReleaseEvent); drags still run the tool.
         if (e.button() == Qt.MouseButton.LeftButton
@@ -1816,6 +1826,13 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
 
     def mouseMoveEvent(self, e):
         _o = self._owner
+        if _o._seed_dragging():                  # Draw Point: a point dragged
+            if e.buttons():
+                _o._seed_move(self._which, e.position().x(),
+                              e.position().y())
+            else:
+                _o._seed_release()
+            return
         if not e.buttons() and hasattr(_o, "_coro_ao_hover"):
             # over the AoRoute点 + : how to move it (user 2026-12-03)
             _o._coro_ao_hover(self._which, e.position().x(),
@@ -1975,6 +1992,10 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
 
     def mouseReleaseEvent(self, e):
         _o = self._owner
+        if _o._seed_dragging():                  # Draw Point: drag ended
+            _o._seed_release()
+            self._last = None
+            return
         if _o._coro_bg_view_only() and (
                 not _o._vr_on.get(self._which)
                 or e.button() != Qt.MouseButton.LeftButton):
@@ -4354,7 +4375,10 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # Draw buttons made one); with a short axis open it is 側枝候補
         # AoRoute点 first (user 2026-12-02): green once set
         self._coro_ao_btn2 = self._coro_ao_make_btn(row)
-        self._cpr_draw_btn = FitButton(t("Draw"))
+        # Draw Line / Draw Point (user 2026-12-11): Draw Line = the Draw as
+        # before; Draw Point = points on the vessels → centrelines grown
+        # from them (both greyed until the AoRoute点 is set)
+        self._cpr_draw_btn = FitButton(t("Draw Line"))
         self._cpr_draw_btn.setCheckable(True)
         self._cpr_draw_btn.setHelpToolTip(t(
             "Draw：始点・（任意の中点）・終点をクリックして右クリックで確定すると、"
@@ -4366,6 +4390,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._cpr_draw_btn.clicked.connect(
             lambda: self._coronary_draw_mode("extend"))
         row.addWidget(self._cpr_draw_btn)
+        self._seed_make_btn(row)                     # Draw Point
         # 全自動抽出 (user 2026-11-28): the ostia by hand, then every
         # coronary line at once (inside the LV Epi shell + the RCA corridor)
         self._cpr_autotree_btn = FitButton(t("全自動抽出"))
@@ -16710,6 +16735,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             return                        # 背景心臓 hidden: view only
         if self._cpr_branch_undo():       # 側枝候補: its own steps only
             return
+        if getattr(self, "_seed_undo_step", lambda: False)():
+            # Draw Point: its points only
+            return
         if self._draft is not None and self._draft.get("pts"):
             self._draft_pop_point()
             return
@@ -16731,6 +16759,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         if self._coro_bg_view_only():
             return                        # 背景心臓 hidden: view only
         if self._cpr_branch_redo():       # 側枝候補: its own steps only
+            return
+        if getattr(self, "_seed_redo_step", lambda: False)():
+            # Draw Point: its points only
             return
         if self._draft is not None and getattr(self, "_draft_redo", None):
             self._draft_push_point()
@@ -22239,7 +22270,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # image area) doesn't re-fit and shift the image on entry.
         self._view_initial = False
         self._coronary_sync_ui()
-        self._coronary_draw()                # auto-arm Draw on entering CPR mode
+        # (no auto-armed Draw any more, user 2026-12-11: Draw Line / Draw
+        # Point are greyed until the AoRoute点 is set, then the user picks)
 
     def _coronary_draw(self):
         """Draw button on the coronary row — arm (or disarm) Measure + Polyline
@@ -22250,6 +22282,10 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             return                                   # back from a Polygon lasso
         if self._image is None or self._mode != "3D":
             self._coronary_sync_ui()
+            return
+        if (getattr(self, "_seed_state", None) is not None
+                and not getattr(self, "_coronary_mpr_pending", False)):
+            self._coronary_sync_ui()                 # Draw Point in use
             return
         self._coronary_mode = True
         if getattr(self, "_coronary_mpr_pending", False):   # armed → disarm
@@ -22279,6 +22315,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         """Exit button on the coronary row — leave short-axis (if built) and
         coronary MPR mode, DELETE the traced centreline polyline, and hide the
         row."""
+        self._seed_reset()                           # Draw Point off
         self._coronary_mode = False
         self._coronary_mpr_pending = False
         self._cpr_search_ring = None                  # no Auto-Track ring left
@@ -22911,6 +22948,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         base_step = max(1e-3, min(self._dims))
         # the AoRoute点 + placed BEFORE the renders below (no render of its own)
         self._draw_coro_ao_mark(render=False)
+        self._draw_coro_seeds(render=False)      # Draw Point's points
         # the 2-D traces / Coronary Tree re-projected after the reslice
         # (_redraw_geom — it paints the pane): the pane is then painted there
         # only (user 2026-12-03 重い: CoronaryTreeモード drew each pane 2-3×)
@@ -23199,6 +23237,38 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             a.SetPosition(pt[0], pt[1], 0.8)
             a.SetVisibility(True)
             if render and moved:
+                p.render()
+
+    def _draw_coro_seeds(self, render: bool = True) -> None:
+        """Draw Point's points (user 2026-12-11) as orange dots numbered in
+        the order they were set, projected onto the MPR panes."""
+        r, g, b = (x / 255.0 for x in self._SEED_RGB)
+        for key in ("A", "B"):
+            p = self.pane[key]
+            old = getattr(p, "seed_marks", None) or []
+            pts = self._seed_mark_pts(key)
+            if not old and not pts:
+                continue
+            for a in old:
+                p.ren.RemoveActor(a)
+            p.seed_marks = []
+            for n, (x, y) in pts:
+                for text, off, size in (("●", (0, 0), 16),
+                                        (str(n), (11, 9), 14)):
+                    ta = vtkBillboardTextActor3D()
+                    ta.SetInput(text)
+                    ta.SetPosition(float(x), float(y), 0.85)
+                    ta.SetDisplayOffset(*off)
+                    tp = ta.GetTextProperty()
+                    tp.SetColor(r, g, b)
+                    tp.SetBold(True)
+                    tp.SetShadow(True)
+                    tp.SetFontSize(self._rfs(size))
+                    tp.SetJustificationToCentered()
+                    tp.SetVerticalJustificationToCentered()
+                    p.ren.AddActor(ta)
+                    p.seed_marks.append(ta)
+            if render:
                 p.render()
 
     def _draw_cpr_fork_labels(self) -> None:

@@ -1,0 +1,404 @@
+"""Draw Point — coronary centrelines grown from points the user set on the
+vessels (user 2026-12-11).
+
+The user clicks points on the coronaries (5 mm slab MIP, the brightest
+point on the line of sight); then, for each point in turn — the one
+nearest the AoRoute点 (the aortic root) first, so the order is the same
+whatever order the points were set in — a centreline is grown from it in
+BOTH directions with the CPR Auto-Track (core.cpr_autoextend, as 自動延長).
+Which end is proximal is not decided here: the user sets the trunks and
+the parents afterwards (the Coronary Tree tab), and that orients them.
+
+A direction ends:
+- on a centreline that is already there (a tree line, or one grown
+  earlier in this run) — there is only ever ONE centreline in a vessel's
+  section;
+- at the aorta / a chamber / a sudden widening (the Auto-Track's own
+  stops: aorta, widening, edge);
+- when the Auto-Track cannot go on twice in a row (it is started again
+  once from the section it stopped at);
+- at the limits: AUTOTRACK_MAX_PTS edit points per direction, the time
+  limit, the LV Epi search space (when an Epi is given).
+
+A line reaching a point that has not been grown from yet goes THROUGH it
+(the same vessel: the point is put on the line and the line continues),
+so a vessel with several points is one line, never several lines in one
+lumen; that point is not grown from again. A point already on a line is
+skipped.
+
+A dark (vein-like) continuation ends the line (as the tree tracker: the
+lumen falls below the line's own recent lumen by dark_rel_frac of the
+contrast).
+
+Volumes are ``vol[z, y, x]`` with ``dims = (sx, sy, sz)`` mm, world =
+voxel · spacing (origin 0) — the convention of ``viewers/cpr_mixin.py``.
+No patient data in the log.
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from multi_dicomviewer.core import cpr_autoextend as ax
+
+#: a point this near (mm) to a line (or the line's lumen radius, if
+#: larger) is ON that line
+ON_LINE_MM = 2.5
+
+
+@dataclass
+class SeedTraceParams:
+    max_pts: int = ax.AUTOTRACK_MAX_PTS   # edit points per direction
+    ctrl_mm: float = 3.0
+    meet_mm: float = 2.5          # reach of "an existing centreline"
+    seed_reach_mm: float = 3.0    # a not-yet-grown point this near → through
+    fails: int = 2                # Auto-Track runs in a row adding nothing
+    dir_seconds: float = 60.0     # per direction
+    max_seconds: float = 600.0    # the whole run
+    min_contrast_hu: float = 120.0
+    bg_hu: float = 50.0
+    # a vein met: the line's lumen below its recent lumen by this share of
+    # the contrast for dark_steps steps → it ends before them
+    dark_rel_frac: float = 0.35
+    dark_steps: int = 3
+    # LV Epi search space (with an Epi): deeper than inside_mm inside the
+    # Epi, more than out_mm outside it (beyond ao_free_mm of the aortic
+    # root) or more than below_apex_mm below the apex → the line ends
+    inside_mm: float = 5.0
+    out_mm: float = 45.0
+    ao_free_mm: float = 45.0
+    below_apex_mm: float = 15.0
+
+
+@dataclass
+class SeedLine:
+    ctrl: np.ndarray                      # edit points (one end → other)
+    seeds: list                           # the points on it (indices)
+    stops: tuple = ("", "")               # why each end ended
+
+
+@dataclass
+class SeedTraceResult:
+    lines: list = field(default_factory=list)      # [SeedLine]
+    skipped: list = field(default_factory=list)    # [(index, reason)]
+    order: list = field(default_factory=list)      # the run order
+    stop: str = ""                                 # "" / "cancel" / "time"
+    log: list = field(default_factory=list)
+
+
+def order_by_ao(seeds, ao_root) -> list:
+    """The run order: nearest the AoRoute点 first (as set without one)."""
+    S = np.asarray(seeds, float).reshape(-1, 3)
+    if ao_root is None or not len(S):
+        return list(range(len(S)))
+    d = np.linalg.norm(S - np.asarray(ao_root, float)[None], axis=1)
+    return [int(i) for i in np.argsort(d, kind="stable")]
+
+
+def seed_direction(vol, dims, P, bg_hu: float = 50.0,
+                   min_contrast_hu: float = 120.0):
+    """The vessel's course through *P* (a unit vector, either sense): the
+    direction whose ±1…3 mm stay brightest (the lumen runs both ways), or
+    None when there is no contrast lumen at *P*."""
+    V = ax._Vol(vol, dims)
+    P = np.asarray(P, float).reshape(3)
+    D = ax._DIRS[ax._DIRS[:, 2] >= 0.0]          # one per ± pair
+    ts = np.array([1.0, 2.0, 3.0])
+    plus = V.sample(P[None, None] + ts[None, :, None] * D[:, None, :])
+    minus = V.sample(P[None, None] - ts[None, :, None] * D[:, None, :])
+    score = np.minimum(plus.mean(axis=1), minus.mean(axis=1))
+    k = int(np.argmax(score))
+    hu0 = float(V.sample(P[None])[0])
+    if max(hu0, float(score[k])) - bg_hu < min_contrast_hu:
+        return None
+    return D[k] / float(np.linalg.norm(D[k]))
+
+
+def has_lumen(vol, dims, P, bg_hu: float = 50.0,
+              min_contrast_hu: float = 120.0) -> bool:
+    """A contrast lumen at *P* (Draw Point: the click is refused if not)."""
+    return seed_direction(vol, dims, P, bg_hu, min_contrast_hu) is not None
+
+
+def _arc(P) -> float:
+    P = np.asarray(P, float)
+    return float(np.linalg.norm(np.diff(P, axis=0), axis=1).sum()) \
+        if len(P) > 1 else 0.0
+
+
+class _Space:
+    """The LV Epi search space (core.coronary_tracktree._EpiMap)."""
+
+    def __init__(self, epi, prm, ao_root):
+        self.prm = prm
+        self.ao = None if ao_root is None else np.asarray(ao_root, float)
+        self.em = None
+        self.apex = self.axis = None
+        if epi is None:
+            return
+        try:
+            from multi_dicomviewer.core.coronary_tracktree import _EpiMap
+            mask, origin, apex, axis, dims = epi
+            self.em = _EpiMap(mask, origin, dims, 1.0, pad_mm=prm.out_mm + 5,
+                              apex=apex, axis=axis)
+            if apex is not None and axis is not None:
+                self.apex = np.asarray(apex, float)
+                a = np.asarray(axis, float)
+                self.axis = a / float(np.linalg.norm(a))
+        except Exception:                                # noqa: BLE001
+            self.em = None
+
+    def hit(self, P) -> str:
+        if self.em is None:
+            return ""
+        P = np.asarray(P, float)
+        sd = float(self.em(P)[0])
+        if sd < -self.prm.inside_mm:
+            return "space:inside"
+        near_ao = (self.ao is not None and float(np.linalg.norm(P - self.ao))
+                   <= self.prm.ao_free_mm)
+        if sd > self.prm.out_mm and not near_ao:
+            return "space:outside"
+        if self.apex is not None and float((P - self.apex) @ self.axis) \
+                < -self.prm.below_apex_mm:
+            return "space:apex"
+        return ""
+
+
+def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
+                     prm: SeedTraceParams | None = None, cancel=None,
+                     progress=None) -> SeedTraceResult:
+    """Grow a centreline from each point of *seeds* (world mm) — see the
+    module doc. *lines*: the centrelines already there (world mm
+    polylines). *epi*: (mask zyx, origin mm xyz, apex, axis, dims) or None.
+    *progress*(i, n, mm) after each step; *cancel*() → stop."""
+    prm = prm or SeedTraceParams()
+    S = [np.asarray(p, float).reshape(3) for p in seeds]
+    out = SeedTraceResult()
+    out.order = order_by_ao(S, ao_root)
+    t0 = time.monotonic()
+    space = _Space(epi, prm, ao_root)
+    existing = [np.asarray(L, float).reshape(-1, 3) for L in lines or []
+                if len(np.asarray(L, float).reshape(-1, 3)) >= 2]
+    grown: list = []                     # lines of this run (ctrl arrays)
+    used: set = set()                    # points on a line already
+
+    def stopped():
+        if cancel is not None and cancel():
+            out.stop = "cancel"
+            return True
+        if time.monotonic() - t0 > prm.max_seconds:
+            out.stop = "time"
+            return True
+        return False
+
+    def near_line(P, pool):
+        best = None
+        for L in pool:
+            d = float(np.linalg.norm(L - P, axis=1).min())
+            if best is None or d < best:
+                best = d
+        return best
+
+    def grow(i, P, s, other_half):
+        """Edit points from *P* along *s* (P itself not included)."""
+        added: list = []
+        through: list = []
+        fails = 0
+        stop = ""
+        t_dir = time.monotonic()
+        base = [P - prm.ctrl_mm * s, P]
+        guided_q = None
+        dark = {"n": 0, "ref": None}
+        while True:
+            if stopped():
+                stop = out.stop
+                break
+            left = prm.max_pts - len(added)
+            if left <= 0:
+                stop = "points"
+                break
+            pool = [(L, False, False) for L in existing + grown]
+            if len(other_half) >= 2:
+                pool.append((np.asarray(other_half, float), True, False))
+            cur = np.asarray(base + added, float)
+            stops = ax.LineStops(pool, base=None, reach_mm=prm.meet_mm)
+            pend = [j for j in range(len(S)) if j != i and j not in used]
+            met: dict = {}
+
+            def on_step(line_id, depth, path, course, _st=stops, _p=pend):
+                if line_id != 0:
+                    return True
+                if progress is not None:          # (the GUI stays alive)
+                    try:
+                        progress(i, len(S), None)
+                    except Exception:                    # noqa: BLE001
+                        pass
+                q = np.asarray(path, float)[-1]
+                for j in _p:
+                    if float(np.linalg.norm(S[j] - q)) <= prm.seed_reach_mm:
+                        met["seed"] = j
+                        return False
+                h = _st.hit(q)
+                if h is not None:
+                    met["line"] = h[1]
+                    return False
+                sp = space.hit(q)
+                if sp:
+                    met["space"] = sp
+                    return False
+                if cancel is not None and cancel():
+                    return False
+                return (time.monotonic() - t_dir) <= prm.dir_seconds
+
+            if guided_q is not None:
+                cur_run = np.vstack([cur, np.asarray(guided_q, float)[None]])
+            else:
+                cur_run = cur
+            lg: list = []
+            # (the lines already there are not 'traced' for the tracer —
+            # it would turn away from them; LineStops ends the line ON them)
+            known = []
+            if len(other_half) >= 2:
+                known.append(np.asarray(other_half, float))
+            try:
+                res = ax.extend_vessel(
+                    vol, dims, cur_run,
+                    prm=ax.manual_params(ctrl_mm=prm.ctrl_mm,
+                                         max_pts=int(left),
+                                         trunk_only=True,
+                                         ao_root=(None if ao_root is None
+                                                  else tuple(map(
+                                                      float, ao_root)))),
+                    on_step=on_step, guided=guided_q is not None, log=lg,
+                    known=known)
+            except Exception as exc:                     # noqa: BLE001
+                out.log.append({"seed": i, "error": type(exc).__name__})
+                stop = "error"
+                break
+            new = []
+            if res.trunk is not None and len(res.trunk.ctrl) > 1:
+                new = [np.asarray(q, float) for q in res.trunk.ctrl[1:]]
+            if guided_q is not None and (new or met):
+                new = [np.asarray(guided_q, float)] + new
+            # a vein met: the lumen falling well below the line's own
+            new, dk = _cut_dark(vol, dims, added, new, prm, dark)
+            if met.get("line") is not None:
+                new = list(ax.end_on_line(new, met["line"]))
+            if met.get("seed") is not None:
+                j = met["seed"]
+                new = list(ax.end_on_line(new, S[j], near_mm=1.5))
+            added.extend(new[:max(0, prm.max_pts - len(added))])
+            if progress is not None:
+                try:
+                    progress(i, len(S), _arc(np.asarray([P] + added)))
+                except Exception:                        # noqa: BLE001
+                    pass
+            if dk:
+                stop = "darker"
+                break
+            if met.get("line") is not None:
+                stop = "existing"
+                break
+            if met.get("space"):
+                stop = met["space"]
+                break
+            if met.get("seed") is not None:
+                j = met["seed"]          # the same vessel: on through it
+                used.add(j)
+                through.append(j)
+                fails = 0
+                guided_q = None
+                continue
+            st = res.stop if res is not None else "error"
+            if st == "cancel" and (time.monotonic() - t_dir) \
+                    > prm.dir_seconds:
+                st = "time"
+            if st in ("cancel", "aorta", "widening", "edge", "points",
+                      "length", "revisit", "time", "error"):
+                stop = st
+                break
+            if new:
+                fails = 0
+                guided_q = None
+                continue
+            fails += 1
+            if fails >= prm.fails:
+                stop = st or "lumen"
+                break
+            q = (ax.stop_detail(lg) or {}).get("q")
+            if q is None:
+                stop = st or "lumen"
+                break
+            guided_q = q                 # once more from the stop section
+        return added, through, stop
+
+    for i in out.order:
+        if stopped():
+            break
+        if i in used:
+            continue
+        P = S[i]
+        d0 = near_line(P, existing + grown)
+        if d0 is not None and d0 <= max(ON_LINE_MM, prm.meet_mm):
+            out.skipped.append((i, "on-line"))
+            used.add(i)
+            continue
+        s = seed_direction(vol, dims, P, prm.bg_hu, prm.min_contrast_hu)
+        if s is None:
+            out.skipped.append((i, "no-lumen"))
+            used.add(i)
+            continue
+        used.add(i)
+        a, thr_a, st_a = grow(i, P, s, [])
+        half = [P] + a
+        b, thr_b, st_b = grow(i, P, -s, half)
+        ctrl = np.asarray(list(reversed(b)) + [P] + a, float)
+        if ao_root is not None and len(ctrl) >= 2:
+            A = np.asarray(ao_root, float)
+            if np.linalg.norm(ctrl[-1] - A) < np.linalg.norm(ctrl[0] - A):
+                ctrl = ctrl[::-1].copy()
+                st_a, st_b = st_b, st_a
+        if len(ctrl) < 2:
+            out.skipped.append((i, "short"))
+            continue
+        grown.append(ctrl)
+        out.lines.append(SeedLine(ctrl=ctrl, seeds=[i] + thr_a + thr_b,
+                                  stops=(st_b, st_a)))
+        out.log.append({"seed": i, "pts": int(len(ctrl)),
+                        "mm": round(_arc(ctrl), 1), "stops": [st_b, st_a],
+                        "through": thr_a + thr_b})
+    return out
+
+
+def _cut_dark(vol, dims, added, new, prm, state):
+    """*new* points cut before a run of dark_steps points whose HU falls
+    below the line's recent lumen by dark_rel_frac of the contrast (a vein
+    met at a contact). (kept points, True when cut)."""
+    if not new:
+        return new, False
+    V = ax._Vol(vol, dims)
+    hu_new = V.sample(np.asarray(new, float))
+    ref = state.get("ref")
+    if ref is None:
+        ref = float(np.median(hu_new[: max(1, min(4, len(hu_new)))]))
+    keep = []
+    run = []
+    for q, h in zip(new, hu_new):
+        lim = ref - prm.dark_rel_frac * max(1.0, ref - prm.bg_hu)
+        if h < lim:
+            run.append(q)
+            if len(run) >= prm.dark_steps:
+                state["ref"] = ref
+                return keep, True
+            continue
+        keep.extend(run)
+        run = []
+        keep.append(q)
+        ref = 0.85 * ref + 0.15 * float(h)
+    keep.extend(run)
+    state["ref"] = ref
+    return keep, False
