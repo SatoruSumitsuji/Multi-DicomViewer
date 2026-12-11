@@ -50,7 +50,16 @@ QMessageBox.question = staticmethod(_q)
 QMessageBox.warning = staticmethod(
     lambda *a, **k: ASK["warn"].append(str(a[2] if len(a) > 2 else "")))
 QMessageBox.information = staticmethod(lambda *a, **k: None)
-QMessageBox.exec = lambda self: 0
+BOXES = []
+
+
+def _exec(self):                     # no real dialog: recorded, not shown
+    BOXES.append(self)
+    ASK["warn"].append(self.text())
+    return 0
+
+
+QMessageBox.exec = _exec
 from multi_dicomviewer.core import settings  # noqa: E402
 
 assert str(settings.SETTINGS_DIR).startswith(HOME), settings.SETTINGS_DIR
@@ -158,6 +167,9 @@ red = v._LV_STY["trace"]
 check("Draw Point: red, Draw Line greyed meanwhile",
       v._cpr_pt_btn.isChecked() and v._cpr_pt_btn.styleSheet() == red
       and not v._cpr_draw_btn.isEnabled() and v._seed_on())
+fr = v._frames[v._active_pane].styleSheet()
+check("Draw Point: the active pane's frame is orange (as Measure: Alt+)",
+      "#ff8c00" in fr, fr)
 
 P1 = trunk[40]
 v.sync_center_on(P1)                             # the plane through it
@@ -183,6 +195,26 @@ x2, y2 = scr(P2)
 v._seed_press("B", x2, y2)
 app.processEvents()
 check("a second point", len(v._seed_pts_get()) == 2)
+# the first click off the lumen centre on a vessel running IN the plane
+# (the old snap refused it as "too wide", user 2026-12-11): the plane 2 mm
+# deep of the vessel, the cursor 1 mm beside its centreline
+_u, _v, _n = v._axes_for("B")
+P3 = trunk[28]
+v.sync_center_on(P3 + 2.0 * np.asarray(_n, float))
+app.processEvents()
+xo, yo = scr(P3 + 2.0 * np.asarray(_n, float) + 1.0 * np.asarray(_v, float))
+ASK["warn"].clear()
+v._seed_press("B", xo, yo)
+app.processEvents()
+pts = v._seed_pts_get()
+dcl = (float(np.min(np.linalg.norm(trunk - pts[-1], axis=1)))
+       if len(pts) == 3 else None)
+check("first click beside the centre / off the depth: the point set, "
+      "centred on the lumen", len(pts) == 3 and not ASK["warn"]
+      and dcl is not None and dcl < 0.6, (len(pts), dcl, ASK["warn"]))
+v._undo_last()                                   # (back to 2 points)
+v.sync_center_on(P2)
+app.processEvents()
 # no lumen: in the fat beside the vessel (in the shown plane)
 ASK["warn"].clear()
 _u, _v, _n = v._axes_for("B")
@@ -194,11 +226,29 @@ check("a click with no lumen: the warning, no point",
       len(v._seed_pts_get()) == 2 and ASK["warn"]
       and t("この点は内腔が選択されていません。再設定してください。")
       in ASK["warn"][-1], ASK["warn"])
+import time  # noqa: E402
+
+bx = BOXES[-1]
+t0 = time.time()
+while bx.result() != QMessageBox.DialogCode.Accepted         and time.time() - t0 < 3.0:
+    app.processEvents()
+    time.sleep(0.02)
+dt = time.time() - t0
+check("the warning closes by itself after 1 s (as OK)",
+      bx.result() == QMessageBox.DialogCode.Accepted and 0.8 < dt < 1.6
+      and v._SEED_WARN_MS == 1000, dt)
 # the marks
 if VTK:
-    nm = len(getattr(v.pane["B"], "seed_marks", []) or [])
-    check("the points drawn, numbered (VTK: a dot + a number each)",
-          nm == 4, nm)
+    mk = getattr(v.pane["B"], "seed_marks", []) or []
+    nums = sorted(a.GetInput() for a in mk
+                  if a.IsA("vtkBillboardTextActor3D"))
+    dots = [a for a in mk if not a.IsA("vtkBillboardTextActor3D")]
+    npt = [a.GetMapper().GetInput().GetNumberOfPoints() for a in dots]
+    check("the points drawn as dots (a rim + orange, real point sprites — "
+          "not the missing ● glyph), numbered (VTK)",
+          len(dots) == 2 and npt == [2, 2] and nums == ["1", "2"]
+          and all(a.GetProperty().GetPointSize() >= 11 for a in dots),
+          (npt, nums))
 else:
     check("the points drawn, numbered (pygfx)",
           [n for n, _xy in v._seed_mark_pts("B")] == [1, 2])
@@ -297,6 +347,25 @@ check("Draw Line armed (no point yet) → Draw Point: Draw Line off",
 v._cpr_pt_btn.click()                            # no points: just off
 check("Draw Point with no points: just off (no question)",
       getattr(v, "_seed_state", 1) is None)
+fr = v._frames[v._active_pane].styleSheet()
+check("Draw Point off: the frame back to Measure's own colour (orange only "
+      "while Measure is on — Draw Line armed it)",
+      ("#ff8c00" in fr) == bool(v._meas_on), (fr, v._meas_on))
+
+# ---- the progress text: no 「分枝 0 / 0・0 mm」 --------------------------------
+from multi_dicomviewer.ui.autotrack_progress import AutoTrackProgress  # noqa
+
+pgx = AutoTrackProgress(v, name="Draw Point")
+from PyQt6.QtWidgets import QProgressDialog  # noqa: E402
+
+pgx._dlg = QProgressDialog(v)
+pgx.update("seed", 0, 0, name="点 1/2 から内腔中心線を延長中 12 mm")
+txt = pgx.text()
+check("Draw Point progress: its own text, no 分枝 0 / 0・0 mm",
+      txt.startswith("点 1/2 から内腔中心線を延長中 12 mm")
+      and "0 / 0" not in txt and "（合計" not in txt, txt)
+pgx._dlg.close()
+pgx._dlg = None
 
 # ---- MainWindow.coronary_seed_trace: into the vessel list ---------------------
 from multi_dicomviewer.ui.main_window import MainWindow  # noqa: E402
@@ -312,8 +381,14 @@ fake = SimpleNamespace(
     _lv_series_dir=lambda: "", _cpr_next_dir=lambda: out_dir,
     pane={}, _full_lv_epi_dict=lambda: None)
 m._pane_of_viewer = lambda _v: None
+w0 = m._open_coronary_tree()
+w0._overlay_on = False                           # ツリー表示 off before
 res = m.coronary_seed_trace(fake, [trunk[40], trunk[12]])
 w = m._corotree_win
+check("after the run every line is drawn at once (ツリー表示 on, the "
+      "overlay holds the lines)", w is w0 and w._overlay_on
+      and len(w.overlay_spec()) == (res or {}).get("lines", -1),
+      (w._overlay_on, len(w.overlay_spec())))
 names = [vv.name for vv in w._tree.vessels.values()]
 check("coronary_seed_trace: ONE line (both points on one vessel) in the "
       "vessel list, unconnected", res is not None and res["lines"] == 1

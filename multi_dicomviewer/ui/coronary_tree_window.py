@@ -4972,6 +4972,10 @@ class CoronaryTreeWindow(SnapDock):
                 out["paths"].append(p)
             out["lines"] += 1
             out["vids"].append(vid)
+        # every line drawn on the image at once (user 2026-12-11: nothing
+        # showed until a line was edited) — the tree overlay on, as a
+        # confirmed CPR line
+        self._show_confirmed(out["vids"])
         self._populate()
         self.treeChanged.emit()
         self._push_overlay()

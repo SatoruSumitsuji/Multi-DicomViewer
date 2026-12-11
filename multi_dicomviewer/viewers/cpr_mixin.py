@@ -6303,6 +6303,10 @@ class CPRMixin:
             self._coronary_sync_ui()
         except Exception:                                # noqa: BLE001
             pass
+        try:                                     # Draw Point on: 橙枠 (Alt+)
+            self._update_active_frames()
+        except Exception:                                # noqa: BLE001
+            pass
         self._seed_redraw()
 
     def _seed_btn_clicked(self) -> None:
@@ -6455,16 +6459,33 @@ class CPRMixin:
                 best = (d, k)
         return None if best is None else best[1]
 
-    def _seed_pick(self, which, sx, sy):
-        """The 3-D point under the cursor: on the shown plane, then along
-        its normal to the lumen the slab MIP showed (the brightest)."""
+    def _seed_raw(self, which, sx, sy):
+        """The 3-D point under the cursor on the shown plane."""
         try:
             wx, wy = self._disp_to_world(which, sx, sy)
-            P = np.asarray(self._out_to_world3d(which, wx, wy), float)
-            _u, _v, n = self._axes_for(which)
-            return np.asarray(self._snap_to_lumen(P, n), float)
+            return np.asarray(self._out_to_world3d(which, wx, wy), float)
         except Exception:                                # noqa: BLE001
             return None
+
+    def _seed_pick(self, which, sx, sy):
+        """The lumen centre the click meant (core pick_lumen: the brightest
+        within 1.5 mm of the cursor in the plane and 4 mm along the normal —
+        the slab MIP depth —, centred on the lumen), None when no lumen.
+        (Was the MPR lumen snap, which refused a vessel running IN the
+        plane as "too wide": the first click often failed, user
+        2026-12-11.)"""
+        from multi_dicomviewer.core.coronary_seedtrace import pick_lumen
+        P = self._seed_raw(which, sx, sy)
+        vol = getattr(self, "_vol", None)
+        dims = getattr(self, "_dims", None)
+        if P is None or vol is None or dims is None:
+            return None
+        try:
+            _u, _v, n = self._axes_for(which)
+            Q = pick_lumen(vol, dims, P, n)
+        except Exception:                                # noqa: BLE001
+            return None
+        return None if Q is None else np.asarray(Q, float)
 
     def _seed_lumen_ok(self, P) -> bool:
         from multi_dicomviewer.core.coronary_seedtrace import has_lumen
@@ -6477,11 +6498,23 @@ class CPRMixin:
         except Exception:                                # noqa: BLE001
             return False
 
+    _SEED_WARN_MS = 1000
+
     def _seed_warn_no_lumen(self) -> None:
+        """The no-lumen warning; it closes by itself after 1 s as if OK
+        was pressed (user 2026-12-11), so the next click can follow."""
+        from PyQt6.QtCore import QTimer
         from PyQt6.QtWidgets import QMessageBox
-        QMessageBox.warning(self.window(), t("Draw Point"),
-                            t("この点は内腔が選択されていません。"
-                              "再設定してください。"))
+        box = QMessageBox(QMessageBox.Icon.Warning, t("Draw Point"),
+                          t("この点は内腔が選択されていません。"
+                            "再設定してください。"),
+                          QMessageBox.StandardButton.Ok, self.window())
+        self._seed_warn_box = box
+        QTimer.singleShot(self._SEED_WARN_MS, box.accept)
+        try:
+            box.exec()
+        finally:
+            self._seed_warn_box = None
 
     def _seed_press(self, which, sx, sy) -> bool:
         """A left press while Draw Point is on: on a point → drag it, else a
@@ -6493,12 +6526,10 @@ class CPRMixin:
         if k is not None:
             self._seed_drag = {"k": k, "which": which,
                                "orig": self._seed_pts_get()[k].copy(),
-                               "moved": False}
+                               "moved": False, "bad": False}
             return True
         P = self._seed_pick(which, sx, sy)
-        if P is None:
-            return True
-        if not self._seed_lumen_ok(P):
+        if P is None:                            # no lumen there
             self._seed_warn_no_lumen()
             return True
         self._seed_snap_push()
@@ -6518,8 +6549,11 @@ class CPRMixin:
         if dr is None:
             return
         P = self._seed_pick(dr["which"], sx, sy)
+        dr["bad"] = P is None                    # no lumen here (yet)
         if P is None:
-            return
+            P = self._seed_raw(dr["which"], sx, sy)
+            if P is None:
+                return
         pts = self._seed_pts_get()
         if not (0 <= dr["k"] < len(pts)):
             return
@@ -6536,7 +6570,7 @@ class CPRMixin:
         if dr is None or not dr["moved"]:
             return
         pts = self._seed_pts_get()
-        if 0 <= dr["k"] < len(pts) and not self._seed_lumen_ok(pts[dr["k"]]):
+        if 0 <= dr["k"] < len(pts) and dr.get("bad"):
             pts[dr["k"]] = dr["orig"]            # back where it was
             self._seed_pts = pts
             u = list(getattr(self, "_seed_undo", None) or [])

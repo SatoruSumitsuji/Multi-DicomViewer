@@ -26,6 +26,15 @@ from PyQt6.QtWidgets import QMenu, QWidget
 from multi_dicomviewer.i18n import t
 from multi_dicomviewer.core import image_quality
 from multi_dicomviewer.core import view_xform
+
+
+def _img_alpha() -> float:
+    """画像の不透明度 (the top bar, ui.image_opacity) 0…1."""
+    try:
+        from multi_dicomviewer.ui import image_opacity
+        return image_opacity.alpha()
+    except Exception:                                    # noqa: BLE001
+        return 1.0
 from multi_dicomviewer.core import measure_geom as G
 from multi_dicomviewer.ui.compare_options import CompareOptionsDialog
 from multi_dicomviewer.core.coaxial import VESSEL_LABELS
@@ -2062,10 +2071,14 @@ class ImageCanvas(QWidget):
             p.translate(c.x(), c.y())
             p.rotate(self._free_rot)
             p.translate(-c.x(), -c.y())
+            p.setOpacity(_img_alpha())           # 画像の不透明度 (top bar)
             p.drawImage(r, qimg)
             p.restore()
         else:
+            p.save()
+            p.setOpacity(_img_alpha())           # 画像の不透明度 (top bar)
             p.drawImage(r, qimg)
+            p.restore()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         # Rebuilt as labels are drawn below; clear so a deleted measure's
         # stale rect can't linger for the next drag hit-test.

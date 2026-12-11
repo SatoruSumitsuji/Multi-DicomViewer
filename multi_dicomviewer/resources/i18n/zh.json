@@ -2483,5 +2483,7 @@
   "Draw Point の点をすべて消去しました。": "已删除 Draw Point 的所有点。",
   "Draw Line で描画中です。右クリックで線を確定してから Draw Point を押してください。": "正在用 Draw Line 绘制。请右键确认线后再按 Draw Point。",
   "Draw Line": "Draw Line",
-  "Draw Point": "Draw Point"
+  "Draw Point": "Draw Point",
+  "Image opacity:": "图像不透明度:",
+  "Image opacity (all panes): fades the images, not the lines and texts on them (100 % = as usual)": "图像不透明度（所有窗格）：仅淡化图像，图像上的线条和文字保持不变（100 % = 正常）"
 }

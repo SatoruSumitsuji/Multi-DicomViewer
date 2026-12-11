@@ -123,6 +123,77 @@ def has_lumen(vol, dims, P, bg_hu: float = 50.0,
     return seed_direction(vol, dims, P, bg_hu, min_contrast_hu) is not None
 
 
+def _ball(radius_mm: float, step_mm: float) -> np.ndarray:
+    r = np.arange(-radius_mm, radius_mm + 1e-6, step_mm)
+    g = np.stack(np.meshgrid(r, r, r, indexing="ij"), -1).reshape(-1, 3)
+    return g[np.linalg.norm(g, axis=1) <= radius_mm + 1e-6]
+
+
+def pick_lumen(vol, dims, P, n, radius_mm: float = 1.5,
+               depth_mm: float = 4.0, floor_hu: float = 150.0,
+               cavity_frac: float = 0.8):
+    """Draw Point's click (user 2026-12-11): the lumen centre the click
+    meant, or None when there is no lumen there.
+
+    *P* is the clicked point on the shown plane, *n* its normal. The
+    brightest point within *radius_mm* of the click in the plane (the
+    cursor is on the vessel's width, not exactly on its centre) and
+    *depth_mm* along the normal (the slab MIP hides the depth) is taken —
+    nearer the click wins a near-tie — then centred on the lumen (the
+    centroid of the bright voxels around it). A vessel running IN the
+    plane is fine (the old snap refused it as "too wide"); only a
+    chamber-sized bright space (more than *cavity_frac* of a 5 mm ball
+    bright) or nothing as bright as *floor_hu* gives None."""
+    V = ax._Vol(vol, dims)
+    P = np.asarray(P, float).reshape(3)
+    n = np.asarray(n, float).reshape(3)
+    nn = float(np.linalg.norm(n))
+    if nn < 1e-9:
+        return None
+    n = n / nn
+    a = (np.array([1.0, 0.0, 0.0]) if abs(n[0]) < 0.9
+         else np.array([0.0, 1.0, 0.0]))
+    u = a - float(np.dot(a, n)) * n
+    u /= float(np.linalg.norm(u))
+    w = np.cross(n, u)
+    st = 0.25
+    r = np.arange(-radius_mm, radius_mm + 1e-6, st)
+    A, B = np.meshgrid(r, r, indexing="ij")
+    keep = np.hypot(A, B) <= radius_mm + 1e-6
+    A, B = A[keep], B[keep]
+    D = np.arange(-depth_mm, depth_mm + 1e-6, st)
+    inpl = A[:, None] * u[None] + B[:, None] * w[None]       # (M, 3)
+    pts = (P[None, None] + inpl[:, None, :]
+           + D[None, :, None] * n[None, None, :]).reshape(-1, 3)
+    hu = V.sample(pts)
+    dist = np.hypot(A, B)[:, None] + 0.0 * D[None, :]       # (M, K)
+    score = (hu - 25.0 * dist.reshape(-1)
+             - 5.0 * np.abs(D[None, :] + 0.0 * dist).reshape(-1))
+    k = int(np.argmax(score))
+    if float(hu[k]) < floor_hu:
+        k = int(np.argmax(hu))                   # a near-tie lost to distance
+        if float(hu[k]) < floor_hu:
+            return None
+    Q = pts[k].copy()
+    ball = _ball(2.0, 0.25)
+    thr = floor_hu
+    for _ in range(3):                           # centred on the lumen
+        s = V.sample(Q[None] + ball)
+        thr = max(floor_hu, 0.5 * float(s.max()))
+        wt = np.clip(s - thr, 0.0, None)
+        if float(wt.sum()) <= 1e-9:
+            break
+        Qn = Q + (wt[:, None] * ball).sum(0) / float(wt.sum())
+        if float(V.sample(Qn[None])[0]) < floor_hu:
+            break
+        Q = Qn
+    big = _ball(5.0, 0.5)
+    frac = float(np.mean(V.sample(Q[None] + big) >= thr))
+    if frac > cavity_frac:
+        return None                              # a chamber / the aorta
+    return Q
+
+
 def _arc(P) -> float:
     P = np.asarray(P, float)
     return float(np.linalg.norm(np.diff(P, axis=0), axis=1).sum()) \

@@ -2483,5 +2483,7 @@
   "Draw Point の点をすべて消去しました。": "Se borraron todos los puntos de Draw Point.",
   "Draw Line で描画中です。右クリックで線を確定してから Draw Point を押してください。": "Dibujando con Draw Line. Confirme la línea con clic derecho y luego pulse Draw Point.",
   "Draw Line": "Draw Line",
-  "Draw Point": "Draw Point"
+  "Draw Point": "Draw Point",
+  "Image opacity:": "Opacidad de la imagen:",
+  "Image opacity (all panes): fades the images, not the lines and texts on them (100 % = as usual)": "Opacidad de la imagen (todos los paneles): atenúa las imágenes, no las líneas ni los textos sobre ellas (100 % = normal)"
 }

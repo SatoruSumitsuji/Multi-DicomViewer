@@ -717,6 +717,8 @@ class _PygfxPane:
         self.material = gfx.VolumeSliceMaterial(
             clim=(-100.0, 700.0), interpolation="linear",
             plane=(0.0, 0.0, 1.0, 0.0))
+        from multi_dicomviewer.ui import image_opacity as _io
+        self.material.opacity = _io.alpha()   # 画像の不透明度 (top bar)
         self.mesh = gfx.Volume(geom, self.material)
         self.mesh.local.scale = (sx, sy, sz)              # voxel→mm
         self.mesh.local.position = (-sx, -sy, -sz)        # undo the 1-voxel pad
@@ -887,7 +889,12 @@ class _Overlay(QWidget):
         # slab-MIP base image (GPU slice is hidden in slab mode)
         mip = v._mip_img.get(key)
         if mip is not None:
+            from multi_dicomviewer.ui import image_opacity as _io
+            p.save()
+            p.fillRect(self.rect(), QColor(0, 0, 0))
+            p.setOpacity(_io.alpha())            # 画像の不透明度 (top bar)
             p.drawImage(self.rect(), mip)
+            p.restore()
         # LV Vol voxel tints: cyan (in-range blood, 血流領域表示) then red
         # (measured region, 計測領域) drawn OVER the grayscale but UNDER the
         # crosshair / measures / markers. Cached RGBA images (see _refresh).
@@ -5438,6 +5445,24 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 and not getattr(self, "_sync_view_applying", False)):
             self.sync_view_op.emit("active", {"which": which})
 
+    def _apply_image_opacity(self) -> None:
+        """画像の不透明度 (ui.image_opacity): the GPU slice of both panes
+        (its material) and the slab-MIP image (painted at it); the overlays
+        are painted at full strength."""
+        from multi_dicomviewer.ui import image_opacity as _io
+        a = _io.alpha()
+        for k in ("A", "B"):
+            p = self.pane[k]
+            if getattr(p, "material", None) is not None:
+                p.material.opacity = a
+            try:
+                p.render()
+            except Exception:                            # noqa: BLE001
+                pass
+            ov = getattr(self, "_overlay", {}).get(k)
+            if ov is not None:
+                ov.update()
+
     def _update_active_frames(self, flash: bool = False):
         # Measuring with a type chosen (view tools need Alt+drag): the active
         # frame is ORANGE and twice as thick (user 2026-11-25). The frames
@@ -5449,6 +5474,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # sets the Territory range (a left-drag always turns the VR) → always
         # red; the left pane follows Measure (橙 on, 赤 off).
         meas = bool(getattr(self, "_meas_on", False))
+        if getattr(self, "_seed_state", None) == "placing":
+            meas = True          # Draw Point: 橙枠 too (user 2026-12-11)
         terr = bool(getattr(self, "_territory_display", False))
         for key, f in self._frames.items():
             act = key == self._active_pane
@@ -9404,9 +9431,10 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 or self._vr_on.get(which)
                 or (self._cpr is not None and which == "A")):
             return False
-        for wx, wy in self._tri_centers(which):
+        for side, (wx, wy) in enumerate(self._tri_centers(which)):
             mx, my = self._world_to_screen(which, wx, wy)
             if (mx - sx) ** 2 + (my - sy) ** 2 <= self._TRI_PICK_PX ** 2:
+                self._tri_side = side        # 0: the +d ▲, 1: the −d ▲
                 return True
         return False
 
@@ -9416,7 +9444,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         if not self._tri_pick(which, sx, sy):
             return False
         self._tri_drag = {"which": which, "ang0": float(self._cross_ang[which]),
-                          "ang": None}
+                          "ang": None,
+                          "off": 180.0 if getattr(self, "_tri_side", 0) else 0.0}
         return True
 
     def _tri_paint_ang(self, which):
@@ -9446,6 +9475,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         if abs(rx) < 1e-6 and abs(ry) < 1e-6:
             return
         cur = math.degrees(math.atan2(ry, rx))
+        # the −d ▲ sits at the line angle + 180°: its cursor angle − 180° is
+        # the line's (grabbing the other ▲ turned the wrong way, 2026-12-11)
+        cur = (cur - float(td.get("off", 0.0)) + 180.0) % 360.0 - 180.0
         delta = ((cur - td["ang0"]) + 180.0) % 360.0 - 180.0   # signed, −180..180
         for target in (90.0, -90.0):
             if abs(delta - target) <= self._TRI_SNAP_DEG:

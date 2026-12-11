@@ -1696,5 +1696,7 @@
   "Text size:": "文字サイズ:",
   "On-image text size except the DICOM tags (results, WW/WL, angles, labels …), all panes": "DICOM タグ以外の画像上の文字（結果・WW/WL・角度・ラベルなど）の大きさ（全ペイン）",
   "Draw Line": "Draw Line",
-  "Draw Point": "Draw Point"
+  "Draw Point": "Draw Point",
+  "Image opacity:": "画像の不透明度:",
+  "Image opacity (all panes): fades the images, not the lines and texts on them (100 % = as usual)": "画像の不透明度（全ペイン）：画像だけを薄くします。画像上の線・文字はそのままです（100 % = 通常）"
 }

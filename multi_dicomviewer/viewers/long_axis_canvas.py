@@ -565,8 +565,12 @@ class LongAxisCanvas(QWidget):
         vis = QRect(vis.x(), r.y(), max(1, vis.width()), r.height())
         self._ensure_scaled(r, vis)
         if self._scaled_pix is not None:
+            from multi_dicomviewer.ui import image_opacity as _io
+            p.save()
+            p.setOpacity(_io.alpha())            # 画像の不透明度 (top bar)
             p.drawPixmap(self._scaled_origin[0], self._scaled_origin[1],
                          self._scaled_pix)
+            p.restore()
         # Horizontal axis (where all rotation centres project — by
         # construction the strip's vertical mid-row).
         p.setPen(QPen(QColor(255, 220, 80, 110), 1, Qt.PenStyle.DashLine))

@@ -157,6 +157,18 @@ class CTModeBarMixin:
         else:
             self.set_result_font_pct(int(pct))
 
+    def set_image_opacity_pct(self, pct) -> None:
+        """Public (shell): 画像の不透明度 (the top bar, ui.image_opacity) —
+        the CT image of both MPR panes drawn at *pct* % over the black
+        background; the lines / marks / texts on it stay as they are."""
+        from multi_dicomviewer.ui import image_opacity
+        image_opacity.set_pct(pct)
+        try:
+            self._apply_image_opacity()
+        except Exception:                                # noqa: BLE001
+            import traceback
+            traceback.print_exc()
+
     def set_result_font_pct(self, pct) -> None:
         """Public (shell): apply the result-text size (%) to this viewer."""
         pct = max(RESULT_FONT_PCT_MIN, min(RESULT_FONT_PCT_MAX, int(pct)))

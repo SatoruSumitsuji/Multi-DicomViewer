@@ -1550,6 +1550,10 @@ class MainWindow(QMainWindow):
         self._text_size_slider.setToolTip(t(
             "On-image text size except the DICOM tags (results, WW/WL, "
             "angles, labels …), all panes"))
+        self._imgop_lbl.setText(t("Image opacity:"))
+        self._img_opacity_slider.setToolTip(t(
+            "Image opacity (all panes): fades the images, not the lines and "
+            "texts on them (100 % = as usual)"))
         self._settings_btn.setText(t("Settings"))
         self._settings_btn.setToolTip(
             t("Display count, angio image quality, CT colour map"))
@@ -8401,6 +8405,25 @@ class MainWindow(QMainWindow):
             "angles, labels …), all panes"))
         self._text_size_slider.valueChanged.connect(self.ct_result_font_set)
         row.addWidget(self._text_size_slider)
+        # 画像の不透明度 (user 2026-12-11): the image itself (CT / XA / IVUS …)
+        # faded toward black in every pane, the lines / texts on it kept —
+        # Draw Point's lines seen clearly without touching WW/WL. Not saved.
+        from multi_dicomviewer.ui import image_opacity as _io
+        self._imgop_lbl = QLabel(t("Image opacity:"))
+        self._imgop_lbl.setMinimumWidth(0)
+        row.addWidget(self._imgop_lbl)
+        self._img_opacity_slider = QSlider(Qt.Orientation.Horizontal)
+        self._img_opacity_slider.setRange(_io.PCT_MIN, _io.PCT_MAX)
+        self._img_opacity_slider.setSingleStep(5)
+        self._img_opacity_slider.setPageStep(10)
+        self._img_opacity_slider.setValue(_io.pct())
+        self._img_opacity_slider.setMinimumWidth(40)
+        self._img_opacity_slider.setMaximumWidth(110)
+        self._img_opacity_slider.setToolTip(t(
+            "Image opacity (all panes): fades the images, not the lines and "
+            "texts on them (100 % = as usual)"))
+        self._img_opacity_slider.valueChanged.connect(self.image_opacity_set)
+        row.addWidget(self._img_opacity_slider)
 
         # "Settings" — a popup gathering the app-wide display preferences:
         # display count (memory cap), angio image quality (S-Cine/S-Zoom/
@@ -11430,6 +11453,29 @@ class MainWindow(QMainWindow):
         # Coalesce a burst of valueChanged into one apply shortly after the
         # user stops dragging. (restart() resets the countdown each tick.)
         self._tag_font_timer.start()
+
+    def image_opacity_set(self, pct: int) -> None:
+        """画像の不透明度 (the top bar): the images of every viewer of every
+        pane at *pct* % (CT: both of its panes; XA / IVUS repaint with
+        ui.image_opacity). Session only (not saved)."""
+        from multi_dicomviewer.ui import image_opacity as _io
+        pct = _io.set_pct(pct)
+        sl = getattr(self, "_img_opacity_slider", None)
+        if sl is not None and sl.value() != pct:
+            sl.blockSignals(True)
+            sl.setValue(pct)
+            sl.blockSignals(False)
+        for pane in self._panes:
+            for v in pane.all_viewers():
+                if hasattr(v, "set_image_opacity_pct"):
+                    v.set_image_opacity_pct(pct)
+                else:                             # QPainter viewers: repaint
+                    try:
+                        v.update()
+                        for c in v.findChildren(QWidget):
+                            c.update()
+                    except Exception:            # noqa: BLE001
+                        pass
 
     def ct_result_font_set(self, pct: int) -> None:
         """文字サイズ (the top bar) / 結果文字サイズ (a CT viewer's slider):

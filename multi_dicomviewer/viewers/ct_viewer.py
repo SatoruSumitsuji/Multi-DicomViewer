@@ -2292,6 +2292,8 @@ class _Pane:
         # reslice smooths the pixels instead of showing a hard nearest-neighbour
         # staircase at the band boundaries.
         self.actor.SetInterpolate(True)
+        from multi_dicomviewer.ui import image_opacity as _io
+        self.actor.SetOpacity(_io.alpha())   # 画像の不透明度 (top bar)
         # LV Vol HU-range HIGHLIGHT overlay: a second colour mapper on the SAME
         # reslice output (so it tracks the plane for free), tinting only voxels
         # whose HU is in the chosen blood range. Transparent LUT until armed.
@@ -23252,9 +23254,37 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             for a in old:
                 p.ren.RemoveActor(a)
             p.seed_marks = []
+            if pts:
+                # the dots: real point sprites (the "●" glyph is missing in
+                # VTK's font — only the numbers showed, user 2026-12-11), a
+                # black rim under the orange
+                dpr = (float(p.canvas.devicePixelRatioF())
+                       if hasattr(p, "canvas") else 1.0)
+                for z, size, col in ((0.83, 15.0, (0.0, 0.0, 0.0)),
+                                     (0.84, 11.0, (r, g, b))):
+                    pd = vtkPolyData()
+                    vp = vtkPoints()
+                    verts = vtkCellArray()
+                    for k, (_n, (x, y)) in enumerate(pts):
+                        vp.InsertNextPoint(float(x), float(y), z)
+                        verts.InsertNextCell(1)
+                        verts.InsertCellPoint(k)
+                    pd.SetPoints(vp)
+                    pd.SetVerts(verts)
+                    mp = vtkPolyDataMapper()
+                    mp.SetInputData(pd)
+                    a = vtkActor()
+                    a.SetMapper(mp)
+                    pr = a.GetProperty()
+                    pr.SetColor(*col)
+                    pr.SetPointSize(size * dpr)
+                    pr.SetLighting(False)
+                    if hasattr(pr, "SetRenderPointsAsSpheres"):
+                        pr.SetRenderPointsAsSpheres(True)
+                    p.ren.AddActor(a)
+                    p.seed_marks.append(a)
             for n, (x, y) in pts:
-                for text, off, size in (("●", (0, 0), 16),
-                                        (str(n), (11, 9), 14)):
+                for text, off, size in ((str(n), (12, 10), 14),):
                     ta = vtkBillboardTextActor3D()
                     ta.SetInput(text)
                     ta.SetPosition(float(x), float(y), 0.85)
@@ -23949,6 +23979,17 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 and not getattr(self, "_sync_view_applying", False)):
             self.sync_view_op.emit("active", {"which": which})
 
+    def _apply_image_opacity(self) -> None:
+        """画像の不透明度 (ui.image_opacity): the CT image actor of both
+        panes (the overlays are their own actors — unchanged)."""
+        from multi_dicomviewer.ui import image_opacity as _io
+        a = _io.alpha()
+        for k in ("A", "B"):
+            p = self.pane[k]
+            if abs(p.actor.GetOpacity() - a) > 1e-9:
+                p.actor.SetOpacity(a)
+                p.render()
+
     def _update_active_frames(self, flash: bool = False):
         """Red border around the active CT pane (transparent on the
         other, same width so the layout doesn't shift)."""
@@ -23962,6 +24003,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # sets the Territory range (a left-drag always turns the VR) → always
         # red; the left pane follows Measure (橙 on, 赤 off).
         meas = bool(getattr(self, "_meas_on", False))
+        if getattr(self, "_seed_state", None) == "placing":
+            meas = True          # Draw Point: 橙枠 too (user 2026-12-11)
         terr = bool(getattr(self, "_territory_display", False))
         for key, f in self._frames.items():
             act = key == self._active_pane
@@ -25320,9 +25363,10 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         p = self.pane[which]
         if not (p.cross and p.cross[0][1].GetVisibility()):
             return False
-        for wx, wy in self._tri_centers(which):
+        for side, (wx, wy) in enumerate(self._tri_centers(which)):
             mx, my = self._world_to_qt(which, wx, wy)
             if (mx - sx) ** 2 + (my - sy) ** 2 <= self._TRI_PICK_PX ** 2:
+                self._tri_side = side        # 0: the +d ▲, 1: the −d ▲
                 return True
         return False
 
@@ -25331,7 +25375,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         fixed; only the ▲ follows the cursor until it snaps to the orthogonal."""
         if not self._tri_pick(which, sx, sy):
             return False
-        self._tri_drag = {"which": which, "ang0": float(self._cross_ang[which])}
+        self._tri_drag = {"which": which, "ang0": float(self._cross_ang[which]),
+                          "off": 180.0 if getattr(self, "_tri_side", 0) else 0.0}
         return True
 
     def _draw_tri_preview(self, which, ang_deg):
@@ -25375,6 +25420,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         if abs(rx) < 1e-6 and abs(ry) < 1e-6:
             return
         cur = math.degrees(math.atan2(ry, rx))
+        # the −d ▲ sits at the line angle + 180°: its cursor angle − 180° is
+        # the line's (grabbing the other ▲ turned the wrong way, 2026-12-11)
+        cur = (cur - float(td.get("off", 0.0)) + 180.0) % 360.0 - 180.0
         delta = ((cur - td["ang0"]) + 180.0) % 360.0 - 180.0   # signed, −180..180
         for target in (90.0, -90.0):
             if abs(delta - target) <= self._TRI_SNAP_DEG:
