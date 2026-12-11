@@ -1570,6 +1570,11 @@ class MainWindow(QMainWindow):
                     and win.isVisible()):
                 win.retranslate_ui()
 
+        # Safety net: every widget of every window (hidden ones and the
+        # cached viewers too) whose label / tooltip is still a translation in
+        # another language (a control no retranslate_ui names).
+        from multi_dicomviewer.ui.retranslate_walk import retranslate_widgets
+        retranslate_widgets()
         self.update()
 
     def _build_menu(self) -> None:
@@ -8330,6 +8335,56 @@ class MainWindow(QMainWindow):
         if not icon.isNull():
             win.setWindowIcon(icon)
         return win
+
+    # -------------------------------------------- maximized wider than screen
+    # User 2026-12-11: sometimes the right edge of the image is cut off until
+    # the window is un-maximized and maximized again. A transiently long label
+    # (a file name, a progress message …) raises the layout's minimum width
+    # past the screen, Qt widens the maximized window to it, and the window
+    # stays that wide after the label shrinks. After a resize or a layout
+    # change (the label shrinking sends no resize) settles, a maximized window wider / taller than its screen's available area is
+    # maximized again (what the user did by hand) — only when its content
+    # fits now, and not again within 2 s (no loop).
+    _FIT_DELAY_MS = 300
+
+    def resizeEvent(self, e):  # noqa: N802 (Qt override)
+        super().resizeEvent(e)
+        self._fit_schedule()
+
+    def event(self, e):  # noqa: N802 (Qt override)
+        if e.type() == QEvent.Type.LayoutRequest:
+            self._fit_schedule()
+        return super().event(e)
+
+    def _fit_schedule(self) -> None:
+        if not getattr(self, "_fit_pending", False):
+            self._fit_pending = True
+            QTimer.singleShot(self._FIT_DELAY_MS, self._fit_maximized_to_screen)
+
+    def _fit_maximized_to_screen(self) -> bool:
+        """Re-maximize when the maximized window overflows its screen.
+        Returns True when it did."""
+        import time
+        self._fit_pending = False
+        if not self.isMaximized() or self.isFullScreen() or not self.isVisible():
+            return False
+        scr = self.screen()
+        if scr is None:
+            return False
+        avail = scr.availableGeometry()
+        g = self.geometry()
+        if g.width() <= avail.width() + 2 and g.height() <= avail.height() + 2:
+            return False
+        hint = self.minimumSizeHint()
+        if hint.width() > avail.width() or hint.height() > avail.height():
+            return False                     # the content can't fit yet
+        now = time.monotonic()
+        if now - getattr(self, "_fit_last", -1e9) < 2.0:
+            return False
+        self._fit_last = now
+        self.showNormal()
+        self.showMaximized()
+        return True
 
     def closeEvent(self, e):  # noqa: N802 (Qt override)
         # Finish any background series loads first: a QThread destroyed while

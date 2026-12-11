@@ -90,3 +90,60 @@ def t(text: str, **kwargs) -> str:
     if s is None:
         s = text if _lang == "ja" else _table("en").get(text, text)
     return s.format(**kwargs) if kwargs else s
+
+
+# ---- live switch safety net: re-translate a string already ON SCREEN --------
+# A widget's label was produced by t(key) in whatever language was active when
+# it was set. Per-widget retranslate_ui lists can't name every control (the CT
+# LV bar was left in Japanese after a switch to English — user 2026-12-11), so
+# the shell also walks every widget and maps its current text back to its key
+# through the tables (any language), then applies t(key) in the new language.
+_reverse: dict[str, set] | None = None
+
+#: Labels the code sets as a plain English literal on purpose (compact toolbar
+#: buttons: not passed through t() even on a Japanese UI) whose text happens
+#: to be a table key used elsewhere — never re-translated by the walk.
+#: tools/test_language_switch_all_widgets.py finds such labels in the viewers.
+KEEP_AS_IS = frozenset({
+    "Angle", "Flip-H", "Flip-V", "Lt90°", "Rt90°", "Reset", "⏮ First",
+    "▶ Play", "📏 Measure",
+    "Master", "Edit", "Next ▶", "◀ Prev",            # MultiSync window
+})
+
+
+def _shown(code: str, key: str) -> str:
+    s = _table(code).get(key)
+    if s is None:
+        s = key if code == "ja" else _table("en").get(key, key)
+    return s
+
+
+def _reverse_index() -> dict:
+    """{text as shown in ANY language: {keys}} (built once)."""
+    global _reverse
+    if _reverse is None:
+        keys: set = set()
+        for code in LANGUAGES:
+            keys.update(_table(code).keys())
+        rev: dict = {}
+        for k in keys:
+            for code in LANGUAGES:
+                rev.setdefault(_shown(code, k), set()).add(k)
+        _reverse = rev
+    return _reverse
+
+
+def retranslate_text(text: str):
+    """*text* (a label set by ``t(key)`` in some language) in the ACTIVE
+    language, or None when it is not a known translation, is ambiguous (its
+    candidate keys disagree in the active language) or is already right."""
+    if not text or not isinstance(text, str) or text in KEEP_AS_IS:
+        return None
+    cands = _reverse_index().get(text)
+    if not cands:
+        return None
+    outs = {_shown(_lang, k) for k in cands}
+    if len(outs) != 1:
+        return None
+    new = outs.pop()
+    return None if new == text else new
