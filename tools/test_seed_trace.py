@@ -137,6 +137,32 @@ check("an existing line stops the growth (ends ON it)",
 res4 = st.trace_from_seeds(vol, dims, seeds, ao_root=AO,
                            cancel=lambda: True)
 check("cancel stops at once", res4.stop == "cancel" and not res4.lines)
+
+# a FAINT vessel (160 HU: 150-170, user 2026-12-11): Draw Point takes a
+# lumen from 150 HU (as a click is accepted) — 自動延長 keeps 170 HU
+from multi_dicomviewer.core import cpr_autoextend as ax  # noqa: E402
+
+vol[:] = 0.0
+faint = np.stack([20.0 + 40 * s, 40.0 + 6 * np.sin(np.pi * s),
+                  35.0 + 10 * s], -1)
+tube(faint, 1.6, hu=160.0)
+prm = st.SeedTraceParams()
+check("Draw Point lumen = 150 HU (bg 50 + 100), the click floor too",
+      prm.bg_hu + prm.min_contrast_hu == 150.0
+      and st.pick_lumen.__defaults__[2] == 150.0)
+check("自動延長 unchanged (170 HU)",
+      ax.ExtendParams().bg_hu + ax.ExtendParams().min_contrast_hu == 170.0)
+r5 = st.trace_from_seeds(vol, dims, [faint[20]])
+ln = r5.lines[0] if r5.lines else None
+span = (float(np.linalg.norm(ln.ctrl[0] - ln.ctrl[-1])) if ln is not None
+        else 0.0)
+check("a 160 HU vessel: the point used and a line grown both ways",
+      not r5.skipped and ln is not None and span > 25.0,
+      (r5.skipped, span, ln.stops if ln is not None else None))
+r6 = st.trace_from_seeds(vol, dims, [faint[20]],
+                         prm=st.SeedTraceParams(min_contrast_hu=120.0))
+check("… (at the old 170 HU it was refused as no lumen)",
+      (0, "no-lumen") in r6.skipped and not r6.lines, r6.skipped)
 print("ALL PASS" if not fails else f"{len(fails)} FAIL: {fails}")
 sys.stdout.flush()
 os._exit(1 if fails else 0)

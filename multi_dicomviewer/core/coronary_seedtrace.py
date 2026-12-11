@@ -58,7 +58,11 @@ class SeedTraceParams:
     fails: int = 2                # Auto-Track runs in a row adding nothing
     dir_seconds: float = 60.0     # per direction
     max_seconds: float = 600.0    # the whole run
-    min_contrast_hu: float = 120.0
+    # a lumen: ≥ bg_hu + min_contrast_hu = 150 HU (user 2026-12-11) — the
+    # same as a click is accepted at (pick_lumen floor_hu), and the
+    # Auto-Track of Draw Point takes it too (自動延長 keeps its 170 HU);
+    # not lower: enhanced myocardium is ~100-150 HU
+    min_contrast_hu: float = 100.0
     bg_hu: float = 50.0
     # a vein met: the line's lumen below its recent lumen by this share of
     # the contrast for dark_steps steps → it ends before them
@@ -339,6 +343,8 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
                 res = ax.extend_vessel(
                     vol, dims, cur_run,
                     prm=ax.manual_params(ctrl_mm=prm.ctrl_mm,
+                                         min_contrast_hu=prm.min_contrast_hu,
+                                         bg_hu=prm.bg_hu,
                                          max_pts=int(left),
                                          trunk_only=True,
                                          ao_root=(None if ao_root is None
