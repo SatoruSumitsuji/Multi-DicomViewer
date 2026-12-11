@@ -34,6 +34,7 @@ from multi_dicomviewer.core.measurements import Measurement
 from multi_dicomviewer.ui.measure_style_menu import (
     add_color_submenu, add_transparency_submenu, transp_to_alpha,
 )
+from multi_dicomviewer.ui import text_scale
 from multi_dicomviewer.ui.tag_font import TAG_FONT_PT_DEFAULT, overlay_qfont
 
 
@@ -2155,6 +2156,9 @@ class ImageCanvas(QWidget):
             p.setBrush(Qt.BrushStyle.NoBrush)
             if "angle" in ca:
                 p.setPen(QColor(255, 140, 0))
+                _af = QFont()
+                _af.setPointSize(text_scale.size(10))   # 文字サイズ
+                p.setFont(_af)
                 p.drawText(wc + QPoint(10, -10), f"{ca['angle']:.1f}°")
 
         # Vertex handles + running-number labels.
@@ -2168,7 +2172,7 @@ class ImageCanvas(QWidget):
         yellow = QColor(255, 217, 0)
         green = QColor(60, 220, 90)
         font = QFont()
-        font.setPointSize(11)
+        font.setPointSize(text_scale.size(11))      # 文字サイズ
         font.setBold(True)
         p.setFont(font)
         for mi, m in enumerate(self.measures):
@@ -2744,7 +2748,8 @@ class ImageCanvas(QWidget):
     def _paint_hint(self, p: QPainter, text: str) -> None:
         """Status hint centred at the top of the canvas — used while
         Center-Angle is waiting for the next perimeter click."""
-        font = QFont(); font.setPointSize(11); font.setBold(True)
+        font = QFont(); font.setPointSize(text_scale.size(11))
+        font.setBold(True)
         p.setFont(font)
         fm = p.fontMetrics()
         w = fm.horizontalAdvance(text); pad = 8
@@ -2832,8 +2837,8 @@ class ImageCanvas(QWidget):
                     p.setBrush(Qt.BrushStyle.NoBrush)
                     p.setPen(QPen(QColor(0, 229, 255), 6.0))   # cyan = picked
                     p.drawPolyline(QPolygonF([W(q) for q in ol]))
-            f = QFont()
-            f.setPointSize(self._overlay_font_pt + 1)
+            f = QFont()                              # 文字サイズ (not the tags)
+            f.setPointSize(text_scale.size(TAG_FONT_PT_DEFAULT + 1))
             f.setBold(True)
             p.setFont(f)
             p.setPen(QColor(0, 229, 255))
@@ -2872,9 +2877,9 @@ class ImageCanvas(QWidget):
                         for c in compares) else [])
         if bands:
             f = QFont()
-            f.setPointSize(self._overlay_font_pt)
+            f.setPointSize(text_scale.size(TAG_FONT_PT_DEFAULT))
             p.setFont(f)
-            lh = 16.0
+            lh = text_scale.size_f(16.0)
             y = self.height() - 10 - len(bands) * lh
             for lab, hexc in bands:
                 p.setPen(Qt.PenStyle.NoPen)
@@ -2890,8 +2895,8 @@ class ImageCanvas(QWidget):
             return
         if not self.measures and not self._compares:
             return
-        font = QFont()
-        font.setPointSize(self._overlay_font_pt)
+        font = QFont()        # 文字サイズ (user 2026-12-11; tags: Tag size)
+        font.setPointSize(text_scale.size(TAG_FONT_PT_DEFAULT))
         p.setFont(font)
         fm = p.fontMetrics()
         pad, lh = 6, fm.height()

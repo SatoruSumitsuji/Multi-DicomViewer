@@ -1224,5 +1224,6 @@
   "（補正済みの {s} 点はそのまま）": " ({s} points already corrected were left as they are)",
   "（選択中の線だけ編集できます）": "(Only the selected line can be edited)",
   "📏 計測中（視点操作は Alt）": "📏 Measuring (view control: Alt)",
-  "🔍 拡大": "🔍 Zoom"
+  "🔍 拡大": "🔍 Zoom",
+  "SyncCTを終了して元のアプリ画面に戻りますが、よろしいですか？": "End SyncCT and return to the normal app screen?"
 }

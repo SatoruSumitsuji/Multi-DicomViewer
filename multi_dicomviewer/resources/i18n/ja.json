@@ -1692,5 +1692,7 @@
   "Case": "症例",
   "Se": "Se",
   "Epi (mL)": "Epi (mL)",
-  "Endo (mL)": "Endo (mL)"
+  "Endo (mL)": "Endo (mL)",
+  "Text size:": "文字サイズ:",
+  "On-image text size except the DICOM tags (results, WW/WL, angles, labels …), all panes": "DICOM タグ以外の画像上の文字（結果・WW/WL・角度・ラベルなど）の大きさ（全ペイン）"
 }

@@ -38,6 +38,7 @@ from PyQt6.QtGui import (
 from PyQt6.QtWidgets import QMenu, QWidget
 
 from multi_dicomviewer.i18n import t
+from multi_dicomviewer.ui import text_scale
 
 from multi_dicomviewer.core.image_export import pick_export_format
 
@@ -547,6 +548,7 @@ class LongAxisCanvas(QWidget):
         p.fillRect(self.rect(), QColor("#0a0a0a"))
         if self._qimg is None or self._n_frames == 0:
             p.setPen(QColor("#888"))
+            p.setFont(text_scale.scaled_font(p.font()))     # 文字サイズ
             p.drawText(
                 self.rect(),
                 Qt.AlignmentFlag.AlignCenter,
@@ -657,6 +659,7 @@ class LongAxisCanvas(QWidget):
         p.setBrush(Qt.BrushStyle.NoBrush)
         # Small label.
         p.setPen(QColor("#cfe8ff"))
+        p.setFont(text_scale.scaled_font(p.font()))         # 文字サイズ
         p.drawText(
             r.x() + 6, r.y() + 16,
             t("Long-axis · frame {cur}/{total}",

@@ -409,6 +409,8 @@ class _Shell:
     def _sv_sync_bar_state(self):
         self.synced.append(1)
 
+    _sv_spin_left = _MW._sv_spin_left        # Spin= on the left (2026-12-11)
+
 
 link.set_level_fraction(True)
 _MW._sv_realign(_Shell())

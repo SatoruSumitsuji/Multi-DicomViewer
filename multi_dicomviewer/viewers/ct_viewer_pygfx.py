@@ -1372,7 +1372,7 @@ class _Overlay(QWidget):
             return
         col = QColor(*v._CPR_FORK_RGB)
         f = QFont()
-        f.setPointSize(17 if key == "A" else 11)
+        f.setPointSize(v._rfs(17 if key == "A" else 11))   # 文字サイズ
         f.setBold(True)
         p.setFont(f)
         fm = QFontMetricsF(f)

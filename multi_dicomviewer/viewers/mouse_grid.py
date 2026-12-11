@@ -374,7 +374,8 @@ class MouseGrid:
         # Cell tint + label.
         fnt = QFont()
         fnt.setBold(True)
-        fnt.setPointSizeF(max(8.0, min(13.0, ch * 0.16)))
+        from multi_dicomviewer.ui import text_scale       # 文字サイズ
+        fnt.setPointSizeF(text_scale.size_f(max(8.0, min(13.0, ch * 0.16))))
         p.setFont(fnt)
         for idx, act in enumerate(self.layout[:9]):
             r, c = divmod(idx, 3)

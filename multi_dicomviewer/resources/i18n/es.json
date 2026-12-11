@@ -2453,5 +2453,8 @@
   "元データを探しています…": "Buscando las imágenes de origen…",
   "この MultiReg ファイルは元画像の情報を含まない古い形式のため、ドロップだけでは開けません。元画像を表示して MultiReg を開き、「MultiRegを読込…」で読み込んでから保存し直すと、次からはドロップだけで開けます。": "Este archivo MultiReg tiene el formato antiguo sin sus imágenes de origen, así que no se abre solo con soltarlo. Muestre las imágenes de origen, abra MultiReg, cárguelo con 'Cargar MultiReg…' y guárdelo de nuevo: desde entonces bastará con soltarlo.",
   "元画像が見つかりませんでした: {list}": "No se encontraron las imágenes de origen: {list}",
-  "見つからなかった元画像があります（それ以外で表示）: {list}": "No se encontraron algunas imágenes de origen (se muestra sin ellas): {list}"
+  "見つからなかった元画像があります（それ以外で表示）: {list}": "No se encontraron algunas imágenes de origen (se muestra sin ellas): {list}",
+  "Text size:": "Tamaño del texto:",
+  "On-image text size except the DICOM tags (results, WW/WL, angles, labels …), all panes": "Tamaño del texto en la imagen excepto las etiquetas DICOM (resultados, WW/WL, ángulos, etiquetas …), todos los paneles",
+  "SyncCTを終了して元のアプリ画面に戻りますが、よろしいですか？": "¿Finalizar SyncCT y volver a la pantalla normal de la aplicación?"
 }

@@ -136,13 +136,9 @@ class CTModeBarMixin:
         """The result-text size (% of the default), from the saved setting
         the first time."""
         pct = getattr(self, "_result_font_pct", None)
-        if pct is None:
-            try:
-                from multi_dicomviewer.core import settings as _st
-                pct = int(_st.load_ui_state("ct_result_font_pct", 100) or 100)
-            except Exception:                            # noqa: BLE001
-                pct = 100
-            pct = max(RESULT_FONT_PCT_MIN, min(RESULT_FONT_PCT_MAX, pct))
+        if pct is None:                  # the shell's 文字サイズ (ui.text_scale)
+            from multi_dicomviewer.ui import text_scale
+            pct = text_scale.pct()
             self._result_font_pct = pct
         return int(pct)
 
@@ -165,6 +161,8 @@ class CTModeBarMixin:
         """Public (shell): apply the result-text size (%) to this viewer."""
         pct = max(RESULT_FONT_PCT_MIN, min(RESULT_FONT_PCT_MAX, int(pct)))
         self._result_font_pct = pct
+        from multi_dicomviewer.ui import text_scale
+        text_scale.set_pct(pct)
         sl = getattr(self, "_result_font_slider", None)
         if sl is not None and sl.value() != pct:
             sl.blockSignals(True)

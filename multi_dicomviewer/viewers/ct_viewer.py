@@ -12001,9 +12001,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                            tb.GetLabelTextProperty()):
                     tp.SetFontSize(self._rfs(18))
             if self._header is not None:
-                p.resultact.SetInput("\n".join(wrap_lines_to_chars(
-                    self._metric_lines.get(key, []),
-                    self._wrap_budget(key, result=True))))
+                p.resultact.SetInput("\n".join(self._wrap_result_lines(
+                    key, self._metric_lines.get(key, []))))
             if (getattr(self, "_vr_on", {}) or {}).get(key):
                 self._vr_update_summary(key)     # Territory / Target / WW-WL
         if self._image is not None:
@@ -13468,7 +13467,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             ta.SetPosition(float(x), float(y), 0.7)
             ta.GetTextProperty().SetColor(
                 rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0)
-            ta.GetTextProperty().SetFontSize(18 if sel else 14)
+            ta.GetTextProperty().SetFontSize(self._rfs(18 if sel else 14))
             ta.GetTextProperty().SetBold(True)
             ta.SetVisibility(not self._pane_is_vr(p))   # 2-D labels: not on VR
             p.ren.AddActor(ta)
@@ -13647,7 +13646,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         _bp = p.vr_busy_text.GetTextProperty()
         _bp.SetFontFamilyToArial()                   # fallback before the CJK font
         _set_vtk_tag_font(_bp)                        # Meiryo → render 作成中 (not just "VR")
-        _bp.SetFontSize(30)
+        _bp.SetFontSize(self._rfs(30))
         _bp.SetColor(1.0, 1.0, 1.0)
         _bp.SetJustificationToCentered()
         _bp.SetVerticalJustificationToCentered()
@@ -13966,7 +13965,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             lb = vtkTextActor()
             lb.SetInput(str(tg.get("n", "")))
             tp = lb.GetTextProperty()
-            tp.SetFontSize(18)
+            tp.SetFontSize(self._rfs(18))
             tp.SetColor(1.0, 1.0, 1.0)           # white number (reads on any fill)
             tp.SetBold(True)
             tp.SetJustificationToLeft()          # extends RIGHT of the point (横)
@@ -15882,10 +15881,83 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._metric_lines[key] = lines        # keep unwrapped for re-wrapping
         # Confine the result block to ~40% width (right) by word-wrapping it to
         # the fixed-size result actor (which honours the exact slider font).
-        p.resultact.SetInput("\n".join(
-            wrap_lines_to_chars(lines, self._wrap_budget(key, result=True))))
+        p.resultact.SetInput("\n".join(self._wrap_result_lines(key, lines)))
         p.render()
         self._update_hideall_btn()
+
+    def _wrap_result_lines(self, key, lines) -> list:
+        """Word-wrap the result block to ~40% of pane *key*'s width, measured
+        with the result text's REAL rendered width (user 2026-12-11: the
+        character estimate wrapped lines that fit — 'Epi Vol: 601.8 mL' became
+        two lines in the narrow SyncCT panes). Falls back to the character
+        budget when the text can't be measured."""
+        p = self.pane[key]
+        try:
+            W = float(p.ren.GetSize()[0])
+            if W <= 1.0:
+                raise ValueError("no size")
+            meas = getattr(self, "_wrap_meas_actor", None)
+            if meas is None:
+                meas = vtkTextActor()
+                self._wrap_meas_actor = meas
+            meas.GetTextProperty().ShallowCopy(p.resultact.GetTextProperty())
+            cache: dict = {}
+
+            def width(s):
+                if s not in cache:
+                    meas.SetInput(s or " ")
+                    bb = [0.0, 0.0, 0.0, 0.0]
+                    meas.GetBoundingBox(p.ren, bb)
+                    cache[s] = float(bb[1] - bb[0])
+                return cache[s]
+            max_px = 0.40 * W
+            if width("Epi Vol: 000.0 mL") <= 0.0:
+                raise ValueError("no extent")
+            out = []
+            for line in lines:
+                cur = ""
+                for word in self._wrap_tokens(str(line)):
+                    while len(word) > 1 and width(word) > max_px:
+                        lo, hi = 1, len(word)
+                        while lo < hi:
+                            mid = (lo + hi + 1) // 2
+                            if width(word[:mid]) <= max_px:
+                                lo = mid
+                            else:
+                                hi = mid - 1
+                        if cur:
+                            out.append(cur)
+                            cur = ""
+                        out.append(word[:lo])
+                        word = word[lo:]
+                    trial = word if not cur else cur + " " + word
+                    if not cur or width(trial) <= max_px:
+                        cur = trial
+                    else:
+                        out.append(cur)
+                        cur = word
+                out.append(cur)
+            return out
+        except Exception:                                # noqa: BLE001
+            return wrap_lines_to_chars(
+                lines, self._wrap_budget(key, result=True))
+
+    _WRAP_UNITS = frozenset({"mL", "ml", "mm", "cm", "%", "g", "s", "ms",
+                             "HU", "mmHg", "mm2", "cm2", "mm²", "cm²", "°"})
+
+    @classmethod
+    def _wrap_tokens(cls, line: str) -> list:
+        """Words of *line*, a unit kept with its number ("377.9 mL"), so a
+        wrap breaks after the label ('Myocardium Vol:' / '377.9 mL'), never
+        leaving the unit alone on a line."""
+        out: list = []
+        for w in line.split(" "):
+            if (w in cls._WRAP_UNITS and out
+                    and any(ch.isdigit() for ch in out[-1])):
+                out[-1] = out[-1] + " " + w
+            else:
+                out.append(w)
+        return out
 
     def _wrap_budget(self, key, result: bool = False) -> int:
         """Characters that fit within ~40% of the pane width at the current
@@ -23117,7 +23189,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 tp.SetColor(r, g, b)
                 tp.SetBold(True)
                 tp.SetShadow(True)
-                tp.SetFontSize(34)
+                tp.SetFontSize(self._rfs(34))
                 tp.SetJustificationToCentered()
                 tp.SetVerticalJustificationToCentered()
                 p.ren.AddActor(a)
@@ -23154,14 +23226,14 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 tp.SetShadow(True)
                 if short:                        # beside its ring, framed
                     ta.SetDisplayOffset(10, 8)
-                    tp.SetFontSize(26)
+                    tp.SetFontSize(self._rfs(26))
                     tp.SetFrame(True)
                     tp.SetFrameColor(r, g, b)
                     tp.SetBackgroundColor(0.0, 0.0, 0.0)
                     tp.SetBackgroundOpacity(0.65)
                 else:                            # long axis: small, ON the
                     ta.SetDisplayOffset(int(round(dx)), 0)
-                    tp.SetFontSize(15)           # candidate's centre (3 mm
+                    tp.SetFontSize(self._rfs(15))  # candidate's centre (3 mm
                     tp.SetJustificationToCentered()   # ahead), no frame
                     tp.SetVerticalJustificationToCentered()
                 p.ren.AddActor(ta)

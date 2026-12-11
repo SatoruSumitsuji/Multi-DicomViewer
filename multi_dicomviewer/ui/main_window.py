@@ -1546,6 +1546,10 @@ class MainWindow(QMainWindow):
         )
         self._tagsz_lbl.setText(t("Tag size:"))
         self._tag_font_slider.setToolTip(t("DICOM tag text size (all panes)"))
+        self._textsz_lbl.setText(t("Text size:"))
+        self._text_size_slider.setToolTip(t(
+            "On-image text size except the DICOM tags (results, WW/WL, "
+            "angles, labels …), all panes"))
         self._settings_btn.setText(t("Settings"))
         self._settings_btn.setToolTip(
             t("Display count, angio image quality, CT colour map"))
@@ -2365,11 +2369,26 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, t("SyncCT"),
                                 t("Could not move the images to the chosen point."))
             return
+        self._sv_spin_left(viewers)          # as at the start: Spin= on the left
         if link.level_link_active():
             link.set_mm_ref(how)
             link.set_level_fraction(False)
         link.note_view_change()
         self._sv_sync_bar_state()
+
+    def _sv_spin_left(self, viewers) -> None:
+        """Spin= on the LEFT pane ("A") of each CT (user 2026-12-11): in the
+        usual SyncCT use the left pane is the short axis and the right the
+        long axis, so the first SyncCT view shows both short axes head up /
+        feet down. A pane with no head-foot direction is left as it is."""
+        for v in viewers:
+            try:
+                if (v._spin_eq_foot_dir("A") is not None
+                        and v._spin_eq_snap_pane("A")):
+                    v._view_initial = False
+                    v._spin_eq_refresh(("A",))
+            except Exception:                            # noqa: BLE001
+                traceback.print_exc()
 
     def _sv_set_scale_matched(self, matched: bool) -> None:
         """Tint the '縮尺を合わせる' button green while both panes share one scale
@@ -2420,6 +2439,10 @@ class MainWindow(QMainWindow):
                     self, t("SyncCT"),
                     t("Could not move the images to the chosen point."))
                 return
+        # The left pane (the short axis in the usual SyncCT use) of BOTH CTs
+        # starts with Spin= (head up / feet down) — before the link, so the
+        # roll isn't mirrored onto the other CT a second time.
+        self._sv_spin_left(viewers)
         self._syncview_link = _sv.SyncViewLink(viewers[0], viewers[1], self)
         self._syncview_link.set_undo_callback(self._sv_update_undo_buttons)
         if self._syncview_link.level_link_active():
@@ -8246,6 +8269,25 @@ class MainWindow(QMainWindow):
         self._tag_font_slider.setToolTip(t("DICOM tag text size (all panes)"))
         self._tag_font_slider.valueChanged.connect(self._set_tag_font_pt)
         row.addWidget(self._tag_font_slider)
+        # 文字サイズ (user 2026-12-11): every OTHER on-image text (results,
+        # WW/WL, angles, labels, hints, legends) in every viewer — the same
+        # value as the CT panes' 結果文字サイズ slider (ui.text_scale).
+        from multi_dicomviewer.ui import text_scale as _ts
+        self._textsz_lbl = QLabel(t("Text size:"))
+        self._textsz_lbl.setMinimumWidth(0)
+        row.addWidget(self._textsz_lbl)
+        self._text_size_slider = QSlider(Qt.Orientation.Horizontal)
+        self._text_size_slider.setRange(_ts.PCT_MIN, _ts.PCT_MAX)
+        self._text_size_slider.setSingleStep(5)
+        self._text_size_slider.setPageStep(10)
+        self._text_size_slider.setValue(_ts.pct())
+        self._text_size_slider.setMinimumWidth(40)
+        self._text_size_slider.setMaximumWidth(110)
+        self._text_size_slider.setToolTip(t(
+            "On-image text size except the DICOM tags (results, WW/WL, "
+            "angles, labels …), all panes"))
+        self._text_size_slider.valueChanged.connect(self.ct_result_font_set)
+        row.addWidget(self._text_size_slider)
 
         # "Settings" — a popup gathering the app-wide display preferences:
         # display count (memory cap), angio image quality (S-Cine/S-Zoom/
@@ -8396,6 +8438,23 @@ class MainWindow(QMainWindow):
         return True
 
     def closeEvent(self, e):  # noqa: N802 (Qt override)
+        # SyncCT runs inside this window: the title bar's × there means "leave
+        # SyncCT", not "quit the app" (user 2026-12-11) — ask, then back to
+        # the normal screen; No keeps SyncCT. (File ▸ Exit — not spontaneous —
+        # still quits.)
+        if (e.spontaneous()
+                and getattr(self, "_syncview_link", None) is not None):
+            e.ignore()
+            if QMessageBox.question(
+                    self, t("SyncCT"),
+                    t("SyncCTを終了して元のアプリ画面に戻りますが、"
+                      "よろしいですか？"),
+                    QMessageBox.StandardButton.Yes
+                    | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.Yes,
+            ) == QMessageBox.StandardButton.Yes:
+                self._stop_syncview()
+            return
         # Finish any background series loads first: a QThread destroyed while
         # still running aborts the process, so stop + wait each one (the decode
         # can't be interrupted, but a load in flight at quit is rare).
@@ -11260,13 +11319,28 @@ class MainWindow(QMainWindow):
         self._tag_font_timer.start()
 
     def ct_result_font_set(self, pct: int) -> None:
-        """結果文字サイズ (a CT viewer's slider): every CT viewer in every pane
-        takes the same size (both of its panes), and it is saved."""
-        pct = int(pct)
+        """文字サイズ (the top bar) / 結果文字サイズ (a CT viewer's slider):
+        every on-image text except the DICOM tags, in every viewer of every
+        pane (CT: both of its panes; XA / IVUS repaint with ui.text_scale),
+        the two sliders kept in step, and it is saved."""
+        from multi_dicomviewer.ui import text_scale as _ts
+        pct = _ts.set_pct(pct)
+        sl = getattr(self, "_text_size_slider", None)
+        if sl is not None and sl.value() != pct:
+            sl.blockSignals(True)
+            sl.setValue(pct)
+            sl.blockSignals(False)
         for pane in self._panes:
             for v in pane.all_viewers():
                 if hasattr(v, "set_result_font_pct"):
                     v.set_result_font_pct(pct)
+                else:                             # QPainter viewers: repaint
+                    try:
+                        v.update()
+                        for c in v.findChildren(QWidget):
+                            c.update()
+                    except Exception:            # noqa: BLE001
+                        pass
         try:
             from multi_dicomviewer.core import settings as _st
             _st.save_ui_state("ct_result_font_pct", pct)
