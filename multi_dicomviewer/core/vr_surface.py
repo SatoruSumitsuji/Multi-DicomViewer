@@ -78,8 +78,16 @@ def lv_surface(lab, colors, dims):
     sub = np.ascontiguousarray(lab[z0:z1:kz, y0:y1:ky, x0:x1:kx])
     ox, oy, oz = x0 * sx, y0 * sy, z0 * sz
     sx, sy, sz = sx * kx, sy * ky, sz * kz
+    # zeros all round, at least 3 sigma (user 2026-12-11: a round hole in
+    # the VR 左室 — the box kept only 4 voxels (~1 mm) beyond the
+    # myocardium and the smoothing mirrored at its edge, so a wall reaching
+    # the box end stayed open there)
+    pz, py, px = (int(np.ceil(3.0 * SIGMA_MM / d)) + 1 for d in (sz, sy, sx))
+    sub = np.pad(sub, ((pz, pz), (py, py), (px, px)))
+    ox, oy, oz = ox - px * sx, oy - py * sy, oz - pz * sz
     f = gaussian_filter((sub > 0).astype(np.float32),
-                        sigma=(SIGMA_MM / sz, SIGMA_MM / sy, SIGMA_MM / sx))
+                        sigma=(SIGMA_MM / sz, SIGMA_MM / sy, SIGMA_MM / sx),
+                        mode="constant", cval=0.0)
     if f.max() <= 0.5:
         return None
     try:

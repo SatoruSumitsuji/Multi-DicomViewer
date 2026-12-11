@@ -927,6 +927,13 @@ def _vr_terr_surface(lab, colors, dims):
                     f" step {(kz, ky, kx)} → grid {sub.shape}, spacing "
                     f"{tuple(round(float(d), 3) for d in dims)}")
     sx, sy, sz = sx * kx, sy * ky, sz * kz
+    # zeros all round, at least 3 sigma (user 2026-12-11: a round hole in
+    # the VR 左室 — the box kept only 4 voxels (~1 mm) beyond the
+    # myocardium and the smoothing mirrored at its edge, so a wall reaching
+    # the box end stayed open there)
+    pz, py, px = (int(np.ceil(3.0 * _VR_TERR_SIGMA_MM / d)) + 1 for d in (sz, sy, sx))
+    sub = np.pad(sub, ((pz, pz), (py, py), (px, px)))
+    ox, oy, oz = ox - px * sx, oy - py * sy, oz - pz * sz
     # The nearest-label map (the slow EDT) and the colour fields only depend
     # on *sub*: run them on a worker thread WHILE the surface is built here
     # (scipy releases the GIL) — the same numbers, in less time.
@@ -936,7 +943,8 @@ def _vr_terr_surface(lab, colors, dims):
                                return_indices=True)))
     f = gaussian_filter((sub > 0).astype(np.float32),
                         sigma=(_VR_TERR_SIGMA_MM / sz, _VR_TERR_SIGMA_MM / sy,
-                               _VR_TERR_SIGMA_MM / sx))
+                               _VR_TERR_SIGMA_MM / sx),
+                        mode="constant", cval=0.0)
     img = vtkImageData()
     img.SetDimensions(f.shape[2], f.shape[1], f.shape[0])
     img.SetSpacing(sx, sy, sz)

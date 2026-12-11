@@ -68,9 +68,16 @@ def old_vr_terr_surface(lab, colors, dims):
     kx, ky, kz = (max(1, int(_VR_TERR_GRID_MM / d)) for d in (sx, sy, sz))
     sub = lab[z0:z1:kz, y0:y1:ky, x0:x1:kx]
     sx, sy, sz = sx * kx, sy * ky, sz * kz
+    # (2026-12-11: the closed-box fix — zero padding ≥ 3 σ + a zero edge —
+    # applied here too, so this still compares only the speed-ups)
+    pz, py, px = (int(np.ceil(3.0 * _VR_TERR_SIGMA_MM / d)) + 1
+                  for d in (sz, sy, sx))
+    sub = np.pad(sub, ((pz, pz), (py, py), (px, px)))
+    ox, oy, oz = ox - px * sx, oy - py * sy, oz - pz * sz
     f = gaussian_filter((sub > 0).astype(np.float32),
                         sigma=(_VR_TERR_SIGMA_MM / sz, _VR_TERR_SIGMA_MM / sy,
-                               _VR_TERR_SIGMA_MM / sx))
+                               _VR_TERR_SIGMA_MM / sx),
+                        mode="constant", cval=0.0)
     img = vtkImageData()
     img.SetDimensions(f.shape[2], f.shape[1], f.shape[0])
     img.SetSpacing(sx, sy, sz)

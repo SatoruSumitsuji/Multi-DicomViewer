@@ -527,6 +527,14 @@ class CoronaryTree:
         pts, code, idx, code_to_vid = [], [], [], []
         kept = [(vid, v) for vid, v in self.vessels.items()
                 if not getattr(v, "excluded", False)]
+        # A line that does not reach a trunk (LM / LAD / LCX / RCA — 未接続,
+        # or hung on one) has no system: the myocardium nearest it was left
+        # uncoloured — holes in the LV (user 2026-12-11, Draw Point lines
+        # not all connected yet) — and counted in no root. Left out like
+        # 除外: the nearest connected line takes those voxels. (Kept when no
+        # line reaches a trunk — nothing would be assigned then.)
+        if any(self.reaches_root(vid) for vid, _v in kept):
+            kept = [(vid, v) for vid, v in kept if self.reaches_root(vid)]
         for c, (vid, v) in enumerate(kept):
             pts.append(v.points)
             code.append(np.full(v.n, c, int))
@@ -903,6 +911,11 @@ def format_territory_report(tree: CoronaryTree, lvf,
             if getattr(v, "excluded", False)]
     if excl:
         L.append(f"  excluded (Excl.)        : {', '.join(excl)}")
+    c2v0 = set(eng.assignment["code_to_vid"])
+    loose = [short_vessel_name(v.name) for vid, v in tree.vessels.items()
+             if vid not in c2v0 and not getattr(v, "excluded", False)]
+    if loose and c2v0:
+        L.append(f"  not on a trunk (left out): {', '.join(loose)}")
     left = sum(by_role.get(r, 0.0) for r in _LEFT_ROLES)
     if left > 0:
         present = [r for r in _LEFT_ROLES if by_role.get(r)]
