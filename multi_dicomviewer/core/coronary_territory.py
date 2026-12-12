@@ -483,6 +483,18 @@ class CoronaryTree:
                 best = self._nearest_endpoint_to(
                     vid, connected - set(self.descendants(vid)) - {vid})
                 if best is not None and best["dist"] <= snap_tol_mm:
+                    # on a BRANCH's proximal end (its own junction): a
+                    # sibling — on that branch's parent at the same point
+                    # (user 2026-12-12: the two parts of a 端側 cut each
+                    # end to end on the line that touched them)
+                    pv = self.vessels[best["parent"]]
+                    if (pv.role not in ROOT_ROLES and pv.parent is not None
+                            and pv.junction is not None
+                            and pv.parent in connected
+                            and abs(int(best["junction"])
+                                    - self.proximal_idx(best["parent"])) <= 1):
+                        best = dict(best, parent=pv.parent,
+                                    junction=int(pv.junction))
                     if best["end"] == "last":       # near end is distal → flip
                         self.reverse_vessel(vid)
                     v = self.vessels[vid]
@@ -495,6 +507,38 @@ class CoronaryTree:
                     newly.append(vid)
                     changed = True
         return {"connected": newly, "unconnected": list(pending)}
+
+    def end_side_hit(self, tol_mm: float = 5.0, skip=()):
+        """端側 (user 2026-12-12): a line's END within *tol_mm* of the MIDDLE
+        of an UNATTACHED line (a branch with no parent) — at least *tol_mm*
+        along it from both its ends, and neither of its ends within *tol_mm*
+        of that end (that is an ordinary end-to-end). The closest one →
+        (that line's id, its sample index) — to be cut there so the three
+        ends meet; None. *skip*: lines left out (a cut refused)."""
+        ends = [(vid, np.asarray(p, float)) for vid, v in self.vessels.items()
+                if v.n >= 2 for p in (v.points[0], v.points[-1])]
+        best = None
+        for yid, y in self.vessels.items():
+            if (yid in skip or y.role in ROOT_ROLES or y.parent is not None
+                    or y.n < 4):
+                continue
+            P = np.asarray(y.points, float)
+            arc = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(P, axis=0),
+                                                      axis=1))]
+            for xid, E in ends:
+                if xid == yid or self.vessels[xid].parent == yid:
+                    continue
+                if min(np.linalg.norm(E - P[0]),
+                       np.linalg.norm(E - P[-1])) <= tol_mm:
+                    continue
+                d = np.linalg.norm(P - E, axis=1)
+                j = int(np.argmin(d))
+                if (d[j] > tol_mm or arc[j] < tol_mm
+                        or arc[-1] - arc[j] < tol_mm or not 1 <= j <= y.n - 2):
+                    continue
+                if best is None or d[j] < best[0]:
+                    best = (float(d[j]), yid, j)
+        return None if best is None else (best[1], best[2])
 
     def descendants(self, vid: str) -> list[str]:
         """All vessels downstream of ``vid`` (its whole sub-tree, exclusive)."""

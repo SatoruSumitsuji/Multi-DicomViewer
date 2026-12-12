@@ -1260,5 +1260,6 @@
   "Draw Point のグループ：選んだグループ（LAD / LCX / RCA）に点を置きます。同時に選べるのは1つで、選んでいないグループの点は表示しません": "Draw Point group: points are set in the chosen group (LAD / LCX / RCA). Only one can be chosen at a time; the points of the groups not chosen are not shown",
   "Draw Point：右の LAD / LCX / RCA でグループを選び、冠動脈の上をクリックして点を置きます（5 mm SlabMIP の視線上で最も HU 値が高い点）。選んでいないグループの点は表示しません。血管リストに LM の線がなければ、先に No-LM か Draw Line で LM を設定するかを選びます。点はドラッグで移動、右クリックでグループ変更・削除、Ctrl+Z で取り消しです。置き終わったらもう一度押すと確認が出て、Yes で各点から内腔中心線を両方向に延ばします（AoRoute点に近い点から順に。既存の中心線・大動脈・急に太くなる所で停止）。できた線は Coronary Tree タブの血管リストに入るので、幹と親を設定してください": "Draw Point: choose a group with LAD / LCX / RCA on the right and click on a coronary artery to set points (the highest-HU point on the line of sight of the 5 mm slab MIP). The points of the groups not chosen are not shown. Without an LM line in the vessel list you are first asked: No-LM, or set the LM with Draw Line. Drag a point to move it, right-click it to change its group or delete it, Ctrl+Z to undo. When done, press it again: a question appears, and Yes grows a lumen centreline both ways from each point (from the point nearest the AoRoute point; stopping at existing centrelines, the aorta, a sudden widening). The lines go into the Coronary Tree tab's vessel list — set the trunks and parents there",
   "グループを {g} に変更": "Change the group to {g}",
-  "この点を削除": "Delete this point"
+  "この点を削除": "Delete this point",
+  "（端側で接していた {s} 本を分割）": " ({s} line(s) touched end-to-side were split)"
 }

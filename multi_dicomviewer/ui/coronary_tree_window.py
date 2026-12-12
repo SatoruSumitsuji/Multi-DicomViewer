@@ -1614,11 +1614,28 @@ class CoronaryTreeWindow(SnapDock):
                          "ください。血管を右クリック →「役割」で設定できます。"))
             return
         res = self._tree.connect_all(snap_tol_mm=_CONNECT_TOL_MM)
-        bridged = sum(1 for vid in res["connected"]
+        newly = list(res["connected"])
+        # 端側 (user 2026-12-12): a line's end on the MIDDLE of a loose line
+        # → that line cut there (no question, 5 mm) so the three ends meet,
+        # no parent set; whichever of them reaches a trunk takes the other
+        # two (end to end) in the next round
+        n_split = 0
+        while True:
+            k = self._split_end_side()
+            if not k:
+                break
+            n_split += k
+            res = self._tree.connect_all(snap_tol_mm=_CONNECT_TOL_MM)
+            newly += res["connected"]
+        bridged = sum(1 for vid in newly
                       if self._bridge_to_parent(vid) > 0)
         self._populate()
         self.treeChanged.emit()
-        msg = t("{c} 本を接続しました。", c=len(res["connected"]))
+        if n_split:
+            self._push_overlay()
+        msg = t("{c} 本を接続しました。", c=len(newly))
+        if n_split:
+            msg += t("（端側で接していた {s} 本を分割）", s=n_split)
         if bridged:
             msg += t("（{b} 本は合流点まで線を延長）", b=bridged)
         if res["unconnected"]:
@@ -1626,6 +1643,29 @@ class CoronaryTreeWindow(SnapDock):
                      "先に接続するか、右クリックで親を指定）。",
                      u=len(res["unconnected"]))
         self._hint.setText(msg)
+
+    def _split_end_side(self) -> int:
+        """Cut every loose line another line's end touches in its middle
+        (core end_side_hit, 5 mm): no gap at the cut, both parts loose (no
+        parent — set by Connect once one reaches a trunk). The number cut."""
+        tree = self._tree
+        n, skip = 0, set()
+        for _ in range(500):
+            hit = tree.end_side_hit(_CONNECT_TOL_MM, skip=skip)
+            if hit is None:
+                break
+            vid, idx = hit
+            new = self.split_vessel(vid, idx, gap_mm=0.0, quiet=True)
+            tree = self._tree
+            if not new or new not in tree.vessels:
+                skip.add(vid)
+                continue
+            nv = tree.vessels[new]
+            nv.parent = None                     # both parts loose
+            nv.junction = None
+            nv.anchor = None
+            n += 1
+        return n
 
     def _emit_renamed(self) -> None:
         """treeChanged for a NAME-only change (vessel name / FixName / file
@@ -4518,13 +4558,17 @@ class CoronaryTreeWindow(SnapDock):
     #: 「ここで separate」: the gap left between the two lines (mm)
     SPLIT_GAP_MM = 1.5
 
-    def split_vessel(self, vid: str, idx: int, folder: str = "") -> str:
+    def split_vessel(self, vid: str, idx: int, folder: str = "",
+                     gap_mm=None, quiet: bool = False) -> str:
         """「ここで separate」: cut vessel *vid* at its sample *idx* into two
         lines. The proximal part keeps the vessel (name / role / parent /
         file); the distal part becomes a new line named by the next serial
         (NN, its NN.cpr.json next to the original file, else in *folder*),
         attached to the proximal end, taking the side branches beyond the
-        cut. Returns the new vessel id, or "" (with a message)."""
+        cut. Returns the new vessel id, or "" (with a message).
+        *gap_mm*: the gap at the cut (None = SPLIT_GAP_MM); *quiet* (端側
+        in Connect): no message, no folder asked, no refresh."""
+        warn = (lambda _m: None) if quiet else self._warn
         uid = self._bundle_uid(vid)
         if uid is None:
             return ""
@@ -4536,7 +4580,7 @@ class CoronaryTreeWindow(SnapDock):
             return ""
         idx = int(idx)
         if not (1 <= idx <= v.n - 2):
-            self._warn(t("線の端では分離できません。もう少し内側を右クリック"
+            warn(t("線の端では分離できません。もう少し内側を右クリック"
                          "してください。"))
             return ""
         # A CONNECTED line stored distal → proximal: turn it proximal →
@@ -4554,7 +4598,7 @@ class CoronaryTreeWindow(SnapDock):
         arc = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(pts_, axis=0),
                                                   axis=1))]
         s0 = float(arc[idx])
-        half = 0.5 * self.SPLIT_GAP_MM
+        half = 0.5 * (self.SPLIT_GAP_MM if gap_mm is None else float(gap_mm))
         if s0 - half <= arc[0] + 0.5 or s0 + half >= arc[-1] - 0.5:
             half = 0.0                            # no room: a plain cut
 
@@ -4571,13 +4615,15 @@ class CoronaryTreeWindow(SnapDock):
         dist = [Pd] + [c for c, sp in zip(ctrl, pos) if sp > s0 + half
                        and np.linalg.norm(c - Pd) > near]
         if len(prox) < 2 or len(dist) < 2:
-            self._warn(t("分離後の線が短すぎます。もう少し内側を右クリック"
+            warn(t("分離後の線が短すぎます。もう少し内側を右クリック"
                          "してください。"))
             return ""
         path = b["paths"].get(vid, "") or ""
         d0 = os.path.dirname(path) if path else ""
         if not (d0 and os.path.isdir(d0)):
             d0 = folder if folder and os.path.isdir(folder) else ""
+        if not d0 and quiet:
+            return ""
         if not d0:
             d0 = QFileDialog.getExistingDirectory(
                 self, t("分離した線の保存先フォルダ（連番 NN.cpr.json）"),
@@ -4617,6 +4663,8 @@ class CoronaryTreeWindow(SnapDock):
         if self._write_cpr(new_path, self._cpr_file_with(
                 old, dist, b.get("series"), b.get("ct_dir", ""))):
             b["paths"][new_vid] = new_path
+        if quiet:
+            return new_vid
         self._populate()
         self.treeChanged.emit()
         self._push_overlay()
