@@ -58,10 +58,9 @@ class SeedTraceParams:
     fails: int = 2                # Auto-Track runs in a row adding nothing
     dir_seconds: float = 60.0     # per direction
     max_seconds: float = 600.0    # the whole run
-    # a lumen: ≥ bg_hu + min_contrast_hu = 150 HU (user 2026-12-11) — the
-    # same as a click is accepted at (pick_lumen floor_hu), and the
-    # Auto-Track of Draw Point takes it too (自動延長 keeps its 170 HU);
-    # not lower: enhanced myocardium is ~100-150 HU
+    # a lumen: ≥ bg_hu + min_contrast_hu = 150 HU (user 2026-12-11/12) —
+    # the point check of the run and its Auto-Track, as 自動延長 (the same
+    # since 2026-12-12); not lower: enhanced myocardium is ~100-150 HU
     min_contrast_hu: float = 100.0
     bg_hu: float = 50.0
     # a vein met: the line's lumen below its recent lumen by this share of
@@ -103,26 +102,31 @@ def order_by_ao(seeds, ao_root) -> list:
 
 
 def seed_direction(vol, dims, P, bg_hu: float = 50.0,
-                   min_contrast_hu: float = 120.0):
+                   min_contrast_hu: float = 100.0):
     """The vessel's course through *P* (a unit vector, either sense): the
-    direction whose ±1…3 mm stay brightest (the lumen runs both ways), or
-    None when there is no contrast lumen at *P*."""
+    direction whose ±1…6 mm stay brightest (the lumen runs both ways), or
+    None when there is no contrast lumen at *P* (judged on ±1…3 mm).
+
+    ±1…6 mm, not 1…3 (user 2026-12-12): across a THICK vessel (Ø 5-6 mm)
+    ±3 mm is still lumen, so the course was taken ~50° off and a thick
+    RCA's Draw Point did not grow at all."""
     V = ax._Vol(vol, dims)
     P = np.asarray(P, float).reshape(3)
     D = ax._DIRS[ax._DIRS[:, 2] >= 0.0]          # one per ± pair
-    ts = np.array([1.0, 2.0, 3.0])
+    ts = np.arange(1.0, 6.01, 1.0)
     plus = V.sample(P[None, None] + ts[None, :, None] * D[:, None, :])
     minus = V.sample(P[None, None] - ts[None, :, None] * D[:, None, :])
-    score = np.minimum(plus.mean(axis=1), minus.mean(axis=1))
+    score = np.minimum(plus, minus).mean(axis=1)     # the course: ±1…6 mm
     k = int(np.argmax(score))
     hu0 = float(V.sample(P[None])[0])
-    if max(hu0, float(score[k])) - bg_hu < min_contrast_hu:
+    near = np.minimum(plus[:, :3].mean(axis=1), minus[:, :3].mean(axis=1))
+    if max(hu0, float(near.max())) - bg_hu < min_contrast_hu:
         return None
     return D[k] / float(np.linalg.norm(D[k]))
 
 
 def has_lumen(vol, dims, P, bg_hu: float = 50.0,
-              min_contrast_hu: float = 120.0) -> bool:
+              min_contrast_hu: float = 100.0) -> bool:
     """A contrast lumen at *P* (Draw Point: the click is refused if not)."""
     return seed_direction(vol, dims, P, bg_hu, min_contrast_hu) is not None
 
@@ -133,21 +137,19 @@ def _ball(radius_mm: float, step_mm: float) -> np.ndarray:
     return g[np.linalg.norm(g, axis=1) <= radius_mm + 1e-6]
 
 
-def pick_lumen(vol, dims, P, n, radius_mm: float = 1.5,
-               depth_mm: float = 4.0, floor_hu: float = 150.0,
-               cavity_frac: float = 0.8):
-    """Draw Point's click (user 2026-12-11): the lumen centre the click
-    meant, or None when there is no lumen there.
+def pick_lumen(vol, dims, P, n, radius_mm: float = 0.5,
+               depth_mm: float = 0.5, floor_hu: float = 50.0):
+    """Draw Point's click (user 2026-12-12): the HIGHEST-HU point of the
+    cylinder round the click — radius *radius_mm* in the shown plane,
+    ±*depth_mm* along its normal (half the slab MIP thickness, the depth
+    the MIP shows) — taken as the point as it is (no centring; the user
+    clicks a point clearly brighter than its surroundings, so one below
+    150 HU is taken too; no chamber check: a chamber / the aorta is not
+    clicked). Ties go to the point nearest the click. None only when the
+    brightest is no brighter than the fixed background (*floor_hu*, fat /
+    air) or outside the volume.
 
-    *P* is the clicked point on the shown plane, *n* its normal. The
-    brightest point within *radius_mm* of the click in the plane (the
-    cursor is on the vessel's width, not exactly on its centre) and
-    *depth_mm* along the normal (the slab MIP hides the depth) is taken —
-    nearer the click wins a near-tie — then centred on the lumen (the
-    centroid of the bright voxels around it). A vessel running IN the
-    plane is fine (the old snap refused it as "too wide"); only a
-    chamber-sized bright space (more than *cavity_frac* of a 5 mm ball
-    bright) or nothing as bright as *floor_hu* gives None."""
+    *P* is the clicked point on the shown plane, *n* its normal."""
     V = ax._Vol(vol, dims)
     P = np.asarray(P, float).reshape(3)
     n = np.asarray(n, float).reshape(3)
@@ -160,42 +162,55 @@ def pick_lumen(vol, dims, P, n, radius_mm: float = 1.5,
     u = a - float(np.dot(a, n)) * n
     u /= float(np.linalg.norm(u))
     w = np.cross(n, u)
-    st = 0.25
+    st = 0.125
     r = np.arange(-radius_mm, radius_mm + 1e-6, st)
     A, B = np.meshgrid(r, r, indexing="ij")
     keep = np.hypot(A, B) <= radius_mm + 1e-6
     A, B = A[keep], B[keep]
-    D = np.arange(-depth_mm, depth_mm + 1e-6, st)
+    depth_mm = max(0.0, float(depth_mm))
+    D = np.arange(-depth_mm, depth_mm + 1e-6, 0.25)
+    if not len(D):
+        D = np.zeros(1)
     inpl = A[:, None] * u[None] + B[:, None] * w[None]       # (M, 3)
     pts = (P[None, None] + inpl[:, None, :]
            + D[None, :, None] * n[None, None, :]).reshape(-1, 3)
+    ok = np.array([V.inside(q) for q in pts])
+    if not ok.any():
+        return None
     hu = V.sample(pts)
-    dist = np.hypot(A, B)[:, None] + 0.0 * D[None, :]       # (M, K)
-    score = (hu - 25.0 * dist.reshape(-1)
-             - 5.0 * np.abs(D[None, :] + 0.0 * dist).reshape(-1))
+    dist = (np.hypot(A, B)[:, None] + 0.0 * D[None, :]).reshape(-1)
+    dep = (0.0 * A[:, None] + np.abs(D)[None, :]).reshape(-1)
+    # the highest HU; a tie (within 1 HU) → nearest the click
+    score = np.where(ok, hu - 1.0 * dist - 0.25 * dep, -np.inf)
     k = int(np.argmax(score))
-    if float(hu[k]) < floor_hu:
-        k = int(np.argmax(hu))                   # a near-tie lost to distance
-        if float(hu[k]) < floor_hu:
-            return None
-    Q = pts[k].copy()
-    ball = _ball(2.0, 0.25)
-    thr = floor_hu
-    for _ in range(3):                           # centred on the lumen
-        s = V.sample(Q[None] + ball)
-        thr = max(floor_hu, 0.5 * float(s.max()))
-        wt = np.clip(s - thr, 0.0, None)
-        if float(wt.sum()) <= 1e-9:
-            break
-        Qn = Q + (wt[:, None] * ball).sum(0) / float(wt.sum())
-        if float(V.sample(Qn[None])[0]) < floor_hu:
-            break
-        Q = Qn
-    big = _ball(5.0, 0.5)
-    frac = float(np.mean(V.sample(Q[None] + big) >= thr))
-    if frac > cavity_frac:
-        return None                              # a chamber / the aorta
-    return Q
+    if float(hu[k]) <= floor_hu:
+        return None
+    return pts[k].copy()
+
+
+def _stop_info(lg) -> dict:
+    """Why an Auto-Track run of Draw Point ended, in numbers (for
+    drawpoint_log.json, user 2026-12-12; no patient data): the last step's
+    event, the radius found / the running radius / the limit, the lumen
+    and threshold HU, the stop section's regions and why each was not
+    taken (chamber / big with radius and area …)."""
+    steps = [e for e in (lg or []) if e.get("line") == 0 and "step" in e]
+    head = next((e for e in (lg or []) if "start" in e and "lumen" in e),
+                {})
+    if not steps:
+        return {"steps": 0, "lumen0": head.get("lumen"),
+                "r0": head.get("r0")}
+    e = steps[-1]
+    out = {"steps": len(steps), "event": e.get("event", ""),
+           "why": e.get("why", ""), "rn": e.get("rn"), "r": e.get("r"),
+           "limit": e.get("limit"), "lumen": e.get("lumen"),
+           "thr": e.get("thr"), "regions": e.get("regions"),
+           "lumen0": head.get("lumen"), "r0": head.get("r0")}
+    rej = [{k: x.get(k) for k in ("why", "r", "hu", "area", "off_mm", "ang")
+            if x.get(k) is not None} for x in e.get("rejected", [])[:6]]
+    if rej:
+        out["rejected"] = rej
+    return {k: v for k, v in out.items() if v not in (None, "")}
 
 
 def _arc(P) -> float:
@@ -288,6 +303,7 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
         base = [P - prm.ctrl_mm * s, P]
         guided_q = None
         dark = {"n": 0, "ref": None}
+        info: dict = {}
         while True:
             if stopped():
                 stop = out.stop
@@ -391,6 +407,7 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
                 guided_q = None
                 continue
             st = res.stop if res is not None else "error"
+            info = _stop_info(lg)                # (log, user 2026-12-12)
             if st == "cancel" and (time.monotonic() - t_dir) \
                     > prm.dir_seconds:
                 st = "time"
@@ -411,6 +428,7 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
                 stop = st or "lumen"
                 break
             guided_q = q                 # once more from the stop section
+        infos.append(info)
         return added, through, stop
 
     for i in out.order:
@@ -430,15 +448,18 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
             used.add(i)
             continue
         used.add(i)
+        infos: list = []
         a, thr_a, st_a = grow(i, P, s, [])
         half = [P] + a
         b, thr_b, st_b = grow(i, P, -s, half)
+        inf_a, inf_b = (infos + [{}, {}])[:2]
         ctrl = np.asarray(list(reversed(b)) + [P] + a, float)
         if ao_root is not None and len(ctrl) >= 2:
             A = np.asarray(ao_root, float)
             if np.linalg.norm(ctrl[-1] - A) < np.linalg.norm(ctrl[0] - A):
                 ctrl = ctrl[::-1].copy()
                 st_a, st_b = st_b, st_a
+                inf_a, inf_b = inf_b, inf_a
         if len(ctrl) < 2:
             out.skipped.append((i, "short"))
             continue
@@ -447,7 +468,8 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
                                   stops=(st_b, st_a)))
         out.log.append({"seed": i, "pts": int(len(ctrl)),
                         "mm": round(_arc(ctrl), 1), "stops": [st_b, st_a],
-                        "through": thr_a + thr_b})
+                        "through": thr_a + thr_b,
+                        "detail": [inf_b, inf_a]})
     return out
 
 

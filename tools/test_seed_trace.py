@@ -139,7 +139,7 @@ res4 = st.trace_from_seeds(vol, dims, seeds, ao_root=AO,
 check("cancel stops at once", res4.stop == "cancel" and not res4.lines)
 
 # a FAINT vessel (160 HU: 150-170, user 2026-12-11): Draw Point takes a
-# lumen from 150 HU (as a click is accepted) — 自動延長 keeps 170 HU
+# lumen from 150 HU — and 自動延長 too since 2026-12-12
 from multi_dicomviewer.core import cpr_autoextend as ax  # noqa: E402
 
 vol[:] = 0.0
@@ -147,11 +147,17 @@ faint = np.stack([20.0 + 40 * s, 40.0 + 6 * np.sin(np.pi * s),
                   35.0 + 10 * s], -1)
 tube(faint, 1.6, hu=160.0)
 prm = st.SeedTraceParams()
-check("Draw Point lumen = 150 HU (bg 50 + 100), the click floor too",
+check("Draw Point and 自動延長: the same lumen floor, 150 HU (bg 50 + 100)",
       prm.bg_hu + prm.min_contrast_hu == 150.0
-      and st.pick_lumen.__defaults__[2] == 150.0)
-check("自動延長 unchanged (170 HU)",
-      ax.ExtendParams().bg_hu + ax.ExtendParams().min_contrast_hu == 170.0)
+      and ax.ExtendParams().bg_hu + ax.ExtendParams().min_contrast_hu
+      == 150.0)
+E = ax.ExtendParams()
+check("Auto-Track (user 2026-12-12): section disc 5 mm, jump ×1.7 (kept), "
+      "chamber r 5 mm / π·5², thin r 0.5 mm (peak too)",
+      E.search_mm == 5.0 and E.radius_jump == 1.7
+      and E.chamber_radius_mm == 5.0
+      and abs(E.chamber_area_mm2 - np.pi * 25) < 1e-6
+      and E.min_radius_mm == 0.5 and E.peak_min_radius_mm == 0.5)
 r5 = st.trace_from_seeds(vol, dims, [faint[20]])
 ln = r5.lines[0] if r5.lines else None
 span = (float(np.linalg.norm(ln.ctrl[0] - ln.ctrl[-1])) if ln is not None
@@ -163,6 +169,60 @@ r6 = st.trace_from_seeds(vol, dims, [faint[20]],
                          prm=st.SeedTraceParams(min_contrast_hu=120.0))
 check("… (at the old 170 HU it was refused as no lumen)",
       (0, "no-lumen") in r6.skipped and not r6.lines, r6.skipped)
+# ---- the click (user 2026-12-12): the highest HU of the r 0.5 mm cylinder
+# as deep as the slab; below 150 HU taken; fat refused; no chamber check
+vol[:] = -50.0
+nrm = np.array([0.0, 0.0, 1.0])
+C0 = np.array([40.0, 40.0, 30.0])
+vol[int(30 / H), int(40 / H), 81] = 120.0             # x 40.5: 0.5 mm
+vol[int(30 / H), int(40 / H), 83] = 300.0             # x 41.5: 1.5 mm
+q = st.pick_lumen(vol, dims, C0, nrm, radius_mm=0.5, depth_mm=0.5)
+check("click: the highest HU within r 0.5 mm (a 120 HU point taken; the "
+      "300 HU 1 mm away is outside)",
+      q is not None and abs(q[0] - 40.5) < 0.15 and abs(q[1] - 40.0) < 0.15,
+      q)
+vol[int(32 / H), int(40 / H), int(40 / H)] = 250.0     # 2 mm deep
+q1 = st.pick_lumen(vol, dims, C0, nrm, radius_mm=0.5, depth_mm=0.5)
+q2 = st.pick_lumen(vol, dims, C0, nrm, radius_mm=0.5, depth_mm=2.5)
+check("… as deep as the slab: thin misses the point 2 mm deep, a 5 mm "
+      "slab (±2.5) takes it",
+      q1 is not None and abs(q1[2] - 30.0) < 0.6
+      and q2 is not None and abs(q2[2] - 32.0) < 0.3, (q1, q2))
+vol[:] = -50.0
+check("… fat only (≤ 50 HU): None",
+      st.pick_lumen(vol, dims, C0, nrm) is None)
+vol[:] = 400.0
+check("… inside a big bright space: taken (no chamber check any more)",
+      st.pick_lumen(vol, dims, C0, nrm) is not None)
+
+# ---- a THICK curved vessel (r 2.8 mm, oblique cuts reach the old 5 mm disc
+# edge as a 'chamber'): Draw Point follows it (user 2026-12-12 RCA)
+vol[:] = -50.0
+thick = np.stack([15.0 + 45 * s, 30.0 + 22 * np.sin(np.pi * s),
+                  20.0 + 25 * s], -1)
+tube(thick, 2.8, hu=380.0)
+tg = thick[21] - thick[19]
+tg /= np.linalg.norm(tg)
+offs = []
+for kk in (10, 20, 30):
+    dd = st.seed_direction(vol, dims, thick[kk])
+    t2 = thick[kk + 1] - thick[kk - 1]
+    t2 /= np.linalg.norm(t2)
+    offs.append(np.degrees(np.arccos(min(1.0, abs(float(dd @ t2))))))
+check("the course at a thick vessel's point: along it (±1…6 mm; ±1…3 mm "
+      "took it ~50° off)", max(offs) < 30.0, offs)
+r7 = st.trace_from_seeds(vol, dims, [thick[20]])
+L7 = r7.lines[0] if r7.lines else None
+span7 = (float(np.linalg.norm(L7.ctrl[0] - L7.ctrl[-1])) if L7 is not None
+         else 0.0)
+check("a thick curved vessel (Ø 5.6 mm): grown both ways, not stopped as "
+      "'widening'", L7 is not None and span7 > 40.0
+      and "widening" not in L7.stops,
+      (span7, L7.stops if L7 is not None else None))
+det = [e for e in r7.log if "detail" in e]
+check("… the log tells each end's stop in numbers (detail per end)",
+      det and len(det[0]["detail"]) == 2
+      and all("steps" in x for x in det[0]["detail"]), det[:1])
 print("ALL PASS" if not fails else f"{len(fails)} FAIL: {fails}")
 sys.stdout.flush()
 os._exit(1 if fails else 0)

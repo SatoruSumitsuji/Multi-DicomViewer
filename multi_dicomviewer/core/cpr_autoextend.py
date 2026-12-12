@@ -73,7 +73,9 @@ class ExtendParams:
     conn_frac: float = 0.4         # "connected": the segment's 0.75 mm
     #                                running mean ≥ bg + f·(lumen − bg)
     dir_mm: float = 3.0            # course = the line's last dir_mm vector
-    search_mm: float = 5.0         # search radius in the section
+    search_mm: float = 5.0         # search radius in the section (7 mm
+    #                                tried 2026-12-12: neighbours came in —
+    #                                a small OM lost, centres off)
     grid_mm: float = 0.25
     max_ang_deg: float = 75.0      # a region further off the course: ignored
     start_ray_deg: float = 120.0   # trunk start: sideways lumen up to this
@@ -86,10 +88,18 @@ class ExtendParams:
     wide_ratio: float = 1.25       # "clearly wider" (radius ratio)
     straight_gap_deg: float = 20.0  # "clearly straighter" (angle gap)
     straight_max_deg: float = 30.0  # … and itself within this of the course
-    min_radius_mm: float = 0.6     # thinner → stop
+    min_radius_mm: float = 0.5     # thinner → stop (0.6 → 0.5, 2026-12-12)
     branch_min_radius_mm: float = 0.75
     max_radius_mm: float = 3.5     # wider → a chamber / the aorta → stop
     radius_jump: float = 1.7       # sudden widening (× running radius) → stop
+    #                                (≥ 2 tried 2026-12-12: a vessel beside
+    #                                the myocardium drifted into it)
+    # a region of the section counted as a CHAMBER: touching the disc edge
+    # with an inscribed radius ≥ chamber_radius_mm, or larger than
+    # chamber_area_mm2 (2.5 mm / π·4² → 5 mm / π·5², user 2026-12-12: a
+    # thick RCA stopped as a chamber at once)
+    chamber_radius_mm: float = 5.0
+    chamber_area_mm2: float = float(np.pi * 25.0)
     bg_hu: float = 50.0            # background HU (fixed; ≤ this = not lumen)
     ask_at_fork: bool = True       # trunk: ≥ 2 lumens in the section → stop
     #                                and let the user choose (no auto choice)
@@ -154,7 +164,7 @@ class ExtendParams:
     peak_w_ang: float = 0.25
     peak_w_round: float = 0.25
     peak_min_closed: float = 0.55    # rays that drop to half-max (fraction)
-    peak_min_radius_mm: float = 0.45
+    peak_min_radius_mm: float = 0.5   # (as min_radius_mm, 2026-12-12)
     peak_max_radius_mm: float = 2.5
     round_frac: float = 0.25
     round_max_ratio: float = 1.6
@@ -162,7 +172,9 @@ class ExtendParams:
     round_max_ang: float = 45.0
     hu_frac: float = 0.6           # region mean HU ≥ bg + f·(lumen − bg)
     bridge_frac: float = 0.25      # bridged gap's weakest ≥ bg + f·contrast
-    min_contrast_hu: float = 120.0  # lumen − background must exceed this
+    # lumen − background must exceed this: 100 → a lumen ≥ 150 HU, the
+    # same for 自動延長 and Draw Point (user 2026-12-12; was 120 / 170 HU)
+    min_contrast_hu: float = 100.0
     traced_mm: float = 1.5         # a region this close to a traced line
     max_len_mm: float = 160.0      # per line
     max_total_mm: float = 600.0    # all lines together
@@ -287,7 +299,7 @@ def _r3(a):
 
 
 def _regions(V, Q, d, thr, R=5.0, h=0.25, lo=None, cap=None, hi=None,
-             bg=None, centre="wide"):
+             bg=None, centre="wide", big_r=2.5, big_area=None):
     """Lumen regions of the section ⟂ *d* at *Q* (disc radius *R*):
     [{c (world), r (inscribed radius), hu, big, area}]. A region holding
     two vessels (merged near a carina) gives one entry per vessel.
@@ -318,7 +330,8 @@ def _regions(V, Q, d, thr, R=5.0, h=0.25, lo=None, cap=None, hi=None,
         edt = ndimage.distance_transform_edt(np.pad(comp, 1))[1:-1, 1:-1] * h
         emax = float(edt.max())
         touch = bool((comp & edge).any())
-        big = (touch and emax >= 2.5) or area > np.pi * 16.0
+        big = ((touch and emax >= big_r)
+               or area > (np.pi * 16.0 if big_area is None else big_area))
         # inscribed-circle peaks (≥ 55 % of the deepest), non-max suppressed
         k = max(3, int(round(1.0 / h)) * 2 + 1)
         mx = ndimage.maximum_filter(edt, size=k)
@@ -677,7 +690,8 @@ class _Tracer:
         Q = P + s * d
         self.last_Q = Q                # the section searched (log / view)
         regs = _regions(self.V, Q, d, thr, prm.search_mm, prm.grid_mm,
-                        **self._cw(lumen))
+                        big_r=prm.chamber_radius_mm,
+                        big_area=prm.chamber_area_mm2, **self._cw(lumen))
         out, chamber, n_tr = [], False, 0
         hu_min = self.bg + prm.hu_frac * (lumen - self.bg)
         conn = self._conn(lumen)
@@ -836,7 +850,9 @@ class _Tracer:
         prm = self.p
         Q = P + prm.step_mm * d
         lo = self.bg + prm.round_frac * (lumen - self.bg)
-        regs = _regions(self.V, Q, d, lo, prm.search_mm, prm.grid_mm)
+        regs = _regions(self.V, Q, d, lo, prm.search_mm, prm.grid_mm,
+                        big_r=prm.chamber_radius_mm,
+                        big_area=prm.chamber_area_mm2)
         loose = self.bg + 0.5 * prm.round_frac * (lumen - self.bg)
         out = []
         for g in sorted(regs, key=lambda x: np.linalg.norm(x["c"] - Q)):
@@ -1221,6 +1237,9 @@ class _Tracer:
             if rn > prm.max_radius_mm or rn > prm.radius_jump * max(r, 0.8):
                 stop = "widening"
                 rec["event"] = "widens"
+                rec["rn"] = round(float(rn), 2)    # (log, 2026-12-12)
+                rec["why"] = ("max radius" if rn > prm.max_radius_mm
+                              else "radius jump")
                 rec["limit"] = round(min(prm.max_radius_mm,
                                          prm.radius_jump * max(r, 0.8)), 2)
                 self.log.append(rec)
@@ -1229,6 +1248,7 @@ class _Tracer:
                      else prm.min_radius_mm):
                 stop = "thin"
                 rec["event"] = "too thin"
+                rec["rn"] = round(float(rn), 2)
                 rec["limit"] = prm.min_radius_mm
                 self.log.append(rec)
                 break

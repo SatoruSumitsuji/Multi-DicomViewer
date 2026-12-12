@@ -143,8 +143,8 @@ order = [lay.itemAt(i).widget() for i in range(lay.count())]
 i_ao = order.index(v._coro_ao_btn2)
 check("row: AoRoute設定, Draw Line, Draw Point",
       order[i_ao + 1] is v._cpr_draw_btn and order[i_ao + 2] is v._cpr_pt_btn
-      and v._cpr_draw_btn.text() == "Draw Line"
-      and v._cpr_pt_btn.text() == "Draw Point")
+      and getattr(v._cpr_draw_btn, "_full_text", v._cpr_draw_btn.text()) == "Draw Line"
+      and getattr(v._cpr_pt_btn, "_full_text", v._cpr_pt_btn.text()) == "Draw Point")
 check("no AoRoute点: both Draw greyed, nothing armed",
       not v._cpr_draw_btn.isEnabled() and not v._cpr_pt_btn.isEnabled()
       and not getattr(v, "_coronary_mpr_pending", False))
@@ -209,9 +209,10 @@ app.processEvents()
 pts = v._seed_pts_get()
 dcl = (float(np.min(np.linalg.norm(trunk - pts[-1], axis=1)))
        if len(pts) == 3 else None)
-check("first click beside the centre / off the depth: the point set, "
-      "centred on the lumen", len(pts) == 3 and not ASK["warn"]
-      and dcl is not None and dcl < 0.6, (len(pts), dcl, ASK["warn"]))
+check("first click beside the centre / off the depth: the point set "
+      "in the lumen (the highest HU of the r 0.5 mm cylinder as deep as "
+      "the slab)", len(pts) == 3 and not ASK["warn"]
+      and dcl is not None and dcl < 1.6, (len(pts), dcl, ASK["warn"]))
 v._undo_last()                                   # (back to 2 points)
 v.sync_center_on(P2)
 app.processEvents()

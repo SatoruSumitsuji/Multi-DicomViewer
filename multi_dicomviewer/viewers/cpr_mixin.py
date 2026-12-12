@@ -6520,12 +6520,10 @@ class CPRMixin:
             return None
 
     def _seed_pick(self, which, sx, sy):
-        """The lumen centre the click meant (core pick_lumen: the brightest
-        within 1.5 mm of the cursor in the plane and 4 mm along the normal —
-        the slab MIP depth —, centred on the lumen), None when no lumen.
-        (Was the MPR lumen snap, which refused a vessel running IN the
-        plane as "too wide": the first click often failed, user
-        2026-12-11.)"""
+        """The Draw Point the click meant (core pick_lumen, user
+        2026-12-12): the highest-HU point of the cylinder of radius 0.5 mm
+        round the cursor, as deep as the pane's slab MIP (±half its
+        thickness; thin: ±0.5 mm). None only for fat / air (≤ 50 HU)."""
         from multi_dicomviewer.core.coronary_seedtrace import pick_lumen
         P = self._seed_raw(which, sx, sy)
         vol = getattr(self, "_vol", None)
@@ -6534,7 +6532,13 @@ class CPRMixin:
             return None
         try:
             _u, _v, n = self._axes_for(which)
-            Q = pick_lumen(vol, dims, P, n)
+            try:
+                th = float((getattr(self, "_thick", None) or {}).get(
+                    which, 0.0) or 0.0)
+            except Exception:                            # noqa: BLE001
+                th = 0.0
+            Q = pick_lumen(vol, dims, P, n, radius_mm=0.5,
+                           depth_mm=max(0.5, 0.5 * th))
         except Exception:                                # noqa: BLE001
             return None
         return None if Q is None else np.asarray(Q, float)
