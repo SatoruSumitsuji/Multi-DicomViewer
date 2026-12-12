@@ -2,9 +2,9 @@
 vessels (user 2026-12-11).
 
 The user clicks points on the coronaries (5 mm slab MIP, the brightest
-point on the line of sight); then, for each point in turn — the one
-nearest the AoRoute点 (the aortic root) first, so the order is the same
-whatever order the points were set in — a centreline is grown from it in
+point on the line of sight); then, for each point in turn — in the order
+they were set (user 2026-12-13; it was nearest the AoRoute点 first) — a
+centreline is grown from it in
 BOTH directions with the CPR Auto-Track (core.cpr_autoextend, as 自動延長).
 Which end is proximal is not decided here: the user sets the trunks and
 the parents afterwards (the Coronary Tree tab), and that orients them.
@@ -268,7 +268,8 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
     prm = prm or SeedTraceParams()
     S = [np.asarray(p, float).reshape(3) for p in seeds]
     out = SeedTraceResult()
-    out.order = order_by_ao(S, ao_root)
+    # the order the points were set in (user 2026-12-13)
+    out.order = list(range(len(S)))
     t0 = time.monotonic()
     space = _Space(epi, prm, ao_root)
     existing = [np.asarray(L, float).reshape(-1, 3) for L in lines or []

@@ -54,6 +54,22 @@ def normalize_role(role):
     return ROLE_ALIASES.get(role, role)
 
 
+#: Draw Point groups (user 2026-12-13); "" = なし
+SEED_GROUPS = ("LAD", "LCX", "RCA")
+
+
+def seed_group_of(val) -> str:
+    """A saved seed_group value → "LAD" / "LCX" / "RCA" or "" (なし)."""
+    return val if val in SEED_GROUPS else ""
+
+
+def seed_group_common(groups) -> str:
+    """The group of a line from its points' groups: the one group when all
+    are the same, else "" (なし: mixed, or none)."""
+    gs = {seed_group_of(g) for g in groups or []}
+    return gs.pop() if len(gs) == 1 else ""
+
+
 @dataclass
 class Vessel:
     """One coronary centreline. ``points`` (M,3) world-mm run proximal→distal."""
@@ -79,6 +95,10 @@ class Vessel:
     #: Coronary Tree list columns DetailName / FixName (→ file name on rename)
     detail_name: str = ""
     fix_name: str = ""
+    #: Draw Point group (user 2026-12-13): "LAD" / "LCX" / "RCA" when every
+    #: point the line was grown from was of that group, "" = なし (mixed
+    #: groups, or a line not from Draw Point)
+    seed_group: str = ""
     #: hand-placed points the auto trace came from (undo of 一括AutoTrace)
     ctrl_manual: np.ndarray | None = None
     #: the connection point ON THE PARENT (3-D, mm) — set when connected
@@ -733,6 +753,8 @@ class CoronaryTree:
                 d["detail_name"] = v.detail_name
             if v.fix_name:
                 d["fix_name"] = v.fix_name
+            if v.seed_group:
+                d["seed_group"] = v.seed_group
             if v.ctrl_manual is not None:
                 d["ctrl_manual"] = np.asarray(v.ctrl_manual, float).round(4).tolist()
             if v.draw_mode:
@@ -777,6 +799,7 @@ class CoronaryTree:
                 excluded=bool(d.get("territory_excluded", False)),
                 detail_name=str(d.get("detail_name", "") or ""),
                 fix_name=str(d.get("fix_name", "") or ""),
+                seed_group=seed_group_of(d.get("seed_group")),
                 ctrl_manual=(np.asarray(d["ctrl_manual"], float)
                              if d.get("ctrl_manual") else None),
                 draw_mode=(d.get("draw_mode")

@@ -45,7 +45,8 @@ from multi_dicomviewer.core import settings as settings_mod
 from multi_dicomviewer.core import territory_file as territory_file_mod
 from multi_dicomviewer.core.centerline import CenterLine
 from multi_dicomviewer.core.coronary_territory import (
-    ROOT_ROLES, CoronaryTree, format_territory_report, short_vessel_name)
+    ROOT_ROLES, SEED_GROUPS, CoronaryTree, format_territory_report,
+    seed_group_common, seed_group_of, short_vessel_name)
 from multi_dicomviewer.core.lv_function import LVFunction
 from multi_dicomviewer.i18n import t
 from multi_dicomviewer.ui.snap_dock import SnapDock
@@ -128,6 +129,8 @@ TARGET_COLOR = "#ea9999"
 _UID_ROLE = Qt.ItemDataRole.UserRole          # vessel vid on an item (None on a group)
 _CTUID_ROLE = Qt.ItemDataRole.UserRole + 1    # source-CT UID on every item
 _GRP_ROLE = Qt.ItemDataRole.UserRole + 2      # CT-group header → its UID
+#: a 「未接続」 Draw Point group header → "LAD" / "LCX" / "RCA" / "-" (なし)
+_SGRP_ROLE = Qt.ItemDataRole.UserRole + 3
 #: Centreline resample step (mm) when rebuilding a .cpr.json's control points —
 #: dense enough for a coronary vessel; territory granularity, not correctness.
 _CPR_STEP_MM = 0.5
@@ -1132,6 +1135,8 @@ class CoronaryTreeWindow(SnapDock):
                 out["batch_pending"] = True
         if getattr(v, "recentred", None):        # 中心点補正 record
             out["recentred"] = [bool(x) for x in v.recentred]
+        if getattr(v, "seed_group", ""):         # Draw Point group
+            out["seed_group"] = v.seed_group
         return out
 
     def _show_confirmed(self, vids) -> None:
@@ -1813,6 +1818,8 @@ class CoronaryTreeWindow(SnapDock):
         v.fin_traced = bool(data.get("fin_traced"))
         v.auto_ext = bool(data.get("auto_ext"))      # 状況 △
         v.excluded = bool(data.get("territory_excluded"))
+        # Draw Point group (user 2026-12-13): the file is the record
+        v.seed_group = seed_group_of(data.get("seed_group"))
         # Draw(範囲内) / (延長): the file is the record (側枝抽出 clears pending)
         md = data.get("draw_mode")
         v.draw_mode = md if md in ("range", "extend") else ""
@@ -1971,6 +1978,9 @@ class CoronaryTreeWindow(SnapDock):
         g = it.data(0, _GRP_ROLE)
         if g is not None:
             return ("g", g)
+        sg = it.data(0, _SGRP_ROLE)
+        if sg:
+            return ("s", ct, sg)
         return ("l", ct)
 
     def _walk_rows(self):
@@ -2061,9 +2071,34 @@ class CoronaryTreeWindow(SnapDock):
                 # with their own lines below them (user 2026-11-26: a
                 # separate / Auto-Track branch hung on an unconnected line
                 # was missing from the list)
-                for vid in tree.vessels:
-                    if vid in loose:
+                # by Draw Point group (user 2026-12-13): LAD / LCX / RCA /
+                # なし, once any loose line has a group
+                order = [vid for vid in tree.vessels if vid in loose]
+                by_g: dict = {}
+                for vid in order:
+                    by_g.setdefault(tree.vessels[vid].seed_group or "-",
+                                    []).append(vid)
+                if set(by_g) == {"-"}:
+                    for vid in order:
                         add_recursive(vid, lg)
+                else:
+                    for g in (*SEED_GROUPS, "-"):
+                        if g not in by_g:
+                            continue
+                        sh = QTreeWidgetItem([t("{g}（{n}）", g=(
+                            g if g != "-" else t("なし")), n=len(by_g[g]))])
+                        sh.setData(0, _CTUID_ROLE, uid)
+                        sh.setData(0, _SGRP_ROLE, g)
+                        sh.setForeground(0, QColor(ROOT_COLORS.get(
+                            g, "#666666")))
+                        sf = sh.font(0); sf.setBold(True); sh.setFont(0, sf)
+                        sh.setToolTip(0, t("Draw Point の点のグループ（混在・"
+                                           "Draw Point 以外の線は「なし」）。"
+                                           "線の右クリック ▸ グループ で変更"))
+                        lg.addChild(sh)
+                        sh.setFirstColumnSpanned(True)
+                        for vid in by_g[g]:
+                            add_recursive(vid, sh)
         self._active_uid = saved_active
         self._tree_w.expandAll()
         folded = getattr(self, "_collapsed_keys", set())
@@ -3991,7 +4026,21 @@ class CoronaryTreeWindow(SnapDock):
         a_man = menu.addAction(t("手動の点に戻す"))
         a_man.setEnabled(any(self._tree.vessels[x].ctrl_manual is not None
                              for x in sel))
+        # グループ (user 2026-12-13): the Draw Point group of the lines
+        grp_menu = menu.addMenu(t("グループ ({n}本)", n=len(sel)))
+        grp_acts = {}
+        cur_g = {self._tree.vessels[x].seed_group for x in sel
+                 if x in self._tree.vessels}
+        for g in (*SEED_GROUPS, ""):
+            a = grp_menu.addAction(g or t("なし"))
+            a.setCheckable(True)
+            a.setChecked(cur_g == {g})
+            grp_acts[a] = g
+        grp_menu.setEnabled(bool(sel))
         chosen = menu.exec(self._tree_w.viewport().mapToGlobal(pos))
+        if chosen in grp_acts:
+            self.set_seed_group(sel, grp_acts[chosen])
+            return
         if chosen is a_sel and vid is not None:
             self.select_row(vid)
             return
@@ -4645,6 +4694,7 @@ class CoronaryTreeWindow(SnapDock):
         nv = tree.add_vessel(new_vid, name, "branch", dpts,
                              ctrl=np.asarray(dist, float))
         nv.auto_traced = bool(v.auto_traced)
+        nv.seed_group = getattr(v, "seed_group", "")   # both keep the group
         nv.parent = vid
         nv.junction = int(v.n - 1)               # at the proximal part's end
         for c in movers:
@@ -4660,8 +4710,11 @@ class CoronaryTreeWindow(SnapDock):
         old = self._read_cpr(path) if path else None
         if path and old is not None:
             self._write_cpr(path, self._cpr_file_with(old, prox))
-        if self._write_cpr(new_path, self._cpr_file_with(
-                old, dist, b.get("series"), b.get("ct_dir", ""))):
+        nd_new = self._cpr_file_with(old, dist, b.get("series"),
+                                     b.get("ct_dir", ""))
+        if nv.seed_group:
+            nd_new["seed_group"] = nv.seed_group
+        if self._write_cpr(new_path, nd_new):
             b["paths"][new_vid] = new_path
         if quiet:
             return new_vid
@@ -4748,6 +4801,9 @@ class CoronaryTreeWindow(SnapDock):
                                                            axis=1)))
             tree._set_anchor(c)
         vk.auto_traced = bool(vk.auto_traced and vd.auto_traced)
+        # the same group → kept, different → なし (user 2026-12-13)
+        if vk.seed_group != vd.seed_group:
+            vk.seed_group = ""
         vk.fin_traced = False
         vk.ctrl_manual = None
         tree.vessels.pop(d, None)
@@ -4757,7 +4813,12 @@ class CoronaryTreeWindow(SnapDock):
         if pk:
             old = self._read_cpr(pk)
             if old is not None:
-                self._write_cpr(pk, self._cpr_file_with(old, merged))
+                nd = self._cpr_file_with(old, merged)
+                if vk.seed_group:
+                    nd["seed_group"] = vk.seed_group
+                else:
+                    nd.pop("seed_group", None)
+                self._write_cpr(pk, nd)
         if pd_ and os.path.isfile(pd_):
             try:                                  # keep it, out of the folder
                 mdir = os.path.join(os.path.dirname(pd_), "_merged")
@@ -4999,12 +5060,14 @@ class CoronaryTreeWindow(SnapDock):
         return out
 
     def install_seed_lines(self, lines, folder: str, series=None,
-                           src_dir: str = "") -> dict:
+                           src_dir: str = "", groups=None) -> dict:
         """Draw Point (user 2026-12-11): the grown centrelines
         (core.coronary_seedtrace.SeedLine) ADDED to the active CT's tree,
         each its own NN.cpr.json in *folder* (auto_traced), unconnected —
         the user sets the trunks (LM / LAD / LCX / RCA) and the parents in
-        the list. {"lines", "paths", "vids"}."""
+        the list. *groups*: each point's Draw Point group → the line's
+        seed_group (all its points of one group, else なし).
+        {"lines", "paths", "vids"}."""
         b = self._bundle()
         if series:
             b["series"] = dict(series)
@@ -5022,10 +5085,13 @@ class CoronaryTreeWindow(SnapDock):
             pts = CenterLine.from_points(ctrl, step_mm=_CPR_STEP_MM).points
             nv = tree.add_vessel(vid, name, "branch", pts, ctrl=ctrl)
             nv.auto_traced = True
+            nv.seed_group = self.seed_line_group(ln, groups)
             p = os.path.join(folder, name + ".cpr.json")
             rec = self._cpr_file_with(None, ctrl, b.get("series"),
                                       b.get("ct_dir", "") or src_dir)
             rec["auto_traced"] = True
+            if nv.seed_group:
+                rec["seed_group"] = nv.seed_group
             if self._write_cpr(p, rec):
                 b["paths"][vid] = p
                 out["paths"].append(p)
@@ -5040,6 +5106,16 @@ class CoronaryTreeWindow(SnapDock):
         self._push_overlay()
         self._hint.setText(self.seed_lines_text(out))
         return out
+
+    @staticmethod
+    def seed_line_group(ln, groups) -> str:
+        """A Draw Point line's group from its points' groups (*groups*[i]
+        of point i): the one group, or "" (なし) when mixed / none."""
+        if not groups:
+            return ""
+        return seed_group_common(
+            [groups[int(s)] if 0 <= int(s) < len(groups) else ""
+             for s in getattr(ln, "seeds", None) or []])
 
     @staticmethod
     def seed_lines_text(out, skipped: int = 0) -> str:
@@ -6286,6 +6362,33 @@ class CoronaryTreeWindow(SnapDock):
             self.treeChanged.emit()
             self._push_overlay()
             self._hint.setText(t("{n} 本を手動の点に戻しました。", n=n))
+
+    def set_seed_group(self, vids, group: str) -> int:
+        """グループ ▸ LAD / LCX / RCA / なし on the chosen lines (user
+        2026-12-13); also written into each .cpr.json (seed_group). The
+        number of lines changed."""
+        group = seed_group_of(group)
+        tree = self._tree
+        b = self._bundle()
+        n = 0
+        for vid in vids:
+            v = tree.vessels.get(vid)
+            if v is None or v.seed_group == group:
+                continue
+            v.seed_group = group
+            path = b["paths"].get(vid, "") or ""
+            d = self._read_cpr(path) if path else None
+            if d is not None:
+                if group:
+                    d["seed_group"] = group
+                else:
+                    d.pop("seed_group", None)
+                self._write_cpr(path, d)
+            n += 1
+        if n:
+            self._populate()
+            self.treeChanged.emit()
+        return n
 
     def _set_excluded(self, vids, on: bool) -> None:
         """除外 / Excl. on the chosen lines: left out of (or back in) the

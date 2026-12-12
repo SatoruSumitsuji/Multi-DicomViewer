@@ -5215,8 +5215,8 @@ class MainWindow(QMainWindow):
 
     def coronary_seed_trace(self, viewer, seeds, groups=None):
         """Draw Point (user 2026-12-11) on *viewer*: a centreline grown from
-        each point both ways (core.coronary_seedtrace — the point nearest
-        the AoRoute点 first, stopping on the lines already there, at the
+        each point both ways (core.coronary_seedtrace — in the order the
+        points were set, stopping on the lines already there, at the
         aorta / a sudden widening, after two Auto-Tracks in a row add
         nothing, at the limits), the lines added to the tree unconnected
         (the user then sets the trunks and parents). The result dict, or
@@ -5292,7 +5292,7 @@ class MainWindow(QMainWindow):
                                 "上にある、または内腔がありません）。"), ok=False)
             return None
         out = w.install_seed_lines(res.lines, folder, series=series,
-                                   src_dir=src_dir)
+                                   src_dir=src_dir, groups=groups)
         try:
             import json
             rec = {"format": "MDV-DrawPoint-log", "stop": res.stop,
@@ -5302,10 +5302,8 @@ class MainWindow(QMainWindow):
                    "skipped": [[int(i), r] for i, r in res.skipped],
                    "groups": [g or "" for g in (groups or [])],
                    "lines": [{"seeds": [int(s) for s in ln.seeds],
-                              "group": next((groups[int(s)] or "" for s in
-                                             ln.seeds if groups
-                                             and 0 <= int(s) < len(groups)),
-                                            ""),
+                              # all its points of one group, else なし
+                              "group": w.seed_line_group(ln, groups),
                               "stops": list(ln.stops),
                               "pts": int(len(ln.ctrl))} for ln in res.lines],
                    "log": res.log}

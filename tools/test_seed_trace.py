@@ -3,7 +3,7 @@
 synthetic CT: a curved trunk (r 1.6 mm) leaving a big 'aorta' ball, a
 branch off it, contrast 400 HU on 0 HU.
 
-- points are run nearest the AoRoute点 first, whatever order they were set
+- points are run in the order they were set (user 2026-12-13)
 - two points on the trunk → ONE line (it goes through the second point,
   which is not grown from again)
 - the branch point's line ends ON the trunk (never a 2nd line in its lumen)
@@ -77,8 +77,8 @@ dt = time.time() - t0
 print(f"{dt:.1f} s; order {res.order}; lines "
       f"{[(len(L.ctrl), L.seeds, L.stops) for L in res.lines]}; "
       f"skipped {res.skipped}")
-check("run order = nearest the AoRoute点 first", res.order == [2, 1, 0]
-      or res.order[0] == 2, str(res.order))
+check("run order = the order the points were set", res.order == [0, 1, 2],
+      str(res.order))
 check("two lines: the trunk (through both of its points) + the branch",
       len(res.lines) == 2, str([L.seeds for L in res.lines]))
 tr = next((L for L in res.lines if 2 in L.seeds), None)
