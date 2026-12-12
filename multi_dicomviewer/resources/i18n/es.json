@@ -2485,5 +2485,8 @@
   "Draw Line": "Draw Line",
   "Draw Point": "Draw Point",
   "Image opacity:": "Opacidad de la imagen:",
-  "Image opacity (all panes): fades the images, not the lines and texts on them (100 % = as usual)": "Opacidad de la imagen (todos los paneles): atenúa las imágenes, no las líneas ni los textos sobre ellas (100 % = normal)"
+  "Image opacity (all panes): fades the images, not the lines and texts on them (100 % = as usual)": "Opacidad de la imagen (todos los paneles): atenúa las imágenes, no las líneas ni los textos sobre ellas (100 % = normal)",
+  "CoronaryTreeモードを終了して Simple View に戻ります（Draw Line / Draw Point などの操作中は押せません）": "Sale del modo CoronaryTree y vuelve a Simple View (no disponible mientras se usa Draw Line / Draw Point, etc.)",
+  "保存していない線があります。保存せずに CoronaryTreeモードを終了しますか？": "Hay una línea sin guardar. ¿Salir del modo CoronaryTree sin guardarla?",
+  "Exit Mode": "Salir del modo"
 }

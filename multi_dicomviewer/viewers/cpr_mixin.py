@@ -6292,6 +6292,42 @@ class CPRMixin:
         self._cpr_pt_btn = b
         return b
 
+    def _coro_exit_blocked(self) -> bool:
+        """Exit greyed while a CoronaryTree step is under way (user
+        2026-12-11): Draw Line armed, Draw Point (setting points / asked),
+        an Auto-Track waiting for 「Auto-Track 終了」, 自動延長 / Centre
+        correction running."""
+        return bool(getattr(self, "_coronary_mpr_pending", False)
+                    or getattr(self, "_seed_state", None) is not None
+                    or getattr(self, "_cpr_at_pending", None) is not None
+                    or getattr(self, "_cpr_auto_busy", False)
+                    or getattr(self, "_cpr_recentre_busy", False))
+
+    def _coro_exit_clicked(self) -> None:
+        """The Exit button (user 2026-12-11): leave CoronaryTreeモード and go
+        back to Simple View — as Exit did after a first CPR — ending an open
+        CPR session first (_coronary_exit, which Save&Exit keeps using to
+        stay in the mode)."""
+        if self._coro_exit_blocked():
+            self._coronary_sync_ui()
+            return
+        if self._cpr_can_save():
+            # a line open (short-axis / parked): Exit Mode would drop it —
+            # asked, not greyed, so an unwanted line can still be left
+            # without saving (user 2026-12-12)
+            from PyQt6.QtWidgets import QMessageBox
+            r = QMessageBox.question(
+                self, t("Exit Mode"),
+                t("保存していない線があります。保存せずに CoronaryTreeモードを"
+                  "終了しますか？"))
+            if r != QMessageBox.StandardButton.Yes:
+                return
+        self._coronary_exit()
+        if (getattr(self, "_ct_mode_btns", None)
+                and hasattr(self, "_ct_switch_inplace")
+                and self._ct_current_mode() == "coronary"):
+            self._ct_switch_inplace("standard")
+
     def _coro_meas_off(self) -> None:
         """Measure off (Draw Line turned it on to trace): Exit / Draw Point
         leave it — it stayed on, the frame orange and 「Measuring (view

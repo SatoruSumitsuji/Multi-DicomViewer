@@ -1250,5 +1250,7 @@
   "先に AoRoute点を設定してください。": "Set the AoRoute point first.",
   "短軸で線を開いています。Save&Exit / Exit で閉じてから Draw Point を押してください。": "A line is open in the short axis. Close it with Save&Exit / Exit, then press Draw Point.",
   "Draw Point の点をすべて消去しました。": "All Draw Point points were deleted.",
-  "Draw Line で描画中です。右クリックで線を確定してから Draw Point を押してください。": "Drawing with Draw Line. Confirm the line with a right-click, then press Draw Point."
+  "Draw Line で描画中です。右クリックで線を確定してから Draw Point を押してください。": "Drawing with Draw Line. Confirm the line with a right-click, then press Draw Point.",
+  "CoronaryTreeモードを終了して Simple View に戻ります（Draw Line / Draw Point などの操作中は押せません）": "Leave CoronaryTree mode and go back to Simple View (not available while Draw Line / Draw Point etc. is in use)",
+  "保存していない線があります。保存せずに CoronaryTreeモードを終了しますか？": "A line is not saved. Leave CoronaryTree mode without saving it?"
 }

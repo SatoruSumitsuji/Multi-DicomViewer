@@ -21369,10 +21369,10 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # (The 📁 Next-folder button was removed: the folder is asked at the
         # first Next of each CT; 名前を付けて保存… saves anywhere else.)
         self._cpr_next_dir_btn = None
-        self._cpr_exit_btn = FitButton(t("Exit"))
+        self._cpr_exit_btn = FitButton(t("Exit Mode"))  # ≠ SaveExit
         self._cpr_exit_btn.setHelpToolTip(
-            t("Leave coronary MPR / short-axis mode and restore the normal MPR"))
-        self._cpr_exit_btn.clicked.connect(self._coronary_exit)
+            t("CoronaryTreeモードを終了して Simple View に戻ります（Draw Line / Draw Point などの操作中は押せません）"))
+        self._cpr_exit_btn.clicked.connect(self._coro_exit_clicked)
         # Exit: the Exit outline (grey when disabled)
         self._cpr_exit_btn.setStyleSheet(self._save_exit_sty("exit"))
         row.addWidget(self._cpr_exit_btn)
@@ -21483,9 +21483,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             self._cpr_load_btn.setEnabled(not pend)
         self._cpr_epi_btn_refresh()          # Epi greyed without an Epi border
         if getattr(self, "_cpr_exit_btn", None) is not None:
-            # EXIT stays enabled even mid-Draw, as on Windows (a greyed Exit
-            # left no way out; _coronary_exit drops the trace) — 2026-12-11
-            self._cpr_exit_btn.setEnabled(True)
+            # Exit (→ Simple View) greyed while a step is under way (2026-12-11)
+            self._cpr_exit_btn.setEnabled(not self._coro_exit_blocked())
         if getattr(self, "_cpr_save_btn", None) is not None:
             self._cpr_save_btn.setEnabled(cpr and not pend)
         # Save / Save&Exit: enabled whenever a CPR line is set — also after VR表示

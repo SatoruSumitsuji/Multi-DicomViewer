@@ -2485,5 +2485,8 @@
   "Draw Line": "Draw Line",
   "Draw Point": "Draw Point",
   "Image opacity:": "图像不透明度:",
-  "Image opacity (all panes): fades the images, not the lines and texts on them (100 % = as usual)": "图像不透明度（所有窗格）：仅淡化图像，图像上的线条和文字保持不变（100 % = 正常）"
+  "Image opacity (all panes): fades the images, not the lines and texts on them (100 % = as usual)": "图像不透明度（所有窗格）：仅淡化图像，图像上的线条和文字保持不变（100 % = 正常）",
+  "CoronaryTreeモードを終了して Simple View に戻ります（Draw Line / Draw Point などの操作中は押せません）": "退出 CoronaryTree 模式并返回 Simple View（Draw Line / Draw Point 等操作期间不可用）",
+  "保存していない線があります。保存せずに CoronaryTreeモードを終了しますか？": "有未保存的线。是否不保存并退出 CoronaryTree 模式？",
+  "Exit Mode": "退出模式"
 }

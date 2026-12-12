@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-"""Exit after Draw Point / Draw Line, Territory Manage / Save greyed
-(user 2026-12-11).
+"""Exit = leave CoronaryTreeモード → Simple View, greyed mid-step;
+Territory Manage / Save greyed (user 2026-12-11).
 
-- Draw Line turns Measure on to trace; Draw Point taking over and Exit
-  left it on — the frame orange and 「Measuring (view control: Alt)」, so
-  Exit seemed to do nothing. Now both turn it off (frame red again).
+- Draw Line turns Measure on to trace; Draw Point taking over turns it off.
+- Exit is greyed while Draw Line is armed / Draw Point is setting points;
+  after the run it goes back to Simple View (Measure off, frame red).
 - Territory Manage: greyed like Territory Calc until an LV (FullLv) and a
   tree are both there (or a Territory is loaded); Territory Save greyed
   with no Territory — and a disabled button now READS greyed (the viewer
@@ -71,7 +71,7 @@ shell = SimpleNamespace(
     coronary_seed_trace=lambda vw, pts: {"lines": 1},
     ct_mode_state=lambda vw: dict(STATE))
 v._ct_mode_shell = lambda: shell
-v._ct_current_mode = lambda: "coronary"
+v._ct_mode_sel = "coronary"                       # CoronaryTreeモード
 v._coronary_mode = True
 v._coro_ao_local = np.array([10.0, 10.0, 10.0])
 v._coronary_sync_ui()
@@ -86,24 +86,46 @@ v._cpr_draw_btn.click()
 app.processEvents()
 check("Draw Line: Measure on (to trace), the frame orange",
       v._meas_on and orange())
+check("… Exit greyed while Draw Line is armed",
+      not v._cpr_exit_btn.isEnabled())
 v._cpr_pt_btn.click()
 app.processEvents()
 check("Draw Point takes over: Draw Line off, its Measure off too",
       not v._coronary_mpr_pending and not v._meas_on and v._seed_on())
+check("… Exit greyed while Draw Point sets points",
+      not v._cpr_exit_btn.isEnabled())
+v._coro_exit_clicked()                           # (even if called: no-op)
+check("… and a call does nothing then (still CoronaryTree, Draw Point on)",
+      v._ct_current_mode() == "coronary" and v._seed_on())
 v._seed_pts = [np.array([25.0, 20.0, 20.0])]
 v._cpr_pt_btn.click()                            # → Yes → run
 app.processEvents()
 check("after the run: Draw Point off, Measure off, the frame red",
       getattr(v, "_seed_state", 1) is None and not v._meas_on
       and not orange())
-v._coronary_mode = True
-v._cpr_draw_btn.click()                          # Draw Line again …
+check("… Exit usable again", v._cpr_exit_btn.isEnabled())
+check("the button reads 「Exit Mode」 (≠ SaveExit)",
+      v._cpr_exit_btn.text() == "Exit Mode",
+      v._cpr_exit_btn.text())
+# a line open (short-axis / parked): asked; No → stays in CoronaryTree
+asked = []
+_q = QMessageBox.question
+QMessageBox.question = staticmethod(
+    lambda *a, **k: (asked.append(a[2] if len(a) > 2 else ""),
+                     QMessageBox.StandardButton.No)[1])
+v._cpr_can_save = lambda: True
+v._cpr_exit_btn.click()
 app.processEvents()
-v._cpr_exit_btn.click()                          # … and Exit
+check("a line open: Exit Mode asks (not greyed); No → still CoronaryTree",
+      len(asked) == 1 and v._ct_current_mode() == "coronary", asked)
+QMessageBox.question = _q                        # Yes from here
+del v._cpr_can_save
+v._cpr_exit_btn.click()                          # Exit
 app.processEvents()
-check("Draw Line → Exit: Measure off, the frame red (Exit works)",
-      not v._meas_on and not orange() and not v._coronary_mpr_pending,
-      (v._meas_on, orange()))
+check("Exit → CoronaryTreeモード left, Simple View (Measure off, red frame)",
+      v._ct_current_mode() == "standard" and not v._coronary_mode
+      and not v._meas_on and not orange(),
+      (v._ct_current_mode(), v._coronary_mode, v._meas_on, orange()))
 
 # ---- Territory Manage / Save -------------------------------------------------
 if hasattr(v, "refresh_ct_mode_bar") and getattr(v, "_ct_terr_btn", None):
