@@ -4029,7 +4029,7 @@ class CoronaryTreeWindow(SnapDock):
         # グループ (user 2026-12-13): the Draw Point group of the lines
         grp_menu = menu.addMenu(t("グループ ({n}本)", n=len(sel)))
         grp_acts = {}
-        cur_g = {self._tree.vessels[x].seed_group for x in sel
+        cur_g = {getattr(self._tree.vessels[x], "seed_group", "") for x in sel
                  if x in self._tree.vessels}
         for g in (*SEED_GROUPS, ""):
             a = grp_menu.addAction(g or t("なし"))

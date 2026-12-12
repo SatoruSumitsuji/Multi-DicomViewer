@@ -41,6 +41,12 @@ class FakeAct:
     def setEnabled(self, b):
         self.enabled = bool(b)
 
+    def setCheckable(self, b):                   # (グループ ▸ items)
+        self.checkable = bool(b)
+
+    def setChecked(self, b):
+        self.checked = bool(b)
+
 
 class FakeMenu:
     pick, seen = None, []
