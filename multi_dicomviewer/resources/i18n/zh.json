@@ -2488,5 +2488,14 @@
   "Image opacity (all panes): fades the images, not the lines and texts on them (100 % = as usual)": "图像不透明度（所有窗格）：仅淡化图像，图像上的线条和文字保持不变（100 % = 正常）",
   "CoronaryTreeモードを終了して Simple View に戻ります（Draw Line / Draw Point などの操作中は押せません）": "退出 CoronaryTree 模式并返回 Simple View（Draw Line / Draw Point 等操作期间不可用）",
   "保存していない線があります。保存せずに CoronaryTreeモードを終了しますか？": "有未保存的线。是否不保存并退出 CoronaryTree 模式？",
-  "Exit Mode": "退出模式"
+  "Exit Mode": "退出模式",
+  "Draw Point：LAD / LCX / RCA のどれかを選んでから、冠動脈の上をクリックして点を置いてください（ドラッグで移動・Ctrl+Z で取り消し）。置き終わったら Draw Point をもう一度押します。": "Draw Point：先选择 LAD / LCX / RCA，再点击冠状动脉放置点（拖动可移动，Ctrl+Z 撤销）。完成后再次按 Draw Point。",
+  "Draw Point：{g} {n} 点（LAD {a}・LCX {b}・RCA {c}。選んでいないグループの点は非表示。終わったら Draw Point をもう一度押してください）": "Draw Point：{g} {n} 个点（LAD {a}，LCX {b}，RCA {c}。未选择的组的点不显示。完成后再次按 Draw Point）",
+  "CoronaryTree タブの血管リストに役割が LM の CPR 線がありません。": "CoronaryTree 选项卡的血管列表中没有角色为 LM 的 CPR 线。",
+  "DrawLineでLM-CPRを設定": "用 Draw Line 设置 LM 的 CPR",
+  "Draw Point のグループ：選んだグループ（LAD / LCX / RCA）に点を置きます。同時に選べるのは1つで、選んでいないグループの点は表示しません": "Draw Point 组：点放入所选的组（LAD / LCX / RCA）。一次只能选择一个，未选择的组的点不显示",
+  "No-LM Coronary": "No-LM Coronary",
+  "Draw Point：右の LAD / LCX / RCA でグループを選び、冠動脈の上をクリックして点を置きます（5 mm SlabMIP の視線上で最も HU 値が高い点）。選んでいないグループの点は表示しません。血管リストに LM の線がなければ、先に No-LM か Draw Line で LM を設定するかを選びます。点はドラッグで移動、右クリックでグループ変更・削除、Ctrl+Z で取り消しです。置き終わったらもう一度押すと確認が出て、Yes で各点から内腔中心線を両方向に延ばします（AoRoute点に近い点から順に。既存の中心線・大動脈・急に太くなる所で停止）。できた線は Coronary Tree タブの血管リストに入るので、幹と親を設定してください": "Draw Point：用右侧的 LAD / LCX / RCA 选择组，然后点击冠状动脉放置点（5 mm SlabMIP 视线上 HU 值最高的点）。未选择的组的点不显示。血管列表中没有 LM 线时，先选择 No-LM 或用 Draw Line 设置 LM。拖动点可移动，右键单击可更改组或删除，Ctrl+Z 撤销。完成后再按一次：出现确认，选“是”则从每个点向两个方向延伸管腔中心线（从最靠近 AoRoute 点的点开始；在已有中心线、主动脉或突然变粗处停止）。生成的线进入 Coronary Tree 选项卡的血管列表，请在那里设置主干和父血管",
+  "グループを {g} に変更": "将组更改为 {g}",
+  "この点を削除": "删除此点"
 }

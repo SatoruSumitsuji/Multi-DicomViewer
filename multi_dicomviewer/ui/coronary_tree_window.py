@@ -2806,6 +2806,17 @@ class CoronaryTreeWindow(SnapDock):
             return []
         return self._stop_lines_of(b["tree"], skip_vid)
 
+    def has_role_for_series(self, series_uid: str, role: str) -> bool:
+        """A line with the role *role* in *series_uid*'s vessel list?"""
+        u = self.uid_for_series(series_uid) or (
+            series_uid if series_uid in self._by_uid else "")
+        b = self._by_uid.get(u) if u else None
+        if not b or "tree" in self._unloaded(b):
+            return False
+        tr = b.get("tree")
+        return tr is not None and any(
+            getattr(v, "role", "") == role for v in tr.vessels.values())
+
     @staticmethod
     def _stop_lines_of(tr, skip_vid: str = "") -> list:
         """stop_lines_for_series on the tree *tr* (see there)."""

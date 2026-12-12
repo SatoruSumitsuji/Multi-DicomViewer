@@ -1377,7 +1377,7 @@ class _Overlay(QWidget):
         pts = v._seed_mark_pts(key)
         if not pts:
             return
-        col = QColor(*v._SEED_RGB)
+        col = QColor(*v._seed_rgb())                       # its group's
         f = QFont()
         f.setPointSize(v._rfs(11))
         f.setBold(True)
@@ -3818,6 +3818,14 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         if (self._drag_btn == 1 and "Alt" not in (ev.get("modifiers") or ())
                 and self._coro_ao_pick_click(key, x, y)):
             self._reset_pointer_state()
+            return
+        # Draw Point: a right-click on a point → its menu (group / delete)
+        if (self._drag_btn == 2 and "Alt" not in (ev.get("modifiers") or ())
+                and self._seed_menu_hit(key, x, y) is not None):
+            _k = self._seed_menu_hit(key, x, y)
+            self._reset_pointer_state()
+            QTimer.singleShot(0, lambda k=key, i=_k, sx=x, sy=y:
+                              self._seed_menu(k, i, sx, sy))
             return
         # Draw Point (user 2026-12-11): a point set / grabbed (Alt = the
         # view tools)

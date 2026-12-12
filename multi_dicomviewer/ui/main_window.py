@@ -5200,7 +5200,20 @@ class MainWindow(QMainWindow):
                         f=os.path.basename(folder)))
         return out
 
-    def coronary_seed_trace(self, viewer, seeds):
+    def coronary_has_role(self, viewer, role: str) -> bool:
+        """Is there a line with the role *role* (e.g. "LM") in the
+        CoronaryTree vessel list of *viewer*'s CT? (Draw Point asks for the
+        LM first, user 2026-12-12.)"""
+        w = getattr(self, "_corotree_win", None)
+        if w is None or not hasattr(w, "has_role_for_series"):
+            return False
+        pane = self._pane_of_viewer(viewer)
+        uid = (pane.shown_series_uid() or "") if pane is not None else ""
+        if not uid and hasattr(viewer, "_lv_series_meta"):
+            uid = (viewer._lv_series_meta() or {}).get("series_uid", "") or ""
+        return bool(uid) and bool(w.has_role_for_series(uid, role))
+
+    def coronary_seed_trace(self, viewer, seeds, groups=None):
         """Draw Point (user 2026-12-11) on *viewer*: a centreline grown from
         each point both ways (core.coronary_seedtrace — the point nearest
         the AoRoute点 first, stopping on the lines already there, at the
@@ -5287,7 +5300,12 @@ class MainWindow(QMainWindow):
                    "seeds_mm": [[round(float(c), 2) for c in
                                  np.asarray(p, float)] for p in seeds],
                    "skipped": [[int(i), r] for i, r in res.skipped],
+                   "groups": [g or "" for g in (groups or [])],
                    "lines": [{"seeds": [int(s) for s in ln.seeds],
+                              "group": next((groups[int(s)] or "" for s in
+                                             ln.seeds if groups
+                                             and 0 <= int(s) < len(groups)),
+                                            ""),
                               "stops": list(ln.stops),
                               "pts": int(len(ln.ctrl))} for ln in res.lines],
                    "log": res.log}

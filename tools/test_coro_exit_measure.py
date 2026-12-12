@@ -68,7 +68,7 @@ v._set_mode("3D")
 app.processEvents()
 STATE = {}
 shell = SimpleNamespace(
-    coronary_seed_trace=lambda vw, pts: {"lines": 1},
+    coronary_seed_trace=lambda vw, pts, groups=None: {"lines": 1},
     ct_mode_state=lambda vw: dict(STATE))
 v._ct_mode_shell = lambda: shell
 v._ct_mode_sel = "coronary"                       # CoronaryTreeモード
@@ -105,7 +105,8 @@ check("after the run: Draw Point off, Measure off, the frame red",
       and not orange())
 check("… Exit usable again", v._cpr_exit_btn.isEnabled())
 check("the button reads 「Exit Mode」 (≠ SaveExit)",
-      v._cpr_exit_btn.text() == "Exit Mode",
+      getattr(v._cpr_exit_btn, "_full_text",
+              v._cpr_exit_btn.text()) == "Exit Mode",
       v._cpr_exit_btn.text())
 # a line open (short-axis / parked): asked; No → stays in CoronaryTree
 asked = []

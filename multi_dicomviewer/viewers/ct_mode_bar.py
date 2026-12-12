@@ -1014,6 +1014,12 @@ class CTModeBarMixin:
         """Enter *key* because the user started its work (no-op if already
         there or in the Territory review)."""
         cur = self._ct_current_mode()
+        if cur == key and getattr(self, "_ct_mode_sel", None) is None:
+            # derived only (CPR → _coronary_mode): pinned, so the mode — and
+            # the CPR rows — stay when _coronary_mode drops (Save&Exit, a
+            # view restore …; user 2026-12-12: the 3rd row vanished)
+            self._ct_mode_sel = key
+            return
         if cur == key or cur == "territory":
             return
         self._ct_switch_inplace(key, auto=True)

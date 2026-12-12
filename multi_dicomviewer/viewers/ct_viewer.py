@@ -1401,6 +1401,18 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
             self._cross = False
             self._meas_drag = False
             return
+        # Draw Point: a right-click on a point → its menu (group / delete)
+        if (e.button() == Qt.MouseButton.RightButton
+                and not (e.modifiers() & Qt.KeyboardModifier.AltModifier)):
+            _k = o._seed_menu_hit(self._which, e.position().x(),
+                                  e.position().y())
+            if _k is not None:
+                self._last = None
+                self._cross = False
+                self._meas_drag = False
+                o._seed_menu(self._which, _k, e.position().x(),
+                             e.position().y())
+                return
         # Draw Point (user 2026-12-11): a point set / grabbed (Alt = the
         # view tools)
         if (e.button() == Qt.MouseButton.LeftButton
@@ -23255,7 +23267,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
     def _draw_coro_seeds(self, render: bool = True) -> None:
         """Draw Point's points (user 2026-12-11) as orange dots numbered in
         the order they were set, projected onto the MPR panes."""
-        r, g, b = (x / 255.0 for x in self._SEED_RGB)
+        r, g, b = (x / 255.0 for x in self._seed_rgb())   # its group's
         for key in ("A", "B"):
             p = self.pane[key]
             old = getattr(p, "seed_marks", None) or []

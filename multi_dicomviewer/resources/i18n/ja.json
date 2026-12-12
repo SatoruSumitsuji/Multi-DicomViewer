@@ -1699,5 +1699,6 @@
   "Draw Point": "Draw Point",
   "Image opacity:": "画像の不透明度:",
   "Image opacity (all panes): fades the images, not the lines and texts on them (100 % = as usual)": "画像の不透明度（全ペイン）：画像だけを薄くします。画像上の線・文字はそのままです（100 % = 通常）",
-  "Exit Mode": "Exit Mode"
+  "Exit Mode": "Exit Mode",
+  "No-LM Coronary": "No-LM Coronary"
 }

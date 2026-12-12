@@ -182,6 +182,9 @@ class CPRMixin:
         if mode or cpr:
             self._cpr_rows_keep = True
             return True
+        if (getattr(self, "_ct_mode_sel", None) == "coronary"
+                and getattr(self, "_mode", "3D") == "3D"):
+            return True                  # always in CoronaryTreeモード (12-12)
         if not getattr(self, "_cpr_rows_keep", False):
             return False
         cur = getattr(self, "_ct_current_mode", None)
@@ -1993,6 +1996,19 @@ class CPRMixin:
                             else sty.get("trace", "") if on else off_sty)
             b.setEnabled(on or (have_ao and not editing
                                 and not self._cpr_branch_on()))
+        gbs = getattr(self, "_seed_grp_btns", None) or {}
+        bg = getattr(self, "_seed_grp_bg", None)
+        cur = getattr(self, "_seed_group", None)
+        if bg is not None:
+            bg.setExclusive(False)               # (none checked allowed)
+        for g, gb in gbs.items():
+            gb.blockSignals(True)
+            gb.setChecked(seed is not None and g == cur)
+            gb.blockSignals(False)
+            gb.setVisible(seed is not None)
+            gb.setEnabled(seed == "placing")
+        if bg is not None:
+            bg.setExclusive(True)
 
     def _cpr_plans_done(self, out) -> None:
         """側枝抽出 drew these Draw(範囲内) / (延長) lines: the session's
@@ -6276,20 +6292,233 @@ class CPRMixin:
         return [np.asarray(p, float) for p in
                 (getattr(self, "_seed_pts", None) or [])]
 
+    # Groups (user 2026-12-12): each point belongs to LAD / LCX / RCA — the
+    # one chosen with the buttons right of Draw Point (none at first, one
+    # at a time); only the chosen group's points are shown (and grabbed);
+    # Ctrl+Z / Ctrl+Y undo / redo within the chosen group.
+    _SEED_GROUPS = ("LAD", "LCX", "RCA")
+    _SEED_GRP_RGB = {"LAD": (111, 168, 220), "LCX": (191, 144, 0),
+                     "RCA": (147, 196, 125)}     # = the tree's ROOT_COLORS
+
+    def _seed_grps_get(self) -> list:
+        """The group of each point (parallel to _seed_pts_get)."""
+        n = len(getattr(self, "_seed_pts", None) or [])
+        g = list(getattr(self, "_seed_grps", None) or [])[:n]
+        return g + [None] * (n - len(g))
+
+    def _seed_group_cur(self):
+        return getattr(self, "_seed_group", None)
+
+    def _seed_vis_idx(self) -> list:
+        """Indices of the chosen group's points (the others hidden)."""
+        g = self._seed_group_cur()
+        return [k for k, gg in enumerate(self._seed_grps_get()) if gg == g]
+
+    def _seed_rgb(self):
+        return self._SEED_GRP_RGB.get(self._seed_group_cur(), self._SEED_RGB)
+
+    def _seed_grp_pts(self, g) -> list:
+        return [P for P, gg in zip(self._seed_pts_get(),
+                                   self._seed_grps_get()) if gg == g]
+
+    def _seed_set_grp_pts(self, g, pts) -> None:
+        keep = [(P, gg) for P, gg in zip(self._seed_pts_get(),
+                                         self._seed_grps_get()) if gg != g]
+        self._seed_pts = ([P for P, _g in keep]
+                          + [np.asarray(p, float) for p in pts])
+        self._seed_grps = [gg for _P, gg in keep] + [g] * len(pts)
+
+    def _seed_clear(self) -> None:
+        self._seed_pts, self._seed_grps = [], []
+        self._seed_hist_clear()
+
+    def _seed_hist_clear(self) -> None:
+        self._seed_undo, self._seed_redo = {}, {}
+
+    def _seed_hist(self, name) -> list:
+        """The chosen group's undo / redo stack."""
+        d = getattr(self, name, None)
+        if not isinstance(d, dict):
+            d = {}
+            setattr(self, name, d)
+        return d.setdefault(self._seed_group_cur(), [])
+
+    def _seed_menu_hit(self, which, sx, sy):
+        """A right press while Draw Point is on: the shown point under the
+        cursor (its index), else None (the right-click goes on as before)."""
+        if (not self._seed_on() or not self._seed_pane_ok(which)
+                or self._seed_group_cur() is None):
+            return None
+        return self._seed_hit(which, sx, sy)
+
+    def _seed_menu(self, which, k, sx, sy) -> None:
+        """Right-click on a point (user 2026-12-12): 「グループを LAD / LCX /
+        RCA に変更」 (the point then hidden with its new group) or 「この点を
+        削除」; both undone by Ctrl+Z."""
+        from PyQt6.QtCore import QPoint
+        from PyQt6.QtWidgets import QMenu
+        cur = self._seed_group_cur()
+        menu = QMenu(self)
+        acts = {}
+        for g in self._SEED_GROUPS:
+            a = menu.addAction(t("グループを {g} に変更", g=g))
+            a.setEnabled(g != cur)
+            acts[a] = g
+        menu.addSeparator()
+        a_del = menu.addAction(t("この点を削除"))
+        try:
+            pos = self.pane[which].canvas.mapToGlobal(QPoint(int(sx), int(sy)))
+        except Exception:                                # noqa: BLE001
+            from PyQt6.QtGui import QCursor
+            pos = QCursor.pos()
+        chosen = menu.exec(pos)
+        if hasattr(self, "_reset_pointer_state"):
+            self._reset_pointer_state()
+        if chosen is a_del:
+            self._seed_delete(k)
+        elif chosen in acts:
+            self._seed_regroup(k, acts[chosen])
+
+    def _seed_delete(self, k) -> None:
+        pts, grps = self._seed_pts_get(), self._seed_grps_get()
+        if not (0 <= k < len(pts)):
+            return
+        self._seed_snap_push()
+        del pts[k], grps[k]
+        self._seed_pts, self._seed_grps = pts, grps
+        self._seed_count_hint()
+        self._seed_redraw()
+
+    def _seed_regroup(self, k, g) -> None:
+        """Point *k* into group *g* (undo: back, from the old group's
+        Ctrl+Z)."""
+        pts, grps = self._seed_pts_get(), self._seed_grps_get()
+        if not (0 <= k < len(pts)) or grps[k] == g:
+            return
+        self._seed_hist("_seed_undo").append(
+            {"move": pts[k].copy(), "src": grps[k], "dst": g})
+        self._seed_hist("_seed_redo").clear()
+        grps[k] = g
+        self._seed_grps = grps
+        self._seed_drag = None
+        self._seed_count_hint()
+        self._seed_redraw()
+
+    def _seed_move_grp(self, P, frm, to) -> bool:
+        """The point at *P* in group *frm* → group *to* (an undone /
+        redone group change); False when it is no longer there."""
+        grps = self._seed_grps_get()
+        for i, (Q, gg) in enumerate(zip(self._seed_pts_get(), grps)):
+            if gg == frm and np.allclose(Q, P):
+                grps[i] = to
+                self._seed_grps = grps
+                return True
+        return False
+
+    def _seed_group_pick(self, g) -> None:
+        """A group button: the points go into *g*; only its points shown."""
+        if not self._seed_on():
+            self._seed_sync()
+            return
+        self._seed_drag = None
+        self._seed_group = g
+        self._seed_count_hint()
+        self._seed_sync()
+
+    def _seed_count_hint(self) -> None:
+        g = self._seed_group_cur()
+        if g is None:
+            self._seed_hint(t(
+                "Draw Point：LAD / LCX / RCA のどれかを選んでから、冠動脈の上を"
+                "クリックして点を置いてください（ドラッグで移動・Ctrl+Z で取り消し）。"
+                "置き終わったら Draw Point をもう一度押します。"))
+            return
+        n = {x: len(self._seed_grp_pts(x)) for x in self._SEED_GROUPS}
+        self._seed_hint(t(
+            "Draw Point：{g} {n} 点（LAD {a}・LCX {b}・RCA {c}。選んでいない"
+            "グループの点は非表示。終わったら Draw Point をもう一度押して"
+            "ください）", g=g, n=n[g], a=n["LAD"], b=n["LCX"], c=n["RCA"]))
+
+    def _seed_lm_ok(self) -> bool:
+        """Draw Point starts from the LM (user 2026-12-12): a line with the
+        role LM in the CoronaryTree vessel list → go on; none → 「No-LM
+        Coronary」 (go on) or 「DrawLineでLM-CPRを設定」 (Draw Line armed
+        instead)."""
+        shell = (self._ct_mode_shell() if hasattr(self, "_ct_mode_shell")
+                 else None)
+        fn = getattr(shell, "coronary_has_role", None)
+        if fn is None:
+            return True
+        try:
+            if fn(self, "LM"):
+                return True
+        except Exception:                                # noqa: BLE001
+            return True
+        from PyQt6.QtWidgets import QMessageBox
+        box = QMessageBox(QMessageBox.Icon.Question, t("Draw Point"),
+                          t("CoronaryTree タブの血管リストに役割が LM の CPR 線"
+                            "がありません。"), QMessageBox.StandardButton.NoButton,
+                          self.window())
+        b_nolm = box.addButton(t("No-LM Coronary"),
+                               QMessageBox.ButtonRole.AcceptRole)
+        b_line = box.addButton(t("DrawLineでLM-CPRを設定"),
+                               QMessageBox.ButtonRole.ActionRole)
+        self._seed_lm_box = box
+        try:
+            box.exec()
+            c = box.clickedButton()
+        finally:
+            self._seed_lm_box = None
+        if c is b_nolm:
+            return True
+        if c is b_line:
+            self._coronary_draw_mode("extend")   # = the Draw Line button
+        self._seed_sync()
+        return False
+
     def _seed_make_btn(self, row):
         from multi_dicomviewer.ui.study_browser import FitButton
         b = FitButton(t("Draw Point"))
         b.setCheckable(True)
         b.setHelpToolTip(t(
-            "Draw Point：冠動脈の上をクリックして点を置きます（5 mm SlabMIP の"
-            "視線上で最も HU 値が高い点）。点はドラッグで移動、Ctrl+Z で取り消し"
-            "です。置き終わったらもう一度押すと確認が出て、Yes で各点から内腔"
+            "Draw Point：右の LAD / LCX / RCA でグループを選び、冠動脈の上を"
+            "クリックして点を置きます（5 mm SlabMIP の視線上で最も HU 値が高い"
+            "点）。選んでいないグループの点は表示しません。血管リストに LM の線"
+            "がなければ、先に No-LM か Draw Line で LM を設定するかを選びます。"
+            "点はドラッグで移動、右クリックでグループ変更・削除、Ctrl+Z で"
+            "取り消しです。置き終わったらもう一度押すと確認が出て、Yes で各点から内腔"
             "中心線を両方向に延ばします（AoRoute点に近い点から順に。既存の"
             "中心線・大動脈・急に太くなる所で停止）。できた線は Coronary Tree "
             "タブの血管リストに入るので、幹と親を設定してください"))
         b.clicked.connect(lambda _=False: self._seed_btn_clicked())
         row.addWidget(b)
         self._cpr_pt_btn = b
+        # [LAD] [LCX] [RCA] right of it, shown while Draw Point is on
+        from PyQt6.QtWidgets import QButtonGroup
+        self._seed_grp_bg = QButtonGroup(self)
+        self._seed_grp_bg.setExclusive(True)
+        self._seed_grp_btns = {}
+        for g in self._SEED_GROUPS:
+            gb = FitButton(g)
+            gb.setCheckable(True)
+            r, gg, bb = self._SEED_GRP_RGB[g]
+            gb.setStyleSheet(
+                f"QPushButton:checked{{background:rgb({r},{gg},{bb});"
+                "color:black;font-weight:bold;}")
+            gb.setHelpToolTip(t(
+                "Draw Point のグループ：選んだグループ（LAD / LCX / RCA）に点を"
+                "置きます。同時に選べるのは1つで、選んでいないグループの点は"
+                "表示しません"))
+            # never elided (Mac squeezed them to 「L」「L」「R」)
+            f = gb.font()
+            f.setBold(True)
+            from PyQt6.QtGui import QFontMetrics
+            gb.setMinimumWidth(QFontMetrics(f).horizontalAdvance(g) + 18)
+            gb.clicked.connect(lambda _=False, g=g: self._seed_group_pick(g))
+            self._seed_grp_bg.addButton(gb)
+            row.addWidget(gb)
+            gb.setVisible(False)
+            self._seed_grp_btns[g] = gb
         return b
 
     def _coro_exit_blocked(self) -> bool:
@@ -6386,13 +6615,14 @@ class CPRMixin:
                                   "閉じてから Draw Point を押してください。"))
                 self._seed_sync()
                 return
+            if not self._seed_lm_ok():           # LM first (2026-12-12)
+                return
             self._seed_state = "placing"
-            self._seed_pts = self._seed_pts_get()   # (kept from before)
-            self._seed_undo, self._seed_redo = [], []
-            self._seed_hint(t(
-                "Draw Point：冠動脈の上をクリックして点を置いてください（ドラッグ"
-                "で移動・Ctrl+Z で取り消し）。置き終わったら Draw Point をもう一度"
-                "押します。"))
+            self._seed_grps = self._seed_grps_get()  # (kept from before)
+            self._seed_pts = self._seed_pts_get()
+            self._seed_hist_clear()
+            self._seed_group = None              # no group chosen at first
+            self._seed_count_hint()
             self._seed_sync()
             return
         if st != "placing":
@@ -6423,8 +6653,7 @@ class CPRMixin:
                 | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No)
             if ok == QMessageBox.StandardButton.Yes:
-                self._seed_pts = []
-                self._seed_undo, self._seed_redo = [], []
+                self._seed_clear()
                 self._seed_state = None
                 self._seed_hint(t("Draw Point の点をすべて消去しました。"))
                 self._seed_sync()
@@ -6436,6 +6665,7 @@ class CPRMixin:
         """Yes: the centrelines are grown (MainWindow.coronary_seed_trace);
         done → the points are cleared; stopped / failed → kept (red)."""
         pts = self._seed_pts_get()
+        grps = self._seed_grps_get()
         self._seed_state = None
         self._seed_sync()
         shell = (self._ct_mode_shell() if hasattr(self, "_ct_mode_shell")
@@ -6443,7 +6673,7 @@ class CPRMixin:
         out = None
         if shell is not None and hasattr(shell, "coronary_seed_trace"):
             try:
-                out = shell.coronary_seed_trace(self, pts)
+                out = shell.coronary_seed_trace(self, pts, groups=grps)
             except Exception:                            # noqa: BLE001
                 import traceback
                 traceback.print_exc()
@@ -6451,39 +6681,51 @@ class CPRMixin:
         if out is None:
             self._seed_state = "placing"         # the points stay
         else:
-            self._seed_pts = []
-            self._seed_undo, self._seed_redo = [], []
+            self._seed_clear()
         self._seed_sync()
 
     def _seed_snap_push(self) -> None:
-        self._seed_undo = list(getattr(self, "_seed_undo", None) or [])
-        self._seed_undo.append([p.copy() for p in self._seed_pts_get()])
-        self._seed_redo = []
+        g = self._seed_group_cur()
+        self._seed_hist("_seed_undo").append(
+            [p.copy() for p in self._seed_grp_pts(g)])
+        self._seed_hist("_seed_redo").clear()
 
     def _seed_undo_step(self) -> bool:
         """Ctrl+Z while Draw Point is on: the last point change undone.
         True (consumed) whenever Draw Point is on."""
         if not self._seed_on():
             return False
-        u = list(getattr(self, "_seed_undo", None) or [])
+        g = self._seed_group_cur()
+        u = self._seed_hist("_seed_undo")
         if u:
-            self._seed_redo = list(getattr(self, "_seed_redo", None) or [])
-            self._seed_redo.append([p.copy() for p in self._seed_pts_get()])
-            self._seed_pts = u.pop()
-            self._seed_undo = u
+            e = u.pop()
+            if isinstance(e, dict):              # a group change: back
+                if self._seed_move_grp(e["move"], e["dst"], e["src"]):
+                    self._seed_hist("_seed_redo").append(e)
+            else:
+                self._seed_hist("_seed_redo").append(
+                    [p.copy() for p in self._seed_grp_pts(g)])
+                self._seed_set_grp_pts(g, e)
             self._seed_redraw()
+            self._seed_count_hint()
         return True
 
     def _seed_redo_step(self) -> bool:
         if not self._seed_on():
             return False
-        r = list(getattr(self, "_seed_redo", None) or [])
+        g = self._seed_group_cur()
+        r = self._seed_hist("_seed_redo")
         if r:
-            self._seed_undo = list(getattr(self, "_seed_undo", None) or [])
-            self._seed_undo.append([p.copy() for p in self._seed_pts_get()])
-            self._seed_pts = r.pop()
-            self._seed_redo = r
+            e = r.pop()
+            if isinstance(e, dict):              # a group change: again
+                if self._seed_move_grp(e["move"], e["src"], e["dst"]):
+                    self._seed_hist("_seed_undo").append(e)
+            else:
+                self._seed_hist("_seed_undo").append(
+                    [p.copy() for p in self._seed_grp_pts(g)])
+                self._seed_set_grp_pts(g, e)
             self._seed_redraw()
+            self._seed_count_hint()
         return True
 
     def _seed_pane_ok(self, which) -> bool:
@@ -6501,7 +6743,9 @@ class CPRMixin:
 
     def _seed_hit(self, which, sx, sy):
         best = None
-        for k, P in enumerate(self._seed_pts_get()):
+        pts = self._seed_pts_get()
+        for k in self._seed_vis_idx():           # the chosen group only
+            P = pts[k]
             try:
                 qx, qy = self._seed_screen(which, P)
             except Exception:                            # noqa: BLE001
@@ -6578,6 +6822,9 @@ class CPRMixin:
         True when consumed."""
         if not self._seed_on() or not self._seed_pane_ok(which):
             return False
+        if self._seed_group_cur() is None:       # a group first
+            self._seed_count_hint()
+            return True
         k = self._seed_hit(which, sx, sy)
         if k is not None:
             self._seed_drag = {"k": k, "which": which,
@@ -6589,11 +6836,12 @@ class CPRMixin:
             self._seed_warn_no_lumen()
             return True
         self._seed_snap_push()
+        grps = self._seed_grps_get()
         pts = self._seed_pts_get()
         pts.append(P)
         self._seed_pts = pts
-        self._seed_hint(t("Draw Point：{n} 点（終わったら Draw Point をもう一度"
-                          "押してください）", n=len(pts)))
+        self._seed_grps = grps + [self._seed_group_cur()]
+        self._seed_count_hint()
         self._seed_redraw()
         return True
 
@@ -6629,10 +6877,9 @@ class CPRMixin:
         if 0 <= dr["k"] < len(pts) and dr.get("bad"):
             pts[dr["k"]] = dr["orig"]            # back where it was
             self._seed_pts = pts
-            u = list(getattr(self, "_seed_undo", None) or [])
+            u = self._seed_hist("_seed_undo")
             if u:
                 u.pop()
-                self._seed_undo = u
             self._seed_redraw()
             self._seed_warn_no_lumen()
 
@@ -6644,12 +6891,13 @@ class CPRMixin:
         if not self._seed_pane_ok(key):
             return []
         out = []
-        for k, P in enumerate(self._seed_pts_get()):
+        pts = self._seed_pts_get()
+        for num, k in enumerate(self._seed_vis_idx(), 1):   # chosen group
             try:
-                x, y = self._world3d_to_out(key, P)
+                x, y = self._world3d_to_out(key, pts[k])
             except Exception:                            # noqa: BLE001
                 continue
-            out.append((k + 1, (float(x), float(y))))
+            out.append((num, (float(x), float(y))))
         return out
 
     def _seed_redraw(self) -> None:

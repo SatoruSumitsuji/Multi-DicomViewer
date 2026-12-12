@@ -2488,5 +2488,14 @@
   "Image opacity (all panes): fades the images, not the lines and texts on them (100 % = as usual)": "Opacidad de la imagen (todos los paneles): atenúa las imágenes, no las líneas ni los textos sobre ellas (100 % = normal)",
   "CoronaryTreeモードを終了して Simple View に戻ります（Draw Line / Draw Point などの操作中は押せません）": "Sale del modo CoronaryTree y vuelve a Simple View (no disponible mientras se usa Draw Line / Draw Point, etc.)",
   "保存していない線があります。保存せずに CoronaryTreeモードを終了しますか？": "Hay una línea sin guardar. ¿Salir del modo CoronaryTree sin guardarla?",
-  "Exit Mode": "Salir del modo"
+  "Exit Mode": "Salir del modo",
+  "Draw Point：LAD / LCX / RCA のどれかを選んでから、冠動脈の上をクリックして点を置いてください（ドラッグで移動・Ctrl+Z で取り消し）。置き終わったら Draw Point をもう一度押します。": "Draw Point: elija LAD / LCX / RCA y haga clic sobre una arteria coronaria para colocar puntos (arrastre para mover, Ctrl+Z para deshacer). Al terminar, pulse Draw Point de nuevo.",
+  "Draw Point：{g} {n} 点（LAD {a}・LCX {b}・RCA {c}。選んでいないグループの点は非表示。終わったら Draw Point をもう一度押してください）": "Draw Point: {g} {n} puntos (LAD {a} · LCX {b} · RCA {c}; los puntos de los otros grupos están ocultos. Al terminar, pulse Draw Point de nuevo)",
+  "CoronaryTree タブの血管リストに役割が LM の CPR 線がありません。": "No hay ninguna línea CPR con el rol LM en la lista de vasos de la pestaña CoronaryTree.",
+  "DrawLineでLM-CPRを設定": "Definir la CPR del LM con Draw Line",
+  "Draw Point のグループ：選んだグループ（LAD / LCX / RCA）に点を置きます。同時に選べるのは1つで、選んでいないグループの点は表示しません": "Grupo de Draw Point: los puntos se colocan en el grupo elegido (LAD / LCX / RCA). Solo se puede elegir uno a la vez; los puntos de los grupos no elegidos no se muestran",
+  "No-LM Coronary": "No-LM Coronary",
+  "Draw Point：右の LAD / LCX / RCA でグループを選び、冠動脈の上をクリックして点を置きます（5 mm SlabMIP の視線上で最も HU 値が高い点）。選んでいないグループの点は表示しません。血管リストに LM の線がなければ、先に No-LM か Draw Line で LM を設定するかを選びます。点はドラッグで移動、右クリックでグループ変更・削除、Ctrl+Z で取り消しです。置き終わったらもう一度押すと確認が出て、Yes で各点から内腔中心線を両方向に延ばします（AoRoute点に近い点から順に。既存の中心線・大動脈・急に太くなる所で停止）。できた線は Coronary Tree タブの血管リストに入るので、幹と親を設定してください": "Draw Point: elija un grupo con LAD / LCX / RCA a la derecha y haga clic sobre una arteria coronaria para colocar puntos (el punto de mayor HU en la línea de visión del MIP de 5 mm). Los puntos de los grupos no elegidos no se muestran. Si la lista de vasos no tiene una línea LM, primero se pregunta: No-LM o definir el LM con Draw Line. Arrastre un punto para moverlo, haga clic derecho para cambiar su grupo o eliminarlo, Ctrl+Z para deshacer. Al terminar, púlselo de nuevo: aparece una pregunta y Sí extiende una línea central de la luz en ambos sentidos desde cada punto (desde el punto más cercano al punto AoRoute; se detiene en líneas centrales existentes, la aorta o un ensanchamiento brusco). Las líneas van a la lista de vasos de la pestaña Coronary Tree: defina allí los troncos y los padres",
+  "グループを {g} に変更": "Cambiar el grupo a {g}",
+  "この点を削除": "Eliminar este punto"
 }

@@ -119,7 +119,7 @@ app.processEvents()
 v._ct_current_mode = lambda: "coronary"
 runs = []
 shell = SimpleNamespace(
-    coronary_seed_trace=lambda viewer, pts: runs.append(
+    coronary_seed_trace=lambda viewer, pts, groups=None: runs.append(
         [np.asarray(p, float) for p in pts]) or {"lines": 1})
 v._ct_mode_shell = lambda: shell
 v._coronary_mode = True
@@ -162,6 +162,8 @@ check("AoRoute点 set: both usable, neither red",
 
 # ---- Draw Point: set points ---------------------------------------------------
 v._cpr_pt_btn.click()
+app.processEvents()
+v._seed_grp_btns["LAD"].click()                  # a group first (12-12)
 app.processEvents()
 red = v._LV_STY["trace"]
 check("Draw Point: red, Draw Line greyed meanwhile",
@@ -329,6 +331,7 @@ check("Yes: the centrelines grown from the points (MainWindow), "
 check("… Draw Line usable again", v._cpr_draw_btn.isEnabled())
 # Cancel → Yes: everything deleted
 v._cpr_pt_btn.click()
+v._seed_grp_btns["LAD"].click()
 v._seed_press("B", x, y)
 ASK["answers"] = [C, Y]
 v._cpr_pt_btn.click()
