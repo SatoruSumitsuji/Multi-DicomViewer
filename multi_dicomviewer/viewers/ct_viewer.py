@@ -5274,14 +5274,14 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._lv_husnap_btn.setHelpToolTip(
             t("Epi 線を CT 値の心外膜エッジに自動適合し（HU 差が明瞭な所。小さい所は"
               "手動線のまま）、続けて短軸スプライン補正（心尖を除く 8 断面）まで一気に"
-              "行います。その後は長軸で点を動かして「スプライン補正」を。"))
+              "行います。その後 SAX 表示中は、長軸で点を動かすたびに自動でスプライン補正されます。"))
         self._lv_husnap_btn.clicked.connect(self._lv_hu_snap_epi)
         # Short-axis spline correction (additional mode): regularise the Epi
         # surface on a sparse stack of short-axis rings (9 levels, apex-/base-
         # dense) — confidence-blended + circumferentially smoothed. Re-runnable.
         self._lv_saxspl_btn = FitButton(t("スプライン補正"))
         self._lv_saxspl_btn.setHelpToolTip(
-            t("長軸で点を動かした後の再補正です。既定の 8 断面に加えて、"
+            t("SAX 表示中は、長軸で Epi の点を動かす・追加・削除するたびに自動で適用されます（このボタンは手動での再適用）。既定の 8 断面に加えて、"
               "編集した点がある高さの断面も短軸スプライン補正の対象にするので、手補正が"
               "そのまま反映されます（純幾何・HU 不使用）。何度でも再適用できます。"))
         self._lv_saxspl_btn.clicked.connect(self._lv_sax_spline)
@@ -17172,7 +17172,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                     and mi is not None:
                 if not self._lv_epi_section_release(
                         key, mi, vi, self._lv_edit_before):
-                    self._lv_record_border(self._lv_edit_before, key, mi)
+                    self._lv_record_border_or_spline(
+                        self._lv_edit_before, key, mi)
             self._lv_edit_before = None
             # Commit a general-Measure handle DRAG as one undo step (only if the
             # point actually moved).
@@ -17901,7 +17902,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             m["pts3d"].insert(best_i + 1, self._out_to_world3d(which, wx, wy))
         self._resnap_center_angle(m)
         self._lv_live_recapture(which, m)     # edited LV border → refresh SAX
-        self._lv_record_border(_lv_before, which, mi)   # Ctrl+Z / Ctrl+Y
+        self._lv_record_border_or_spline(_lv_before, which, mi)  # Ctrl+Z/Y
 
     def _snap_trace(self, which, mi):
         """Re-snap every vertex of a 3-D trace to the contrast lumen along the
@@ -17934,7 +17935,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         m["pts"] = pts
         self._resnap_center_angle(m)
         self._lv_live_recapture(which, m)     # edited LV border → refresh SAX
-        self._lv_record_border(_lv_before, which, mi)   # Ctrl+Z / Ctrl+Y
+        self._lv_record_border_or_spline(_lv_before, which, mi)  # Ctrl+Z/Y
 
     # ----- measurement geometry / sampling -----
     def _ellipse_params(self, p0, p1):
@@ -20165,6 +20166,11 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # (the short-axis pane stays where it is — user 2026-12-01: following
         # the moved section made it jump unexpectedly)
         self._lv_section_refresh()
+        # SAX stage: the spline follows every Epi edit (user 2026-12-13) —
+        # in the same undo step (after the refresh: the spline first captures
+        # the shown border, which must be the moved section's)
+        if self._lv_auto_spline_ok(key, m):
+            self._lv_auto_spline_run(model)
         redo = self._lv_section_snap(model)
         self._undo_record(lambda s=undo: self._lv_section_restore(s),
                           lambda s=redo: self._lv_section_restore(s))
@@ -21201,7 +21207,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             self.window(), t("Epi HU＋スプライン補正"),
             t("HU補正：{p} 面 / {n} 点を心外膜エッジに適合（平均適合度 {w:.2f}）。\n"
               "続けて短軸スプライン補正：{L} 断面で整えました。\n"
-              "長軸で点を動かしたら「スプライン補正」を押してください。",
+              "SAX 表示中は、長軸で点を動かすたびに自動でスプライン補正されます。",
               p=stats.get("planes", 0), n=stats.get("refined_pts", 0),
               w=stats.get("mean_weight", 0.0), L=sp.get("levels", 0)))
 
@@ -21256,6 +21262,76 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             lv_spline_msg.epi_restore(model, before)
             self._lv_invalidate_volume()
             self._lv_after_spline(model)
+
+    # ---- Epi SAX stage: スプライン補正 after every edit (user 2026-12-13) ----
+    def _lv_auto_spline_ok(self, key, m) -> bool:
+        """True when a finished edit of border *m* on pane *key* should be
+        followed by the short-axis spline at once: the Epi border on the
+        long-axis pane while the SAX display is up, after the first spline
+        (the sections exist)."""
+        lv = self._lv
+        if (lv is None or m is None or key != lv.get("pane")
+                or not self._lv_sax_active() or self._vol is None):
+            return False
+        tag = m.get("_lv")
+        model = lv.get("model")
+        return bool(tag is not None and tag[1] == "epi" and m.get("pts3d")
+                    and model is not None
+                    and getattr(model, "epi_sax_levels", None) is not None
+                    and getattr(model, "epi_axis", None) is not None
+                    and len(getattr(model, "epi_contours", {})) >= 3)
+
+    def _lv_auto_spline_run(self, model) -> bool:
+        """The スプライン補正 button's work without its message (an Epi edit
+        in the SAX stage just finished). True = applied and shown."""
+        from PyQt6.QtWidgets import QApplication
+        from PyQt6.QtCore import Qt as _Qt
+        QApplication.setOverrideCursor(_Qt.CursorShape.WaitCursor)
+        try:
+            self._lv_capture_current()
+            from multi_dicomviewer.core import lv_epi_autocontour as ea
+            try:
+                stats = ea.refine_epi_short_axis(
+                    self._vol, self._dims, model, keep_edits=True,
+                    mv_plane=self._lv_mv_plane(),
+                    tent_point=self._lv_tent_point())
+            except Exception:                            # noqa: BLE001
+                return False
+            try:
+                model.build()
+            except Exception:                            # noqa: BLE001
+                pass
+        finally:
+            QApplication.restoreOverrideCursor()
+        if not stats.get("planes"):
+            return False
+        self._lv_invalidate_volume()
+        self._lv_after_spline(model)
+        return True
+
+    def _lv_record_border_or_spline(self, before, key, mi) -> None:
+        """Record a finished LV-border edit (drag / add / delete point) as one
+        undo step — in the Epi SAX stage the spline runs first, and the edit
+        and the spline are ONE step (Ctrl+Z goes back to before the edit)."""
+        ms = self._measures.get(key, [])
+        m = ms[mi] if mi is not None and 0 <= mi < len(ms) else None
+        if before is not None and self._lv_auto_spline_ok(key, m):
+            p0 = before.get("pts3d") or []
+            p1 = m.get("pts3d") or []
+            moved = (len(p0) != len(p1) or not np.allclose(
+                np.asarray(p0, float), np.asarray(p1, float)))
+            if moved:
+                model = self._lv["model"]
+                angs = model.plane_angles()
+                phi = angs[tuple(before["tag"])[0] % len(angs)] % 360.0
+                undo = self._lv_section_snap(model, phi, p0)
+                if self._lv_auto_spline_run(model):
+                    redo = self._lv_section_snap(model)
+                    self._undo_record(
+                        lambda s=undo: self._lv_section_restore(s),
+                        lambda s=redo: self._lv_section_restore(s))
+                    return
+        self._lv_record_border(before, key, mi)
 
     def _lv_mv_plane(self):
         """(c, n) of the MV plane for the spline's terminals, or None (also in

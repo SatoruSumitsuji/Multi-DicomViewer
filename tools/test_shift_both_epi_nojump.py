@@ -139,6 +139,7 @@ h._lv_sax_active = lambda: True
 h._lv_section_snap = lambda *a, **k: {}
 h._lv_section_refresh = lambda: None
 h._undo_record = lambda *a, **k: None
+h._lv_auto_spline_ok = lambda *a, **k: False    # (the SAX auto spline: own test)
 orig = lv_epi_autocontour.move_epi_section
 lv_epi_autocontour.move_epi_section = lambda *a, **k: {"moved": True,
                                                        "level": 27.0}

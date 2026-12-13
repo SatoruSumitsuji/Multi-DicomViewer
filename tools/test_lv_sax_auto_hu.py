@@ -90,8 +90,9 @@ for f in ("ct_viewer.py", "ct_viewer_pygfx.py"):
           and "if auto:                                 # SAX entry: no dialog" in hu)
     check(f"{f}: degenerate MV plane never a terminal plane",
           "if mv is None or self._lv_mvaov_on():" in mvp)
-    check(f"{f}: spline gets the tent point (both calls)",
-          s.count("tent_point=self._lv_tent_point()") == 2)
+    check(f"{f}: spline gets the tent point (all 3 calls: HU, button, "
+          f"the SAX auto spline after an edit)",
+          s.count("tent_point=self._lv_tent_point()") == 3)
 
 # ---- (2) the trace guides stay on the long-axis pane in SAX ---------------------------
 vs = (ROOT / "multi_dicomviewer" / "viewers" / "ct_viewer.py").read_text(
