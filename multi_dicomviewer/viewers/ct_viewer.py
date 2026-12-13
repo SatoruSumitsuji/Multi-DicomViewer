@@ -858,6 +858,11 @@ def _vr_territory_property(colors, shift: float = 0.0) -> vtkVolumeProperty:
 _VR_TERR_SURFACE = True
 #: smoothing of the myocardium mask before the surface is taken (mm, σ)
 _VR_TERR_SIGMA_MM = 1.6
+
+#: The Territory review's VR (after Territory Calc) starts this much larger
+#: than the plain VR — it frames the whole heart crop, but only the 左室
+#: is drawn there, which looked small (user 2026-12-13: 1.5x).
+_VR_TERR_ZOOM = 1.5
 #: the grid (mm) the surface is taken on (coarser voxels are used as they are)
 _VR_TERR_GRID_MM = 0.8
 
@@ -14958,7 +14963,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 cam.OrthogonalizeViewUp()
                 # Start the VR at 80% of the fit size (per request) — Zoom(<1)
                 # widens the view angle so the heart renders a bit smaller.
-                cam.Zoom(0.8)
+                # The Territory review (左室 only) starts _VR_TERR_ZOOM larger.
+                cam.Zoom(0.8 * (_VR_TERR_ZOOM if getattr(
+                    self, "_territory_display", False) else 1.0))
             p.ren.ResetCameraClippingRange()
             self._vr_coro_depth_lift(key)           # float near-side tubes to the front
             self._vr_update_angle(key)              # initial LAO/CRA readout

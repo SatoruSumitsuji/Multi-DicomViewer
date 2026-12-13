@@ -492,6 +492,11 @@ _VR_CORO_HALO_MM = 0.30                             # dark rim beyond the tube
 #: smaller. 1.3/1.5 was the earlier size; /0.8 shrinks the initial model to 80%.
 _VR_VIEW_SCALE = (1.3 / 1.5) / 0.8
 
+#: The Territory review's VR (after Territory Calc) starts this much larger
+#: than the plain VR — only the 左室 is drawn in the framed heart crop,
+#: which looked small (user 2026-12-13: 1.5x). Windows parity.
+_VR_TERR_ZOOM = 1.5
+
 
 def _vr_render_image(p):
     """Pure CPU VR ray-cast → QImage from a param snapshot (NO self / Qt-widget),
@@ -4621,7 +4626,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # pan).
         if self._vr_on.get(key) and self.pane[key].vr_volume is not None:
             self._vr_rot[key] = np.array([0.0, 0.0, 0.0, 1.0], float)
-            self._vr_zoom[key] = 1.0
+            self._vr_zoom[key] = self._vr_start_zoom()
             self._vr_pan[key] = [0.0, 0.0]
             if any(self._vr_flip[key]):
                 self._vr_flip[key] = [False, False]
@@ -7647,6 +7652,12 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 return k
         return "B"
 
+    def _vr_start_zoom(self) -> float:
+        """The VR's initial zoom: _VR_TERR_ZOOM in the Territory review (the
+        左室 alone looked small), else 1.0."""
+        return (_VR_TERR_ZOOM if getattr(self, "_territory_display", False)
+                else 1.0)
+
     def _vr_set(self, key, on: bool) -> None:
         if self._vol is None:
             return
@@ -7680,6 +7691,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                                                getattr(self, "_vr_shell", True)))
             else:
                 self._vr_flip[key] = [False, False]   # a fresh VR starts un-flipped
+                if getattr(self, "_territory_display", False):
+                    self._vr_zoom[key] = self._vr_start_zoom()
             self._vr_mask = self._run_busy(
                 t("VR作成中"), t("VR作成中"), self._vr_crop_mask)
             self._vr_gpu_enable(key)              # GPU volume (real-time)
