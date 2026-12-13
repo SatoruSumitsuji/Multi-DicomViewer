@@ -182,9 +182,21 @@ def scr(P, key="B"):
 
 
 x1, y1 = scr(P1)
+PICK["text"] = t("キャンセル")
+n_box = len(LMBOX)
 v._seed_press("B", x1, y1)
 app.processEvents()
 check("no group chosen: a click sets no point", v._seed_pts_get() == [])
+check("… a warning window asks for LAD / LCX / RCA (its buttons + "
+      "キャンセル); キャンセル → still none",
+      len(LMBOX) == n_box + 1 and "LAD / LCX / RCA" in LMBOX[-1]
+      and v._seed_group_cur() is None, LMBOX[n_box:])
+PICK["text"] = "LCX"
+v._seed_press("B", x1, y1)
+app.processEvents()
+check("… LCX in the window → LCX chosen (its button checked), no point",
+      v._seed_group_cur() == "LCX" and G["LCX"].isChecked()
+      and v._seed_pts_get() == [], v._seed_group_cur())
 G["LAD"].click()
 app.processEvents()
 v._seed_press("B", x1, y1)

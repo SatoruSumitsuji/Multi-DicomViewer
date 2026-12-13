@@ -21221,6 +21221,10 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._cpr_batch_btn.setStyleSheet(self._BTN_DIS)   # grey when off
         self._cpr_batch_btn.clicked.connect(self._coro_batch_extend)
         row.addWidget(self._cpr_batch_btn)
+        # 自動延長: hidden (user 2026-12-13: a tree is made by Draw Line /
+        # Draw Point / editing only). The button, its handler and the
+        # Auto-Track (Draw Point's engine) are kept - show it again here.
+        self._cpr_batch_btn.setVisible(False)
         # 中心点補正 (user 2026-12-01): the line open in the short-axis —
         # its hand-placed points onto their lumen centre, shown one by one
         self._cpr_recentre_btn = FitButton(t("中心点補正"))

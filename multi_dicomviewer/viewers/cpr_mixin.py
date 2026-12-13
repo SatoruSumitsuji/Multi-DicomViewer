@@ -6425,6 +6425,30 @@ class CPRMixin:
         self._seed_count_hint()
         self._seed_sync()
 
+    def _seed_ask_group(self) -> None:
+        """A point set with no group chosen (user 2026-12-13): 「Point設定前に
+        LAD / LCX / RCA を選択してください」 with the three groups as buttons
+        (one chosen = as its button right of Draw Point) and キャンセル."""
+        if not self._seed_on() or self._seed_group_cur() is not None \
+                or getattr(self, "_seed_grp_box", None) is not None:
+            return
+        from PyQt6.QtWidgets import QMessageBox
+        box = QMessageBox(QMessageBox.Icon.Warning, t("Draw Point"),
+                          t("Point設定前に LAD / LCX / RCA を選択してください。"),
+                          QMessageBox.StandardButton.NoButton, self.window())
+        btns = {box.addButton(g, QMessageBox.ButtonRole.ActionRole): g
+                for g in self._SEED_GROUPS}
+        box.addButton(t("キャンセル"), QMessageBox.ButtonRole.RejectRole)
+        self._seed_grp_box = box
+        try:
+            box.exec()
+            c = box.clickedButton()
+        finally:
+            self._seed_grp_box = None
+        g = btns.get(c)
+        if g is not None and self._seed_on():
+            self._seed_group_pick(g)
+
     def _seed_count_hint(self) -> None:
         g = self._seed_group_cur()
         if g is None:
@@ -6824,6 +6848,11 @@ class CPRMixin:
             return False
         if self._seed_group_cur() is None:       # a group first
             self._seed_count_hint()
+            # … asked in a window (user 2026-12-13: nothing happened, no
+            # word why); after the press, so the mouse is not held
+            if getattr(self, "_seed_grp_box", None) is None:
+                from PyQt6.QtCore import QTimer
+                QTimer.singleShot(0, self._seed_ask_group)
             return True
         k = self._seed_hit(which, sx, sy)
         if k is not None:

@@ -64,8 +64,20 @@ check("… still built and wired (to show again later)",
       v._cpr_autotree_btn.receivers(v._cpr_autotree_btn.clicked) > 0
       and v._rca_space_btn.receivers(v._rca_space_btn.toggled) > 0
       and hasattr(v, "_coro_auto_tree"))
-check("… 側枝抽出 / 中心点補正 still shown",
-      not v._cpr_batch_btn.isHidden() and not v._cpr_recentre_btn.isHidden())
+# user 2026-12-13: 自動延長 hidden too (Draw Line / Draw Point / editing
+# only); 中心点補正 still shown
+check("… 自動延長 hidden (still wired), 中心点補正 still shown",
+      v._cpr_batch_btn.isHidden()
+      and v._cpr_batch_btn.receivers(v._cpr_batch_btn.clicked) > 0
+      and not v._cpr_recentre_btn.isHidden())
+check("pygfx viewer: 自動延長 hidden too",
+      "self._cpr_batch_btn.setVisible(False)" in (
+          Path(__file__).resolve().parents[1] / "multi_dicomviewer/viewers"
+          / "ct_viewer_pygfx.py").read_text(encoding="utf-8"))
+check("CoronaryTree tab: 一括自動延長 hidden (still wired)",
+      "self._batch_all_btn.setVisible(False)" in (
+          Path(__file__).resolve().parents[1] / "multi_dicomviewer/ui"
+          / "coronary_tree_window.py").read_text(encoding="utf-8"))
 _ps = (Path(__file__).resolve().parents[1] / "multi_dicomviewer/viewers"
        / "ct_viewer_pygfx.py").read_text(encoding="utf-8")
 check("pygfx viewer: the same three hidden",

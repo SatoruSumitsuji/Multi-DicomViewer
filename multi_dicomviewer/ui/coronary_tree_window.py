@@ -694,6 +694,9 @@ class CoronaryTreeWindow(SnapDock):
         ])
         self._batch_all_btn = cpr_btns[1]
         self._batch_all_btn.setStyleSheet(_CONNECT_OUTLINE_CSS)  # stands out
+        # 一括自動延長: hidden (user 2026-12-13: a tree is made by Draw Line /
+        # Draw Point / editing only); its handler is kept
+        self._batch_all_btn.setVisible(False)
         self._connect_btn = cpr_btns[2]
         self._connect_btn.setStyleSheet(_CONNECT_OUTLINE_CSS)   # stands out
         self._corotree_save_btn = cpr_btns[3]
@@ -1955,7 +1958,7 @@ class CoronaryTreeWindow(SnapDock):
             it.setForeground(c, QColor(
                 "#1a7f37" if on else ("#c26a00" if getattr(
                     v, "auto_ext", False) else "#b00000")))
-        it.setToolTip(_C_FIN, t("状況：◯ = 完了、△ = 自動延長済み・未確認、× = 未完了（一括自動延長・中心点補正の対象は × だけ）。手で切り替えます：ダブルクリック（△ / × → ◯、◯ → ×）、複数行は Shift/Ctrl で選んで右クリック（SaveNext / SaveEdit / Save&Exit では変わりません）"))
+        it.setToolTip(_C_FIN, t("状況：◯ = 完了、△ = 自動延長済み・未確認（以前の線）、× = 未完了（中心点補正の対象は × だけ）。手で切り替えます：ダブルクリック（△ / × → ◯、◯ → ×）、複数行は Shift/Ctrl で選んで右クリック（SaveNext / SaveEdit / Save&Exit では変わりません）"))
         it.setToolTip(_C_NAME, self._junction_text(vid))   # where it hangs
         it.setCheckState(_C_EXCL, Qt.CheckState.Checked
                          if getattr(v, "excluded", False)
