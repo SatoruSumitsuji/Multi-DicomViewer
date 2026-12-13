@@ -74,10 +74,13 @@ def old_vr_terr_surface(lab, colors, dims):
                   for d in (sz, sy, sx))
     sub = np.pad(sub, ((pz, pz), (py, py), (px, px)))
     ox, oy, oz = ox - px * sx, oy - py * sy, oz - pz * sz
-    f = gaussian_filter((sub > 0).astype(np.float32),
-                        sigma=(_VR_TERR_SIGMA_MM / sz, _VR_TERR_SIGMA_MM / sy,
-                               _VR_TERR_SIGMA_MM / sx),
-                        mode="constant", cval=0.0)
+    # (2026-12-13: the thin-wall field — core.vr_surface.lv_field, specks
+    # dropped — here too, so this still compares only the speed-ups)
+    from multi_dicomviewer.core.vr_surface import lv_field
+    f = lv_field(sub > 0, (_VR_TERR_SIGMA_MM / sz, _VR_TERR_SIGMA_MM / sy,
+                           _VR_TERR_SIGMA_MM / sx),
+                 full=lab[z0:z1, y0:y1, x0:x1] > 0, steps=(kz, ky, kx),
+                 pads=(pz, py, px))
     img = vtkImageData()
     img.SetDimensions(f.shape[2], f.shape[1], f.shape[0])
     img.SetSpacing(sx, sy, sz)
