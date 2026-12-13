@@ -1662,7 +1662,6 @@ class MainWindow(QMainWindow):
         # and _open_multisync are kept on disk but no longer reachable.
         self._rupture_act = QAction(t("Rupture-Predictor…"), self)
         self._rupture_act.triggered.connect(self._open_rupture_predictor)
-        tm.addAction(self._rupture_act)
         self._ortho_act = QAction(t("Orthogonal-View…"), self)
         self._ortho_act.setToolTip(t(
             "Pick a vector on the active XA image and get the two C-arm "
@@ -1671,7 +1670,6 @@ class MainWindow(QMainWindow):
             "with C-arm positioner angles)"
         ))
         self._ortho_act.triggered.connect(self._open_orthogonal_view)
-        tm.addAction(self._ortho_act)
         self._coaxial_act = QAction(t("Coaxial Eval…"), self)
         self._coaxial_act.setToolTip(t(
             "Draw a labelled Line (GC / proxLAD / …) on the same vessel in "
@@ -1680,7 +1678,6 @@ class MainWindow(QMainWindow):
             "C-arm positioner angles)"
         ))
         self._coaxial_act.triggered.connect(self._open_coaxial_eval)
-        tm.addAction(self._coaxial_act)
         self._coreg_act = QAction(t("MultiReg…"), self)
         self._coreg_act.setToolTip(t(
             "Multi-registration of IVUS / coronary-CT short-axis / XA angio: "
@@ -1689,17 +1686,15 @@ class MainWindow(QMainWindow):
             "short-axis or XA series shown)"
         ))
         self._coreg_act.triggered.connect(self._open_coreg)
-        tm.addAction(self._coreg_act)
-        # Cal-Measure (user 2026-11-18): calibrate first (2 points / catheter /
+        # Calibration (user 2026-11-18): calibrate first (2 points / catheter /
         # DICOM), then distance / polyline length / FWHM diameter — kept apart
         # from the ordinary Measure (which trusts the DICOM pixel size).
-        self._calmeas_act = QAction(t("Cal-Measure…"), self)
+        self._calmeas_act = QAction(t("Calibration…"), self)
         self._calmeas_act.setToolTip(t(
             "Calibrate the image of the active pane (2 points / catheter / "
             "DICOM) and measure distance, polyline length and FWHM diameter "
             "(XA, echo and other 2-D series); saved as .CalMeas.json"))
         self._calmeas_act.triggered.connect(self._open_calmeas)
-        tm.addAction(self._calmeas_act)
         self._syncview_act = QAction(t("SyncCT"), self)
         self._syncview_act.setCheckable(True)
         self._syncview_act.setToolTip(t(
@@ -1709,7 +1704,6 @@ class MainWindow(QMainWindow):
             "other as the same delta (needs two CT panes shown)"
         ))
         self._syncview_act.triggered.connect(self._toggle_syncview)
-        tm.addAction(self._syncview_act)
         self._casepres_act = QAction(t("Case Presentation…"), self)
         self._casepres_act.setToolTip(t(
             "Build a time-ordered list of the open series (XA / IVUS / CT …) "
@@ -1717,36 +1711,41 @@ class MainWindow(QMainWindow):
             "exactly as captured — for walking through a case"
         ))
         self._casepres_act.triggered.connect(self._open_case_presentation)
-        tm.addAction(self._casepres_act)
-        self._corotree_act = QAction(t("Coronary Tree…"), self)
+        # CoroTree Tab (user 2026-12-13): shows the CoronaryTree tab again
+        # (e.g. after it was closed) — no dialog, so no "…"
+        self._corotree_act = QAction(t("CoroTree Tab"), self)
         self._corotree_act.setToolTip(t(
-            "Manage the coronary centrelines for a CT Territory analysis as a "
-            "branch tree (roots LM / LAD / LCX / RCA + branches); save/load a "
-            ".corotree.json. Floats or docks with Studies"))
+            "Show the CoronaryTree tab (the coronary centreline list) — "
+            "e.g. after it was closed; a floating one off the screen comes "
+            "back to the middle"))
         self._corotree_act.triggered.connect(self._open_coronary_tree)
-        tm.addAction(self._corotree_act)
         self._mplv_act = QAction(t("MultiPhase-LV…"), self)
         self._mplv_act.setToolTip(t(
             "Drop several phases' .FullLv.json (max 20): their LV results "
             "(no CT) on a short + long axis, switched by a phase slider"))
         self._mplv_act.triggered.connect(self._open_multiphase_lv)
-        tm.addAction(self._mplv_act)
-
-        tm.addSeparator()
         self._dicommanager_act = QAction(t("DicomManager…"), self)
         self._dicommanager_act.setToolTip(t(
             "Drop a folder to delete non-DICOM files AND organize the DICOM files "
             "into sub-folders — DicomCheck + DicomFolder in one window"
         ))
         self._dicommanager_act.triggered.connect(self._open_dicom_manager)
-        tm.addAction(self._dicommanager_act)
-        self._bintag_act = QAction(t("Export binary DICOM tag…"), self)
+        self._bintag_act = QAction(t("Export Binary DICOM tag…"), self)
         self._bintag_act.setToolTip(t(
             "Write a binary VR tag (OB/OW/UN — shown as <binary>) to text "
             "as hex / Base64 / Latin-1"
         ))
         self._bintag_act.triggered.connect(self._open_bintag_export)
-        tm.addAction(self._bintag_act)
+        # The Tools order (user 2026-12-13): image tools, then the case /
+        # panel / file tools
+        for a in (self._rupture_act, self._ortho_act, self._coaxial_act,
+                  self._coreg_act, self._syncview_act, self._mplv_act,
+                  self._calmeas_act):
+            tm.addAction(a)
+        tm.addSeparator()
+        for a in (self._casepres_act, self._corotree_act,
+                  self._dicommanager_act, self._bintag_act):
+            tm.addAction(a)
         self._sync_layout_gate()
 
     def _sync_layout_gate(self) -> None:
@@ -1913,8 +1912,8 @@ class MainWindow(QMainWindow):
               "左室長補正で分率連動に切替。"), 6000)
 
     def _open_calmeas(self) -> None:
-        """Tools ▸ Cal-Measure: hand the series of the active pane (every
-        frame; the plane(s) it shows) to the Cal-Measure window, starting on
+        """Tools ▸ Calibration: hand the series of the active pane (every
+        frame; the plane(s) it shows) to the Calibration window, starting on
         the frame shown."""
         from multi_dicomviewer.ui.calmeas_window import CalMeasWindow
         v = (self._active.current_viewer()
@@ -1922,8 +1921,8 @@ class MainWindow(QMainWindow):
         if (v is None or getattr(v, "handles_modality", "") != "XA"
                 or not getattr(v, "_planes", None)):
             QMessageBox.information(
-                self, t("Cal-Measure"),
-                t("Cal-Measure は XA・エコーなどの 2D 画像のペインで使います。"
+                self, t("Calibration"),
+                t("Calibration は XA・エコーなどの 2D 画像のペインで使います。"
                   "対象の画像を表示したペインを選んでから実行してください。"))
             return
         shown = v._shown_planes()
@@ -10177,7 +10176,7 @@ class MainWindow(QMainWindow):
         self._find_series_for_json([(uid, [])], path, go)
 
     def _open_calmeas_file(self, path: str) -> None:
-        """A dropped .CalMeas.json → find + show its image, open Cal-Measure
+        """A dropped .CalMeas.json → find + show its image, open Calibration
         with the saved calibration / measurements."""
         import json
         try:
@@ -10200,7 +10199,7 @@ class MainWindow(QMainWindow):
         def go():
             if self._series_lookup_uid(uid) is None:
                 QMessageBox.information(
-                    self, t("Cal-Measure"),
+                    self, t("Calibration"),
                     t("元画像が見つかりませんでした: {list}", list=uid))
                 return
             self._show_series_then(uid, opened)

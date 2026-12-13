@@ -1,4 +1,4 @@
-"""Tools ▸ Cal-Measure — calibration-first measurement on a 2-D series
+"""Tools ▸ Calibration — calibration-first measurement on a 2-D series
 (XA angio, echo, …), separate from the ordinary Measure (user 2026-11-18).
 
 The series shown in the active pane is handed over (every frame; for a
@@ -159,7 +159,7 @@ class _Canvas(QWidget):
 
 
 class CalMeasWindow(QWidget):
-    """The Cal-Measure tool window. *planes*: [{"plane": XAPlane, "index":
+    """The Calibration tool window. *planes*: [{"plane": XAPlane, "index":
     int, "name": str}] — the plane(s) shown in the pane."""
 
     TOOL_HINT = {
@@ -175,7 +175,7 @@ class CalMeasWindow(QWidget):
     def __init__(self, planes, frame=0, window=None, level=None, title="",
                  series_uid="", modality="", parent=None):
         super().__init__(parent, Qt.WindowType.Window)
-        self.setWindowTitle(t("Cal-Measure") + (f" — {title}" if title else ""))
+        self.setWindowTitle(t("Calibration") + (f" — {title}" if title else ""))
         self.resize(1250, 820)
         self._planes = list(planes)
         self._title = title
@@ -386,7 +386,7 @@ class CalMeasWindow(QWidget):
         if key is not None and key == self._tool:
             key = None                               # toggle off
         if key in ("dist", "poly", "diam") and self._mmpp() is None:
-            QMessageBox.information(self, t("Cal-Measure"),
+            QMessageBox.information(self, t("Calibration"),
                                     t("先にキャリブレーションをしてください。"))
             key = None
         self._tool = key
@@ -459,7 +459,7 @@ class CalMeasWindow(QWidget):
                    "dip": t("断面が二峰性です（壁だけが写っている = 造影剤で満たされて"
                             "いない区間?）。満たされた区間を囲み直してください。")}
             self._pending = None
-            QMessageBox.warning(self, t("Cal-Measure"),
+            QMessageBox.warning(self, t("Calibration"),
                                 why.get(r.reason, t("抽出できませんでした。")))
             return
         self._pending = {"method": "catheter", "frame": self._frame,
@@ -473,7 +473,7 @@ class CalMeasWindow(QWidget):
         ds = getattr(self._plane, "_ds", None)
         r = cm.dicom_mm_per_px(ds)
         if r is None:
-            QMessageBox.information(self, t("Cal-Measure"),
+            QMessageBox.information(self, t("Calibration"),
                                     t("DICOM に画素サイズの情報がありません。"))
             return
         self._tool_done()
@@ -489,7 +489,7 @@ class CalMeasWindow(QWidget):
         if c["method"] == "two_point":
             c["dist_mm"] = float(self._dist_spin.value())
             if c["dist_px"] < 2:
-                QMessageBox.warning(self, t("Cal-Measure"),
+                QMessageBox.warning(self, t("Calibration"),
                                     t("2 点が近すぎます。"))
                 return
             c["mm_per_px"] = c["dist_mm"] / c["dist_px"]
@@ -768,13 +768,13 @@ class CalMeasWindow(QWidget):
 
     def save(self, path=None) -> str:
         if not any(st["cal"] or st["meas"] for st in self._state):
-            QMessageBox.information(self, t("Cal-Measure"),
+            QMessageBox.information(self, t("Calibration"),
                                     t("保存する内容がありません。"))
             return ""
         if path is None:
             path, _ = QFileDialog.getSaveFileName(
-                self, t("Cal-Measure を保存"), self._path or self.default_path(),
-                t("Cal-Measure (*.CalMeas.json)"))
+                self, t("Calibration を保存"), self._path or self.default_path(),
+                t("Calibration (*.CalMeas.json)"))
             if not path:
                 return ""
         path = self.with_suffix(path)
@@ -782,7 +782,7 @@ class CalMeasWindow(QWidget):
             with open(path, "w", encoding="utf-8") as f:
                 json.dump(self.to_dict(), f, ensure_ascii=False, indent=2)
         except OSError as exc:
-            QMessageBox.warning(self, t("Cal-Measure"),
+            QMessageBox.warning(self, t("Calibration"),
                                 t("保存に失敗しました: {e}", e=str(exc)))
             return ""
         self._path = path
@@ -793,25 +793,25 @@ class CalMeasWindow(QWidget):
     def load(self, path=None) -> bool:
         if path is None:
             path, _ = QFileDialog.getOpenFileName(
-                self, t("Cal-Measure を開く"), os.path.dirname(self.default_path()),
-                t("Cal-Measure (*.CalMeas.json)"))
+                self, t("Calibration を開く"), os.path.dirname(self.default_path()),
+                t("Calibration (*.CalMeas.json)"))
             if not path:
                 return False
         try:
             with open(path, encoding="utf-8") as f:
                 data = json.load(f)
         except (OSError, ValueError) as exc:
-            QMessageBox.warning(self, t("Cal-Measure"),
+            QMessageBox.warning(self, t("Calibration"),
                                 t("読み込めませんでした: {e}", e=str(exc)))
             return False
         if not isinstance(data, dict) or data.get("format") != FORMAT:
-            QMessageBox.warning(self, t("Cal-Measure"),
-                                t("Cal-Measure の形式ではありません。"))
+            QMessageBox.warning(self, t("Calibration"),
+                                t("Calibration の形式ではありません。"))
             return False
         uid = (data.get("series") or {}).get("series_uid", "")
         if uid and self._uid and uid != self._uid:
             if QMessageBox.question(
-                    self, t("Cal-Measure"),
+                    self, t("Calibration"),
                     t("別のシリーズで保存された結果です。読み込みますか？")) \
                     != QMessageBox.StandardButton.Yes:
                 return False
@@ -857,7 +857,7 @@ class CalMeasWindow(QWidget):
             with open(path, "w", encoding="utf-8-sig", newline="") as f:
                 csv.writer(f).writerows(rows)
         except OSError as exc:
-            QMessageBox.warning(self, t("Cal-Measure"),
+            QMessageBox.warning(self, t("Calibration"),
                                 t("保存に失敗しました: {e}", e=str(exc)))
             return ""
         return path
@@ -865,7 +865,7 @@ class CalMeasWindow(QWidget):
     def closeEvent(self, e):
         if self._dirty:
             r = QMessageBox.question(
-                self, t("Cal-Measure"),
+                self, t("Calibration"),
                 t("保存していない結果があります。保存しますか？"),
                 QMessageBox.StandardButton.Save
                 | QMessageBox.StandardButton.Discard

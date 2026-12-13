@@ -10,7 +10,7 @@ out in full here, picking one or more of:
                                      fishes out any embedded text fragments)
 
 App-integrated version of ``tools/dump_binary_tag.py``: same three formats,
-launched from Tools ▸ "Export binary DICOM tag…".
+launched from Tools ▸ "Export Binary DICOM tag…".
 """
 from __future__ import annotations
 
@@ -147,7 +147,7 @@ class BinaryTagExportDialog(QDialog):
 
     def __init__(self, pane_entries=None, parent=None):
         super().__init__(parent)
-        self.setWindowTitle(t("Export binary DICOM tag"))
+        self.setWindowTitle(t("Export Binary DICOM tag"))
         self.resize(560, 300)
         self._vr = None
         self._raw: bytes | None = None
@@ -221,7 +221,7 @@ class BinaryTagExportDialog(QDialog):
     def _select_from_panes(self) -> None:
         if not any(e.get("path") for e in self._pane_entries):
             QMessageBox.information(
-                self, t("Export binary DICOM tag"),
+                self, t("Export Binary DICOM tag"),
                 t("No DICOM data is open. Load a series into a pane first."))
             return
         picker = _PaneGridDialog(self._pane_entries, self)
@@ -246,18 +246,18 @@ class BinaryTagExportDialog(QDialog):
         self._export_btn.setEnabled(False)
         path = self._file.text().strip()
         if not os.path.isfile(path):
-            QMessageBox.warning(self, t("Export binary DICOM tag"),
+            QMessageBox.warning(self, t("Export Binary DICOM tag"),
                                 t("Please choose a valid DICOM file."))
             return
         try:
             tag = parse_tag(self._tag.text())
         except ValueError as exc:
-            QMessageBox.warning(self, t("Export binary DICOM tag"), str(exc))
+            QMessageBox.warning(self, t("Export Binary DICOM tag"), str(exc))
             return
         try:
             vr, raw = read_tag_bytes(path, tag)
         except Exception as exc:
-            QMessageBox.warning(self, t("Export binary DICOM tag"),
+            QMessageBox.warning(self, t("Export Binary DICOM tag"),
                                 t("Could not read {tag}:\n{exc}", tag=tag, exc=exc))
             return
         self._vr = vr
@@ -280,7 +280,7 @@ class BinaryTagExportDialog(QDialog):
             return
         formats = [k for k, cb in self._checks.items() if cb.isChecked()]
         if not formats:
-            QMessageBox.warning(self, t("Export binary DICOM tag"),
+            QMessageBox.warning(self, t("Export Binary DICOM tag"),
                                 t("Select at least one format."))
             return
         out_dir = self._out.text().strip() or os.path.dirname(
@@ -290,9 +290,9 @@ class BinaryTagExportDialog(QDialog):
             written = export_tag(self._file.text(), tag, self._raw,
                                  formats, out_dir)
         except Exception as exc:
-            QMessageBox.critical(self, t("Export binary DICOM tag"),
+            QMessageBox.critical(self, t("Export Binary DICOM tag"),
                                  t("Export failed:\n{exc}", exc=exc))
             return
         QMessageBox.information(
-            self, t("Export binary DICOM tag"),
+            self, t("Export Binary DICOM tag"),
             t("Wrote:\n{files}", files="\n".join(written)))

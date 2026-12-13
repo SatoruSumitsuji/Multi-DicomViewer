@@ -252,7 +252,7 @@ pump(angle_done, 60)
 check(".ivangle.json drop → IVUS shown with its angle keyframes",
       hit.get("kf") == {2: 30.0, 10: 90.0}, hit)
 
-# ---- .CalMeas.json → its XA shown, Cal-Measure opened with it
+# ---- .CalMeas.json → its XA shown, Calibration opened with it
 px = os.path.join(CASE, "xa.dcm")
 ux = write(px, "XA", 5, 3)
 CM = os.path.join(CASE, "xa.CalMeas.json")
@@ -265,7 +265,7 @@ m3 = mwm.MainWindow()
 m3._load_paths([CM])
 pump(lambda: bool(getattr(m3, "_calmeas_wins", None)), 60)
 wins = getattr(m3, "_calmeas_wins", None) or []
-check(".CalMeas.json drop → XA shown + Cal-Measure opened for it",
+check(".CalMeas.json drop → XA shown + Calibration opened for it",
       bool(wins) and getattr(wins[-1], "_uid", "") == ux)
 
 print("ALL PASS" if not FAILS else f"{len(FAILS)} FAIL: {FAILS}")

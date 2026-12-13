@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Tools ▸ Cal-Measure (user 2026-11-18): calibration-first measurement on
+"""Tools ▸ Calibration (user 2026-11-18): calibration-first measurement on
 2-D series (XA, echo …), separate from Measure.
 
   - core: FWHM on a line (dark / bright object), the oblique-line estimate
@@ -11,7 +11,7 @@
     DICOM), distance / polyline / diameter rows in mm, recalibration updates
     the values, save as <name>.CalMeas.json (calibration + measurements) and
     load back, CSV, unsaved-close question
-  - shell: Tools ▸ Cal-Measure… hands over the active pane's plane(s)/frame;
+  - shell: Tools ▸ Calibration… hands over the active pane's plane(s)/frame;
     the LV spline buttons' colours (HU+spline grey, spline orange)
 
     python tools/test_calmeas.py
@@ -258,8 +258,8 @@ check("… Discard closes", not w.isVisible())
 
 # ---- shell / buttons (source checks) ----------------------------------------
 s = (ROOT / "multi_dicomviewer/ui/main_window.py").read_text(encoding="utf-8")
-check("Tools ▸ Cal-Measure… wired",
-      'QAction(t("Cal-Measure…")' in s and "def _open_calmeas" in s
+check("Tools ▸ Calibration… wired",
+      'QAction(t("Calibration…")' in s and "def _open_calmeas" in s
       and "v._shown_planes()" in s)
 for nm in ("ct_viewer.py", "ct_viewer_pygfx.py"):
     src = (ROOT / "multi_dicomviewer/viewers" / nm).read_text(encoding="utf-8")

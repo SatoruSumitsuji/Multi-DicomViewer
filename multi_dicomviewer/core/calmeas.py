@@ -1,4 +1,4 @@
-"""Cal-Measure — calibration-first measurement for 2-D images (XA angio,
+"""Calibration — calibration-first measurement for 2-D images (XA angio,
 echo, …) whose pixel size is not trusted or not known (user 2026-11-18).
 
 Pure numpy / SciPy, no Qt:
