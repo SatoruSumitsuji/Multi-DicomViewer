@@ -9,6 +9,56 @@ Multi-DICOMviewer のバージョンごとの主な機能・修正の履歴で�
 
 ---
 
+## 7.0.0 — 2026-12-13
+
+CoronaryTree（冠動脈ツリー）の作り方が決まったバージョンです。
+「LM を Draw Line → Draw Point → 必要な所だけ Draw Line / Draw Point で
+追加、または既存線の Resume・Add・Delete Point で修正」の流れに一本化しました。
+
+- **Draw Point**：冠動脈の上に点を置いてもう一度押すと、各点から内腔の
+  中心線を両方向に Auto-Track で延ばし、線を血管リストに登録します。
+  点は置いた順に処理し、既存の線・大動脈・心腔・急に太くなる所・静脈らしい
+  暗い続きで止まります。1 本の血管に点が複数あっても線は 1 本です。
+  クリックした所では、厚み方向の円柱の中で最も HU が高い所に点を置きます。
+  太い RCA にも追従するようにしました。
+- **Draw Point のグループ [LAD] [LCX] [RCA]**：Draw Point の右のボタンで
+  グループを選んでから点を置きます（選んでいないグループの点は表示しません）。
+  グループを選ばずにクリックすると、選択を求めるウインドウが出て、そこで
+  選べます。点を右クリックすると、グループの変更・削除ができます。
+  開始時に血管リストに LM の線がなければ、「No-LM Coronary」か
+  「DrawLineでLM-CPRを設定」かを選びます。
+- **線にもグループ**：Draw Point の線は、作った点のグループ（混在・
+  Draw Point 以外の線は「なし」）を持ち、血管リストの「未接続」が
+  LAD / LCX / RCA / なし に分かれます。幹を探しやすくなります。
+  線の右クリック ▸ グループ で変更でき、`.cpr.json` / `.corotree.json` に
+  保存されます。
+- **Connect の端側接続**：線の端が未接続の線の途中（5 mm 以内）に接して
+  いるとき、Connect がその線を接点で 2 本に分け、端どうしで接続します。
+- **CoronaryTree モードの 3 行目のボタンは常に表示**：Draw Point などの
+  途中で消えることがあった問題を修正しました。
+- **「Exit Mode」**：CoronaryTree モードを終えて Simple View に戻ります。
+  Draw Point / Draw Line の後でも終了できるようにしました。
+- **自動延長・一括自動延長のボタンは非表示**：作り方の一本化に合わせて、
+  3 行目の「自動延長」と CoronaryTree タブの「一括自動延長」を隠しました。
+- **ツールメニューの整理**：画像のツール（Rupture-Predictor / Orthogonal-View /
+  Coaxial Eval / MultiReg / SyncCT / MultiPhase-LV / Calibration）と、
+  症例・パネル・ファイルのツール（Case Presentation / CoroTree Tab /
+  DicomManager / Export Binary DICOM tag）に分けて並べ直しました。
+  「Cal-Measure」は石灰化（Calcium）と紛らわしいため「Calibration」に、
+  「Coronary Tree…」は CoronaryTree タブを表示する「CoroTree Tab」に
+  名前を変えました（`.CalMeas.json` ファイルはそのまま使えます）。
+- **AoRoute点**：中心線の交点で設定できるようにしました。
+- **Territory**：VR の左室の面に丸い穴が開くことがあった問題を修正し、
+  幹につながっていない線は Territory の計算から外すようにしました。
+- **画像の不透明度スライダー**と、画像上の文字（タグ以外）の
+  **文字サイズスライダー**を追加しました。
+- **SyncCT**：ツールバーで画面より横に広がらないようにし、× でアプリに
+  戻るようにしました。左側は Spin= で始まります。
+- **Copy Ref Epi Data**：`.FullLv.json` から読み込み、HU とスプライン補正の
+  前で止まるようにしました。編集できる壁の点を白いガイド線の上に置きます。
+- **言語の切り替え**がすべてのボタン・表示に反映されるようにしました。
+  画面より大きくなった最大化ウインドウは画面に収まるように戻します。
+
 ## 6.2.3 — 2026-12-11
 
 6.2.2 の修正版です（MultiReg・IVUS・LV 解析まわりの改良）。
