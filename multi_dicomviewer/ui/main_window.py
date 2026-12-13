@@ -5721,6 +5721,10 @@ class MainWindow(QMainWindow):
         """The CoronaryTree tab was closed (×) or opened again. Closed: its
         tree / Territory are not loaded → leave CoronaryTree / Territory on
         every CT and draw nothing of them; opened: drawn again."""
+        w0 = getattr(self, "_corotree_win", None)
+        if w0 is not None and not w0.isHidden():
+            # shown again by any route: a later × on it is a real close
+            self._info_tabs_collapsed = False
         hidden = self._corotree_dock_hidden()
         if getattr(self, "_corotree_dock_was_hidden", None) is hidden:
             return
@@ -6618,6 +6622,10 @@ class MainWindow(QMainWindow):
         if w is None:
             return True
         try:
+            if (w.isHidden() and getattr(self, "_info_tabs_collapsed", False)
+                    and w in (getattr(self, "_chrome_left_hidden", None)
+                              or [])):
+                return False        # 「Hide Info Tabs」: tucked away, not closed
             return bool(w.isHidden())
         except Exception:                                # noqa: BLE001
             return True
@@ -8509,9 +8517,14 @@ class MainWindow(QMainWindow):
         docks = self._chrome_left_docks()
         if any(d.isVisible() for d in docks):        # → hide the shown ones
             self._chrome_left_hidden = [d for d in docks if d.isVisible()]
+            # Only tucked away, not closed: the Coronary Tree tab keeps its
+            # tree / Territory on the CT (_corotree_dock_hidden) — the VR
+            # review used to vanish here (user 2026-12-13).
+            self._info_tabs_collapsed = True
             for d in self._chrome_left_hidden:
                 d.setVisible(False)
         else:                                        # → restore what was hidden
+            self._info_tabs_collapsed = False
             for d in (getattr(self, "_chrome_left_hidden", None) or docks):
                 try:
                     d.setVisible(True)
