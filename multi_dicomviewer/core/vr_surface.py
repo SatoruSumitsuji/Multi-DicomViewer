@@ -2,7 +2,8 @@
 viewer (Windows builds the same surface with VTK: ct_viewer._vr_terr_surface).
 
 Same recipe as Windows so the two look alike:
-  bbox → stride to a ~0.8 mm grid → gaussian σ 1.6 mm → iso-surface at 0.5
+  bbox → stride to a ~0.8 mm grid → gaussian σ 1.6 mm, kept at least the
+  σ 0.8 mm one (a thin wall stays closed — lv_field) → iso-surface at 0.5
   (marching cubes) → smoothing (Taubin λ/μ, the numpy stand-in for VTK's
   windowed-sinc) → smooth vertex normals; a colour per vertex = the nearest
   label's RGBA, softened over ~1 mm so a territory border is a smooth line;
@@ -17,6 +18,56 @@ SIGMA_MM = 1.6
 SMOOTH_ITERS = 30
 TAUBIN_LAMBDA = 0.5
 TAUBIN_MU = -0.53
+# a piece of the field smaller than this share of the largest is dropped
+# (a speck the thinner blur keeps from a stray voxel)
+SPECK_FRAC = 0.02
+
+
+def lv_field(occ, sigma, full=None, steps=(1, 1, 1), pads=(0, 0, 0)):
+    """The smoothed myocardium field the VR 左室 surface is taken from (iso
+    0.5): *occ* = 0/1 occupancy [z, y, x] on the surface grid (zero-padded
+    ≥ 3σ), *sigma* = σ in grid voxels (z, y, x) for the 1.6 mm blur. Shared
+    by the Mac and the Windows surface.
+
+    The σ 1.6 mm blur alone stays below 0.5 across a wall thinner than
+    ~2.2 mm, so a thin apex opened a hole in the surface (user 2026-12-13,
+    1.8 mm at the apex tip). The field is therefore at least the σ 0.8 mm
+    blur: a thick wall's boundary (0.5 for both) is where it was, a thin
+    wall stays closed. That thinner blur is taken on the FULL-resolution
+    box *full* (unpadded; *occ* = it every *steps* voxels, padded by *pads*
+    grid voxels) and then sampled: a wall about one CT voxel thick can fall
+    between the grid's samples and left a pinhole. Pieces smaller than
+    SPECK_FRAC of the largest are dropped."""
+    from scipy.ndimage import gaussian_filter, label
+    occ = np.asarray(occ, np.float32)
+    sg = tuple(float(s) for s in sigma)
+    f = gaussian_filter(occ, sigma=sg, mode="constant", cval=0.0)
+    if full is None:
+        thin = gaussian_filter(occ, sigma=tuple(s * 0.5 for s in sg),
+                               mode="constant", cval=0.0)
+    else:
+        kz, ky, kx = (int(k) for k in steps)
+        fp = np.pad(np.asarray(full, np.float32),
+                    [(int(p) * k, int(p) * k)
+                     for p, k in zip(pads, (kz, ky, kx))])
+        thin = gaussian_filter(
+            fp, sigma=(sg[0] * kz * 0.5, sg[1] * ky * 0.5, sg[2] * kx * 0.5),
+            mode="constant", cval=0.0)[::kz, ::ky, ::kx]
+        del fp
+        if thin.shape != f.shape:                    # (never: same samples)
+            thin = gaussian_filter(occ, sigma=tuple(s * 0.5 for s in sg),
+                                   mode="constant", cval=0.0)
+    np.maximum(f, thin, out=f)
+    del thin
+    lab, n = label(f > 0.5)       # face neighbours: a corner touch is apart
+    if n > 1:
+        cnt = np.bincount(lab.ravel())
+        cnt[0] = 0
+        small = cnt < SPECK_FRAC * cnt.max()
+        small[0] = False
+        if small.any():
+            f[small[lab]] = 0.0
+    return f
 
 
 def _vertex_normals(V, F):
@@ -85,9 +136,9 @@ def lv_surface(lab, colors, dims):
     pz, py, px = (int(np.ceil(3.0 * SIGMA_MM / d)) + 1 for d in (sz, sy, sx))
     sub = np.pad(sub, ((pz, pz), (py, py), (px, px)))
     ox, oy, oz = ox - px * sx, oy - py * sy, oz - pz * sz
-    f = gaussian_filter((sub > 0).astype(np.float32),
-                        sigma=(SIGMA_MM / sz, SIGMA_MM / sy, SIGMA_MM / sx),
-                        mode="constant", cval=0.0)
+    f = lv_field(sub > 0, (SIGMA_MM / sz, SIGMA_MM / sy, SIGMA_MM / sx),
+                 full=lab[z0:z1, y0:y1, x0:x1] > 0, steps=(kz, ky, kx),
+                 pads=(pz, py, px))
     if f.max() <= 0.5:
         return None
     try:

@@ -941,10 +941,13 @@ def _vr_terr_surface(lab, colors, dims):
     near_job = pool.submit(lambda: (lambda ind: sub[ind[0], ind[1], ind[2]])(
         distance_transform_edt(sub == 0, return_distances=False,
                                return_indices=True)))
-    f = gaussian_filter((sub > 0).astype(np.float32),
-                        sigma=(_VR_TERR_SIGMA_MM / sz, _VR_TERR_SIGMA_MM / sy,
-                               _VR_TERR_SIGMA_MM / sx),
-                        mode="constant", cval=0.0)
+    # the σ 1.6 mm field, kept at least the σ 0.8 mm one so a thin wall (a
+    # thin apex) stays closed — shared with the Mac (user 2026-12-13)
+    from multi_dicomviewer.core.vr_surface import lv_field
+    f = lv_field(sub > 0, (_VR_TERR_SIGMA_MM / sz, _VR_TERR_SIGMA_MM / sy,
+                           _VR_TERR_SIGMA_MM / sx),
+                 full=lab[z0:z1, y0:y1, x0:x1] > 0, steps=(kz, ky, kx),
+                 pads=(pz, py, px))
     img = vtkImageData()
     img.SetDimensions(f.shape[2], f.shape[1], f.shape[0])
     img.SetSpacing(sx, sy, sz)
