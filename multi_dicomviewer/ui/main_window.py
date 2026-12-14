@@ -6736,6 +6736,59 @@ class MainWindow(QMainWindow):
         return isinstance(data, dict) and (
             data.get("format") == "MDV-CPR" or data.get("type") == "cpr")
 
+    def _open_landmark_files(self, paths: list) -> int:
+        """AoRoute / LADos / LCXos / Graft point files (user 2026-12-14) →
+        each point back on the CT of its series UID (kept with its tree;
+        a CT shown now draws them at once). The number of points read."""
+        from multi_dicomviewer.core import coronary_landmark_files as lmf
+        recs = [r for r in (lmf.read_file(p) for p in paths) if r]
+        if not recs:
+            return 0
+        w = self._open_coronary_tree()
+        if w is None:
+            return 0
+        by_uid = {}
+        for r in recs:
+            uid = str((r.get("series") or {}).get("series_uid", "") or "")
+            by_uid.setdefault(uid, []).append(r)
+        n = 0
+        for uid, rs in by_uid.items():
+            if not uid:
+                continue
+            meta = self.coronary_series_meta(uid) or {}
+            cur = (w.landmarks_for_series(uid)
+                   if hasattr(w, "landmarks_for_series") else None) or {}
+            ao, ostia, grafts = lmf.merge(rs, cur.get("ostia"),
+                                          cur.get("grafts"))
+            kw = dict(ct_dir=meta.get("src_dir") or None,
+                      series=meta or None)
+            if ao is not None and hasattr(w, "set_ao_root"):
+                w.set_ao_root(uid, ao, **kw)
+            if hasattr(w, "set_landmarks"):
+                w.set_landmarks(uid, ostia, grafts, **kw)
+            n += len(rs)
+        for p in self._panes:                    # the CT shown: drawn now
+            try:
+                for v in p.all_viewers():
+                    for fn in ("_coro_lm_register", "_coro_lm_sync_btn",
+                               "_coro_ao_sync_btn", "_refresh"):
+                        if hasattr(v, fn):
+                            getattr(v, fn)()
+            except Exception:                            # noqa: BLE001
+                pass
+        try:
+            self.coronary_overlay_refresh()
+            self.refresh_ct_mode_bars()
+        except Exception:                                # noqa: BLE001
+            pass
+        try:
+            self.statusBar().showMessage(t(
+                "{n} 個の点（AoRoute / LADos / LCXos / Graft）を読み込みました。",
+                n=n), 6000)
+        except Exception:                                # noqa: BLE001
+            pass
+        return n
+
     @staticmethod
     def _folder_cpr_files(folder: str) -> list:
         """Every .cpr.json found under *folder* (recursively), sorted — so a
@@ -9719,6 +9772,15 @@ class MainWindow(QMainWindow):
         if cpr_files:
             self._open_cpr_files(cpr_files)
         paths = [p for p in paths if p not in cpr_files]
+        # Peel off AoRoute / LADos / LCXos / Graft point files (user
+        # 2026-12-14) → the points back on their CT (by series UID).
+        from multi_dicomviewer.core.coronary_landmark_files import (
+            is_landmark_json)
+        lm_files = [p for p in paths
+                    if os.path.isfile(p) and is_landmark_json(p)]
+        if lm_files:
+            self._open_landmark_files(lm_files)
+        paths = [p for p in paths if p not in lm_files]
         # Peel off .multireg.json / .ivangle.json / .CalMeas.json drops → find
         # their source images (loaded, the saved files, or the JSON's folder
         # and below) and show the result (user 2026-12-10).
@@ -9752,6 +9814,17 @@ class MainWindow(QMainWindow):
         cpr_dirs = []
         loaded_cpr = False
         w = None
+        lm_dirs, lm_folder_files = [], []
+        if not dicom_only:
+            from multi_dicomviewer.core.coronary_landmark_files import (
+                folder_files as _lm_folder_files)
+            for d in list(dirs):
+                if d in plain_dicom:
+                    continue
+                lms = _lm_folder_files(d)        # (a Landmarks folder too)
+                if lms:
+                    lm_dirs.append(d)
+                    lm_folder_files.extend(lms)
         if not dicom_only:
             for d in list(dirs):
                 if d in plain_dicom:
@@ -9768,7 +9841,12 @@ class MainWindow(QMainWindow):
             # (re)opens the source CT by UID / saved folder and draws the lines.
             if loaded_cpr and w is not None and hasattr(w, "_set_overlay"):
                 w._set_overlay(True)
+        if lm_folder_files:                      # after its lines (12-14)
+            self._open_landmark_files(lm_folder_files)
         dirs = [d for d in dirs if d not in cpr_dirs]
+        # a folder of point files only: not DICOM-scanned
+        dirs = [d for d in dirs if d not in lm_dirs
+                or self._folder_lv_analysis_files(d)]
         # A dropped FOLDER that holds LV-analysis JSONs (MV / AoV / Apex / Epi /
         # Bld) → apply them like dropping the files (open the source CT by UID, an
         # already-loaded CT applies at once) and DON'T DICOM-scan that folder (a

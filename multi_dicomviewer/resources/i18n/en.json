@@ -1278,5 +1278,11 @@
   "{os} を設定しました。": "{os} set.",
   "{m} を削除": "Delete {m}",
   "{m} を削除しました。": "{m} deleted.",
-  "Graft ×": "Graft ×"
+  "Graft ×": "Graft ×",
+  "ボタンを右クリックすると、表示 / 非表示を切り替えます。": "Right-click the button to show / hide.",
+  "{m} を非表示": "Hide {m}",
+  "{m} を表示": "Show {m}",
+  "Graft × をすべて表示": "Show all Graft ×",
+  "Graft × をすべて非表示": "Hide all Graft ×",
+  "{n} 個の点（AoRoute / LADos / LCXos / Graft）を読み込みました。": "Loaded {n} point(s) (AoRoute / LADos / LCXos / Graft)."
 }

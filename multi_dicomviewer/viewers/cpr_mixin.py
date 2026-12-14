@@ -6151,6 +6151,8 @@ class CPRMixin:
             except Exception:                            # noqa: BLE001
                 import traceback
                 traceback.print_exc()
+        self._coro_lm_hidden_set().discard("AoRoute")   # set = shown
+        self._coro_lm_save_file("AoRoute", P)    # red → green: its file
         self._coro_ao_sync_btn()
         try:
             self._coronary_sync_ui()             # Draw Line / Point usable now
@@ -6229,6 +6231,8 @@ class CPRMixin:
                 return None
             if getattr(self, "_coro_ao_pick", False):
                 return None              # 赤 = クリック待ち: + hidden (12-03)
+            if "AoRoute" in self._coro_lm_hidden_set():
+                return None              # 非表示 (right-click, 12-14)
             P = self._coro_ao_root()
             if P is None:
                 return None
@@ -6255,8 +6259,10 @@ class CPRMixin:
             "交点を大動脈基部（冠動脈入口部の高さの大動脈の中心）に合わせて"
             "このボタンを押すと、その位置に設定されます。幹（LM / LAD / LCX / "
             "RCA）は、この点に近い端を近位とします。緑 = 設定済み（押すと赤に"
-            "戻り、設定し直せます）・赤 = 設定待ち。"))
+            "戻り、設定し直せます）・赤 = 設定待ち。") + " "
+            + t("ボタンを右クリックすると、表示 / 非表示を切り替えます。"))
         b.clicked.connect(lambda _=False: self._coro_ao_btn_clicked())
+        self._coro_lm_btn_ctx(b, "AoRoute")      # right-click: 非表示 / 表示
         row.addWidget(b)
         btns = list(getattr(self, "_coro_ao_btns", []) or [])
         btns.append(b)
@@ -6389,8 +6395,10 @@ class CPRMixin:
             b = FitButton(t(self._LM_LABEL[k]))
             b.setCheckable(True)
             b.setStyleSheet(self._AO_BTN_PICK)
-            b.setHelpToolTip(tips[k])
+            b.setHelpToolTip(tips[k] + " " + t(
+                "ボタンを右クリックすると、表示 / 非表示を切り替えます。"))
             b.clicked.connect(lambda _=False, kk=k: self._coro_lm_btn_clicked(kk))
+            self._coro_lm_btn_ctx(b, k)          # right-click: 非表示 / 表示
             from PyQt6.QtGui import QFontMetrics
             b.setMinimumWidth(QFontMetrics(b.font()).horizontalAdvance(
                 t(self._LM_LABEL[k])) + 18)      # never elided (Mac)
@@ -6438,13 +6446,20 @@ class CPRMixin:
         d = self._coro_lm_get()
         if kind == "Graft":
             d["grafts"].append(P.copy())
+            hs = self._coro_lm_hidden_set()
+            if "Graft" in hs:                    # the new × shown, the rest
+                hs.discard("Graft")              # stay hidden
+                self._coro_lm_hidden_g = [Q.copy() for Q in d["grafts"][:-1]]
             self._coro_lm_put(d["ostia"], d["grafts"])
             self._coro_lm_undo_rec("add", P.copy(), len(d["grafts"]) - 1)
+            self._coro_lm_save_file("Graft", P)  # each × its own file
             msg = t("Graft × を設定しました（{n} 個）。Auto-Track は × の近くへ"
                     "進みません。", n=len(d["grafts"]))
         else:
             d["ostia"][kind] = P.copy()
+            self._coro_lm_hidden_set().discard(kind)    # set = shown
             self._coro_lm_put(d["ostia"], d["grafts"])
+            self._coro_lm_save_file(kind, P)     # red → green: its file
             msg = t("{os} を設定しました。", os=self._LM_LABEL[kind])
         try:
             self._cpr_autotrack_hint(msg)
@@ -6464,6 +6479,7 @@ class CPRMixin:
                 if np.allclose(Q, P):
                     del d["grafts"][i]
                     self._coro_lm_put(d["ostia"], d["grafts"])
+                    self._coro_lm_delete_file("Graft", P)
                     return True
             return None
 
@@ -6471,6 +6487,7 @@ class CPRMixin:
             d = self._coro_lm_get()
             d["grafts"].insert(min(idx, len(d["grafts"])), P.copy())
             self._coro_lm_put(d["ostia"], d["grafts"])
+            self._coro_lm_save_file("Graft", P)
             return True
 
         if op == "add":
@@ -6521,10 +6538,14 @@ class CPRMixin:
         d = self._coro_lm_get()
         self._coro_lm_register()                 # (a loaded tree's too)
         pick = getattr(self, "_coro_lm_pick", None)
+        hs = self._coro_lm_hidden_set()
+        hg = list(getattr(self, "_coro_lm_hidden_g", None) or [])
         out = []
         for k in ("LAD", "LCX"):
             P = d["ostia"].get(k)
             if P is None or pick == k:           # 赤 = waiting: hidden
+                continue
+            if k in hs:                          # 非表示 (12-14)
                 continue
             try:
                 x, y = self._world3d_to_out(key, P)
@@ -6533,6 +6554,8 @@ class CPRMixin:
             out.append((k, 0, self._LM_LABEL[k], self._LM_OS_RGB[k],
                         (float(x), float(y))))
         for i, P in enumerate(d["grafts"]):
+            if "Graft" in hs or any(np.allclose(P, Q) for Q in hg):
+                continue                         # 非表示 (12-14)
             try:
                 x, y = self._world3d_to_out(key, P)
             except Exception:                            # noqa: BLE001
@@ -6558,13 +6581,14 @@ class CPRMixin:
         return None if best is None else best[1]
 
     def _coro_lm_menu(self, which, hit, sx, sy) -> None:
-        """Right-click on an ostium / Graft mark: 「この点を削除」."""
+        """Right-click on an ostium / Graft mark: 「削除」「非表示」."""
         from PyQt6.QtCore import QPoint
         from PyQt6.QtWidgets import QMenu
         kind, _i = hit
         menu = QMenu(self)
-        a_del = menu.addAction(t("{m} を削除", m=self._LM_LABEL[kind]
-                                 if kind != "Graft" else t("Graft ×")))
+        nm = self._LM_LABEL[kind] if kind != "Graft" else t("Graft ×")
+        a_del = menu.addAction(t("{m} を削除", m=nm))
+        a_hide = menu.addAction(t("{m} を非表示", m=nm))
         try:
             pos = self.pane[which].canvas.mapToGlobal(QPoint(int(sx), int(sy)))
         except Exception:                                # noqa: BLE001
@@ -6575,6 +6599,8 @@ class CPRMixin:
             self._reset_pointer_state()
         if chosen is a_del:
             self._coro_lm_delete(hit)
+        elif chosen is a_hide:
+            self._coro_lm_hide_mark(hit)
 
     def _coro_lm_delete(self, hit) -> None:
         kind, i = hit
@@ -6585,15 +6611,152 @@ class CPRMixin:
             P = d["grafts"].pop(i)
             self._coro_lm_put(d["ostia"], d["grafts"])
             self._coro_lm_undo_rec("del", P, i)
+            self._coro_lm_delete_file("Graft", P)
         else:
             if d["ostia"].pop(kind, None) is None:
                 return
             self._coro_lm_put(d["ostia"], d["grafts"])
+            self._coro_lm_delete_file(kind)
         try:
             self._cpr_autotrack_hint(t("{m} を削除しました。",
                                        m=self._LM_LABEL[kind]))
         except Exception:                                # noqa: BLE001
             pass
+
+    # ---- 非表示 / one JSON file per point (user 2026-12-14) ---------------
+    # Right-click on a mark → 「非表示」 (that one); right-click on the
+    # AortaRoute / LADos / LCXos / Graft button → all of that kind 非表示 /
+    # 表示. Only the drawing: every Auto-Track still uses them. A point set
+    # again is shown. Each point is also kept as its own JSON file in
+    # 「Landmarks」 beside the CT's CPR lines (core.coronary_landmark_files):
+    # AoRoute / LADos / LCXos when the button turns green, a Graft × when
+    # placed; deleted → the file to _deleted. Dropped → the points back.
+
+    def _coro_lm_hidden_set(self) -> set:
+        hs = getattr(self, "_coro_lm_hidden", None)
+        if hs is None:
+            hs = self._coro_lm_hidden = set()
+        return hs
+
+    def _coro_lm_is_hidden(self, kind) -> bool:
+        """All of *kind* hidden (a Graft: every ×, or the group)."""
+        if kind in self._coro_lm_hidden_set():
+            return True
+        if kind == "Graft":
+            hg = list(getattr(self, "_coro_lm_hidden_g", None) or [])
+            try:
+                g = self._coro_lm_get()["grafts"]
+            except Exception:                            # noqa: BLE001
+                g = []
+            return bool(g) and all(any(np.allclose(P, Q) for Q in hg)
+                                   for P in g)
+        return False
+
+    def _coro_lm_btn_ctx(self, b, kind) -> None:
+        from PyQt6.QtCore import Qt
+        try:
+            b.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            b.customContextMenuRequested.connect(
+                lambda pos, bb=b, kk=kind: self._coro_lm_btn_menu(
+                    kk, bb.mapToGlobal(pos)))
+        except Exception:                                # noqa: BLE001
+            pass
+
+    def _coro_lm_btn_menu(self, kind, gpos=None) -> None:
+        """Right-click on the AortaRoute / LADos / LCXos / Graft button:
+        that kind 非表示 / 表示 (the Graft ×s all at once)."""
+        from PyQt6.QtWidgets import QMenu
+        hidden = self._coro_lm_is_hidden(kind)
+        if kind == "Graft":
+            txt = (t("Graft × をすべて表示") if hidden
+                   else t("Graft × をすべて非表示"))
+        else:
+            nm = "AoRoute" if kind == "AoRoute" else self._LM_LABEL[kind]
+            txt = (t("{m} を表示", m=nm) if hidden
+                   else t("{m} を非表示", m=nm))
+        menu = QMenu(self)
+        act = menu.addAction(txt)
+        if gpos is None:
+            from PyQt6.QtGui import QCursor
+            gpos = QCursor.pos()
+        if menu.exec(gpos) is act:
+            self._coro_lm_set_hidden(kind, not hidden)
+
+    def _coro_lm_set_hidden(self, kind, hide: bool) -> None:
+        hs = self._coro_lm_hidden_set()
+        if hide:
+            hs.add(kind)
+        else:
+            hs.discard(kind)
+            if kind == "Graft":
+                self._coro_lm_hidden_g = []
+        if kind == "AoRoute":
+            self._coro_ao_redraw_mark()
+        else:
+            self._coro_lm_redraw()
+
+    def _coro_lm_hide_mark(self, hit) -> None:
+        """「非表示」 on a mark: an ostium (its kind), one Graft ×."""
+        kind, i = hit
+        if kind != "Graft":
+            self._coro_lm_set_hidden(kind, True)
+            return
+        g = self._coro_lm_get()["grafts"]
+        if 0 <= i < len(g):
+            hg = list(getattr(self, "_coro_lm_hidden_g", None) or [])
+            hg.append(np.asarray(g[i], float).copy())
+            self._coro_lm_hidden_g = hg
+        self._coro_lm_redraw()
+
+    def _coro_lm_file_dir(self) -> str:
+        """The 「Landmarks」 folder of this CT: in the CPR lines' folder,
+        else the folder above the CT's ("" = unknown)."""
+        import os
+        from multi_dicomviewer.core.coronary_landmark_files import FOLDER_NAME
+        base = ""
+        try:
+            base = self._cpr_next_dir() or ""
+        except Exception:                                # noqa: BLE001
+            base = ""
+        if not base and hasattr(self, "_lv_save_dir"):
+            try:
+                base = self._lv_save_dir() or ""
+            except Exception:                            # noqa: BLE001
+                base = ""
+        return os.path.join(base, FOLDER_NAME) if base else ""
+
+    def _coro_lm_file_kind(self, kind) -> str:
+        from multi_dicomviewer.core.coronary_landmark_files import OSTIUM_KIND
+        return OSTIUM_KIND.get(kind, kind)
+
+    def _coro_lm_save_file(self, kind, P) -> str:
+        try:
+            from multi_dicomviewer.core.coronary_landmark_files import (
+                save_point)
+            folder = self._coro_lm_file_dir()
+            if not folder:
+                return ""
+            series = (self._lv_series_meta()
+                      if hasattr(self, "_lv_series_meta") else {}) or {}
+            return save_point(folder, self._coro_lm_file_kind(kind), P,
+                              series)
+        except Exception:                                # noqa: BLE001
+            import traceback
+            traceback.print_exc()
+            return ""
+
+    def _coro_lm_delete_file(self, kind, P=None) -> list:
+        try:
+            from multi_dicomviewer.core.coronary_landmark_files import (
+                delete_point)
+            folder = self._coro_lm_file_dir()
+            if not folder:
+                return []
+            return delete_point(folder, self._coro_lm_file_kind(kind), P)
+        except Exception:                                # noqa: BLE001
+            import traceback
+            traceback.print_exc()
+            return []
 
     # ---- Draw Point (user 2026-12-11) ------------------------------------
     # Points are clicked on the coronaries (the 5 mm slab MIP: the

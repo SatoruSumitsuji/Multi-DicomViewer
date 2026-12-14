@@ -2516,5 +2516,11 @@
   "{os} を設定しました。": "{os} definido.",
   "{m} を削除": "Eliminar {m}",
   "{m} を削除しました。": "{m} eliminado.",
-  "Graft ×": "Graft ×"
+  "Graft ×": "Graft ×",
+  "ボタンを右クリックすると、表示 / 非表示を切り替えます。": "Clic derecho en el botón para mostrar / ocultar.",
+  "{m} を非表示": "Ocultar {m}",
+  "{m} を表示": "Mostrar {m}",
+  "Graft × をすべて表示": "Mostrar todas las Graft ×",
+  "Graft × をすべて非表示": "Ocultar todas las Graft ×",
+  "{n} 個の点（AoRoute / LADos / LCXos / Graft）を読み込みました。": "Se cargaron {n} punto(s) (AoRoute / LADos / LCXos / Graft)."
 }

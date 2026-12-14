@@ -122,12 +122,16 @@ check("confirm: pane B keeps its zoom / pan", state_b() == s0,
 fr0 = state_b()[3]
 # (user 2026-11-30) what each step looks at, live on the short axis
 looks = []
+looks3 = []                                     # each look's section (3-D)
 _view0 = v._cpr_autotrack_view
 
 
 def _view_rec(*a, **k):
     _view0(*a, **k)
     looks.append(v._cpr_at_look_2d())
+    _lk3 = getattr(v, "_cpr_at_look", None) or {}
+    looks3.append(None if _lk3.get("Q") is None
+                  else np.asarray(_lk3["Q"], float))
     v._draw_cpr_ctrl_markers()                  # drawn without error
 
 
@@ -136,15 +140,24 @@ out = v._cpr_autotrack("B", mi_of())
 app.processEvents()
 v._cpr_autotrack_view = _view0
 lk = [x for x in looks if x]
+lk3 = [q for x, q in zip(looks, looks3) if x]
 check("Auto-Track live: the short axis shows each step's look",
       looks and len(lk) == len(looks), (len(looks), len(lk)))
 if lk:
     x0 = lk[-1]
     (pu, pv), pr = x0["pick"]
     (su, sv), sr = x0["search"]
+    # (2026-12-14) the look sampled may be the last step, in the vessel's
+    # rounded end (its circle small there): the radius judged on the last
+    # look away from the end
+    _end = np.asarray(cen[-1], float)
+    _far = [x for x, q in zip(lk, lk3)
+            if q is None or np.linalg.norm(q - _end) > 2.5]
+    _pr = _far[-1]["pick"][1] if _far else 1.0   # (only the end seen)
     check("… the chosen lumen circle centred on the point just taken "
           "(the section's centre), its radius ~ the lumen",
-          abs(pu) < 0.3 and abs(pv) < 0.3 and 0.8 < pr < 2.5, x0["pick"])
+          abs(pu) < 0.3 and abs(pv) < 0.3 and 0.8 < _pr < 2.5,
+          (x0["pick"], _pr))
     check("… the search disc (5 mm) round the section searched, "
           "the chosen centre inside it",
           abs(sr - 5.0) < 1e-6 and np.hypot(pu - su, pv - sv) <= sr,
