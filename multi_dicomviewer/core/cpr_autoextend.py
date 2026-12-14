@@ -217,6 +217,18 @@ class ExtendParams:
     island_min_r_mm: float = 0.3
     island_max_r_mm: float = 2.0
     island_max_deg: float = 60.0
+    # LANDMARKS (user 2026-12-14; set with the LADos / LCXos / Graft
+    # buttons, registered per CT volume — set_landmarks): an ostium a
+    # step comes within ostium_mm of ends the line ("ostium") — ON it
+    # when it is the line's own *group*'s (or the group is not known),
+    # just before it when another group's; not one within
+    # ostium_skip_mm behind where the trace starts; a Graft
+    # point: the trace never goes within block_mm of it (the graft side
+    # of an anastomosis is not entered; the native vessel goes on)
+    ostium_mm: float = 2.5
+    ostium_skip_mm: float = 5.0
+    block_mm: float = 2.0
+    group: str = ""                # the line's LAD / LCX / RCA (or "")
 
 
 def manual_params(**kw) -> ExtendParams:
@@ -309,6 +321,48 @@ _DIRS = _sphere_dirs()
 
 def _r3(a):
     return [round(float(x), 2) for x in np.asarray(a, float).ravel()]
+
+
+# ---- landmarks per CT volume (user 2026-12-14) -------------------------
+_LANDMARKS: dict = {}
+
+
+def set_landmarks(vol, ostia=None, blocks=()) -> None:
+    """The ostia ({"LAD": xyz, "LCX": xyz}, world mm) and the Graft
+    block points
+    of the CT *vol* (the viewer's volume array): every Auto-Track on it
+    (Draw Point, 自動延長, the tree's Auto) stops at an ostium and never
+    enters a graft (see ExtendParams)."""
+    import weakref
+    try:
+        ref = weakref.ref(vol)
+    except TypeError:
+        return
+    O = {str(k): np.asarray(p, float).reshape(3).copy()
+         for k, p in (ostia or {}).items()}
+    B = [np.asarray(p, float).reshape(3).copy() for p in blocks or ()]
+    for k in [k for k, (r, _o, _b) in _LANDMARKS.items() if r() is None]:
+        _LANDMARKS.pop(k, None)                  # volumes gone
+    _LANDMARKS[id(vol)] = (ref, O, B)
+
+
+def landmarks_for(vol):
+    """(ostia {group: xyz}, blocks [xyz]) registered for *vol*."""
+    e = _LANDMARKS.get(id(vol))
+    if e is None or e[0]() is not vol:
+        return {}, []
+    return dict(e[1]), list(e[2])
+
+
+def _seg_dist(a, b, Q) -> float:
+    """Distance from segment a→b to the nearest point of *Q* (N,3)."""
+    Q = np.asarray(Q, float).reshape(-1, 3)
+    if not len(Q):
+        return float("inf")
+    a = np.asarray(a, float)
+    ab = np.asarray(b, float) - a
+    t_ = np.clip(((Q - a) @ ab) / max(float(ab @ ab), 1e-9), 0.0, 1.0)
+    return float(np.linalg.norm(a + t_[:, None] * ab - Q, axis=1).min())
 
 
 def fat_islands(V, Q, d, R=5.0, h=0.25, lo=50.0, fat=0.0, ring=1.0,
@@ -726,6 +780,9 @@ class _Tracer:
         self.last_n_regions = 0
         self.fork = []
         self.guided = False            # trunk starts on a user-chosen lumen
+        self.ostia = []                # [(group, xyz)] (extend_vessel)
+        self.blocks = []
+        self.n_blocked = 0             # cands left out at this step
         # fn(line_id, depth, path (N,3), course) after every accepted point;
         # returning False stops here (the trace so far is kept)
         self.on_step = on_step
@@ -840,6 +897,17 @@ class _Tracer:
         hi = max(float(lumen) + self.p.calc_hi_frac * con,
                  float(lumen) + self.p.calc_min_above_hu)
         return bool(val.max() >= hi)
+
+    def _unblocked(self, P, cands):
+        """*cands* without those whose step P → c passes within block_mm
+        of a Graft point (user 2026-12-14: the graft is not entered)."""
+        if not self.blocks or not cands:
+            return cands
+        B = np.asarray(self.blocks, float)
+        keep = [c for c in cands
+                if _seg_dist(P, c["c"], B) > self.p.block_mm]
+        self.n_blocked += len(cands) - len(keep)
+        return keep
 
     def _island_cands(self, P, d, own):
         """Lumens in fat (fat_islands) in the section step_mm ahead,
@@ -1167,6 +1235,8 @@ class _Tracer:
             # always the section step_mm (3 mm) ahead
             cands, chamber, n_tr = self._cands(P, d, prm.step_mm, thr, lumen,
                                                r, own)
+            self.n_blocked = 0
+            cands = self._unblocked(P, cands)
             rec["regions"] = self.last_n_regions
             # the section searched: its centre + disc radius (the live view
             # draws it on the short axis, user 2026-11-30)
@@ -1177,8 +1247,8 @@ class _Tracer:
             if depth == 0 and length < 1e-6 and not chamber \
                     and not self.guided:
                 # the trunk's start: lumen leaving sideways (carina)
-                for c in self._ray_cands(P, d, thr, lumen, 0.0,
-                                         prm.start_ray_deg, own):
+                for c in self._unblocked(P, self._ray_cands(
+                        P, d, thr, lumen, 0.0, prm.start_ray_deg, own)):
                     if all(_angle(c["w"], o["w"]) >= 25.0 for o in cands):
                         cands.append(c)
             rec["cands"] = [{"c": _r3(c["c"]), "r": round(c["r"], 2),
@@ -1188,7 +1258,7 @@ class _Tracer:
             if chamber and not cands and prm.peak_rescue:
                 # merged with the myocardium / a chamber at this threshold:
                 # a round HU peak there is still the vessel
-                cands = self._peak_cands(P, d, lumen, own)
+                cands = self._unblocked(P, self._peak_cands(P, d, lumen, own))
                 if cands:
                     chamber = False
                     rec["event"] = "HU peak (beside a wide region)"
@@ -1209,13 +1279,13 @@ class _Tracer:
                 # before the rays, whose "bright all the way" test lets the
                 # myocardium pass once the reference has come down; the
                 # peak search's sphere stage covers a hairpin too
-                cands = self._peak_cands(P, d, lumen, own)
+                cands = self._unblocked(P, self._peak_cands(P, d, lumen, own))
                 if cands:
                     rec["event"] = "HU peak"
             if not cands and not chamber:
                 # a hairpin: the lumen goes on sideways (connected rays)
-                cands = self._ray_cands(P, d, thr, lumen, 0.0,
-                                        prm.hairpin_deg, own)
+                cands = self._unblocked(P, self._ray_cands(
+                    P, d, thr, lumen, 0.0, prm.hairpin_deg, own))
                 if cands:
                     rec["event"] = "sharp bend (rays)"
                     rec["cands"] = [{"c": _r3(c["c"]), "r": round(c["r"], 2),
@@ -1229,7 +1299,8 @@ class _Tracer:
                                  "score": c["score"]} for c in cands]
             if not cands and not chamber and prm.round_rescue:
                 # faint but round: still the vessel
-                cands = self._round_cands(P, d, lumen, r, own)
+                cands = self._unblocked(P, self._round_cands(P, d, lumen, r,
+                                                             own))
                 if cands:
                     rec["event"] = "faint round lumen"
                     rec["cands"] = [{"c": _r3(c["c"]), "r": round(c["r"], 2),
@@ -1239,7 +1310,7 @@ class _Tracer:
             if not cands and not chamber and prm.fat_island:
                 # a lumen in fat (user 2026-12-14): 50 HU and more, all
                 # fat round it from 1 mm on
-                cands = self._island_cands(P, d, own)
+                cands = self._unblocked(P, self._island_cands(P, d, own))
                 if cands:
                     rec["event"] = "lumen in fat"
                     rec["cands"] = [{"c": _r3(c["c"]),
@@ -1249,6 +1320,14 @@ class _Tracer:
                                      "how": "island"} for c in cands]
             if not cands:
                 br = self._bridge(P, d, thr, lumen, r, own)
+                if br is not None and not self._unblocked(P, [br]):
+                    br = None
+                if br is None and self.n_blocked:
+                    # only the graft ahead (user 2026-12-14)
+                    stop = "graft"
+                    rec["event"] = "graft (blocked)"
+                    self.log.append(rec)
+                    break
                 if br is None:
                     stop = "revisit" if n_tr else "lumen"
                     rec["event"] = "nothing found"
@@ -1331,6 +1410,25 @@ class _Tracer:
                 rec["event"] = "volume edge"
                 self.log.append(rec)
                 break
+            if self.ostia:
+                # an ostium reached (user 2026-12-14): the line ends ON it
+                dO = [_seg_dist(P, C, O[None]) for _g, O in self.ostia]
+                k_ = int(np.argmin(dO))
+                if dO[k_] <= prm.ostium_mm:
+                    g_, O = self.ostia[k_]
+                    O = np.asarray(O, float)
+                    stop = "ostium"
+                    rec["event"] = "ostium"
+                    rec["ostium"] = [g_] + [float(x) for x in O]
+                    self.log.append(rec)
+                    if prm.group and g_ != prm.group:
+                        break                    # another's: before it
+                    seg = float(np.linalg.norm(O - P))
+                    length += seg
+                    self.total += seg
+                    P = O
+                    path.append(P.copy())
+                    break
             ao_r = self._at_aorta(P, C, thr)
             if ao_r is not None:
                 # the aorta reached (a 20 mm lumen round the centre): stop
@@ -1378,9 +1476,9 @@ class _Tracer:
                 break
             # side branches leaving sideways at this step
             if not starting or (prm.seed_while_starting and depth == 0):
-                for c in self._ray_cands(P, d, thr, lumen,
-                                         prm.side_ray_min_deg,
-                                         prm.side_ray_max_deg, own):
+                for c in self._unblocked(P, self._ray_cands(
+                        P, d, thr, lumen, prm.side_ray_min_deg,
+                        prm.side_ray_max_deg, own)):
                     if (c["r"] >= prm.branch_min_radius_mm
                             and _angle(c["w"], dn) >= 35.0
                             and not self._seed_known(seeds, P, c["w"],
@@ -1545,6 +1643,17 @@ def extend_vessel(vol, dims, ctrl, prm: ExtendParams | None = None,
     if lumen - bg < prm.min_contrast_hu:
         return ExtendResult(None, [], "contrast", log)
     T = _Tracer(V, prm, lumen, bg, cancel, progress, log, on_step)
+    ost, blk = landmarks_for(vol)
+    # an ostium BEHIND the start (≤ ostium_skip_mm, against the course:
+    # a line going on from it) is not a stop; one ahead always is
+    T.ostia = [(g, O) for g, O in ost.items()
+               if float(np.linalg.norm(O - C[-1])) > prm.ostium_skip_mm
+               or float(np.dot(O - C[-1], d)) > 0.0]
+    T.blocks = blk
+    if ost or blk:
+        log[-1]["landmarks"] = {"ostia": {g: _r3(O)
+                                          for g, O in ost.items()},
+                                "blocks": [_r3(B) for B in blk]}
     # guided = the last point was just set by the user (a fork choice /
     # 「Auto-Track 開始」): its first mm follow that lumen only
     T.guided = bool(guided)

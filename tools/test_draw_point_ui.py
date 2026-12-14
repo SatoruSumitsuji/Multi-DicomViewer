@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """Draw Line / Draw Point on the CPR row (user 2026-12-11).
 
-- the row: AoRoute設定, Draw Line, Draw Point; both Draw greyed until the
+- the row: AortaRoute, LADos, LCXos, Graft, Draw Line, Draw Point; both
+  Draw greyed until the
   AoRoute点 is set; entering CoronaryTreeモード arms nothing
 - Draw Point: red while points are set; a click on a vessel sets a point
   (the brightest along the slab's line of sight); a click with no lumen →
@@ -141,8 +142,10 @@ def _row_of(btn, lay):
 lay = _row_of(v._cpr_draw_btn, v._cpr_wrap.layout())
 order = [lay.itemAt(i).widget() for i in range(lay.count())]
 i_ao = order.index(v._coro_ao_btn2)
-check("row: AoRoute設定, Draw Line, Draw Point",
-      order[i_ao + 1] is v._cpr_draw_btn and order[i_ao + 2] is v._cpr_pt_btn
+check("row: AortaRoute, LADos, LCXos, Graft, Draw Line, Draw Point",
+      order[i_ao + 1:i_ao + 4] == list(v._coro_ao_btn2.lm_btns)
+      and order[i_ao + 4] is v._cpr_draw_btn
+      and order[i_ao + 5] is v._cpr_pt_btn
       and getattr(v._cpr_draw_btn, "_full_text", v._cpr_draw_btn.text()) == "Draw Line"
       and getattr(v._cpr_pt_btn, "_full_text", v._cpr_pt_btn.text()) == "Draw Point")
 check("no AoRoute点: both Draw greyed, nothing armed",
@@ -155,6 +158,9 @@ check("entering CoronaryTreeモード no longer arms Draw (both viewers)",
       "auto-arm Draw on entering CPR mode" not in src
       and "auto-arm Draw on entering CPR mode" not in srcg)
 v._coro_ao_local = AO.copy()                     # the AoRoute点 set
+v._coro_lm_local = {"ostia": {"LAD": np.array([1.0, 1.0, 1.0]),
+                                "LCX": np.array([2.0, 1.0, 1.0])},
+                      "grafts": []}     # LADos / LCXos set (12-14)
 v._coronary_sync_ui()
 check("AoRoute点 set: both usable, neither red",
       v._cpr_draw_btn.isEnabled() and v._cpr_pt_btn.isEnabled()

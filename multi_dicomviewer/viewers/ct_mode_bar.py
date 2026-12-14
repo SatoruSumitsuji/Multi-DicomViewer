@@ -1086,6 +1086,8 @@ class CTModeBarMixin:
         self.refresh_ct_mode_bar()
         if hasattr(self, "_draw_coro_ao_mark"):
             self._draw_coro_ao_mark()    # the AoRoute点 + : CoronaryTree only
+        if hasattr(self, "_draw_coro_lm_marks"):
+            self._draw_coro_lm_marks()   # LADos / LCXos / Graft
         self._ct_render()
         self._diag_b(f"switch_inplace -> {key}")   # diag (MDV_DIAG_BLOOD)
         if key == "coronary" and hasattr(self, "_coro_ao_require"):

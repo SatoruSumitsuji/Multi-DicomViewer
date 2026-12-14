@@ -90,6 +90,9 @@ v._ct_mode_shell = lambda: SimpleNamespace(
 v._coronary_mode = True
 v._coronary_sync_ui()
 v._coro_ao_local = AO.copy()
+v._coro_lm_local = {"ostia": {"LAD": np.array([1.0, 1.0, 1.0]),
+                                "LCX": np.array([2.0, 1.0, 1.0])},
+                      "grafts": []}     # LADos / LCXos set (12-14)
 v._coronary_sync_ui()
 v._cpr_pt_btn.click()
 app.processEvents()

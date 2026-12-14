@@ -379,12 +379,15 @@ class _Space:
 
 def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
                      prm: SeedTraceParams | None = None, cancel=None,
-                     progress=None) -> SeedTraceResult:
+                     progress=None, groups=None) -> SeedTraceResult:
     """Grow a centreline from each point of *seeds* (world mm) — see the
     module doc. *lines*: the centrelines already there (world mm
     polylines). *epi*: (mask zyx, origin mm xyz, apex, axis, dims) or None.
-    *progress*(i, n, mm) after each step; *cancel*() → stop."""
+    *progress*(i, n, mm) after each step; *cancel*() → stop. *groups*:
+    each point's LAD / LCX / RCA (its line stops ON its own ostium,
+    before another's — the LADos / LCXos registered for *vol*)."""
     prm = prm or SeedTraceParams()
+    groups = list(groups or [])
     S = [np.asarray(p, float).reshape(3) for p in seeds]
     out = SeedTraceResult()
     # Center Correction of every point first (also the ones a line will
@@ -488,6 +491,8 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
                                          bg_hu=prm.bg_hu,
                                          max_pts=int(left),
                                          trunk_only=True,
+                                         group=str((groups[i] if i < len(
+                                             groups) else "") or ""),
                                          ao_root=(None if ao_root is None
                                                   else tuple(map(
                                                       float, ao_root)))),
@@ -504,6 +509,18 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
                 new = [np.asarray(guided_q, float)] + new
             # a vein met: the lumen falling well below the line's own
             new, dk = _cut_dark(vol, dims, added, new, prm, dark)
+            if not dk and res is not None and res.stop == "ostium" \
+                    and new:
+                # its own ostium (user 2026-12-14): the end ON it
+                ev = [e for e in lg if e.get("event") == "ostium"]
+                g_ = str((groups[i] if i < len(groups) else "") or "")
+                o_ = ev[-1].get("ostium") if ev else None
+                if o_ and (not g_ or o_[0] == g_):
+                    O = np.asarray(o_[1:4], float)
+                    if float(np.linalg.norm(new[-1] - O)) < 1.5:
+                        new[-1] = O
+                    else:
+                        new.append(O)
             if met.get("line") is not None:
                 new = list(ax.end_on_line(new, met["line"]))
             if met.get("seed") is not None:
@@ -539,7 +556,8 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
                     > prm.dir_seconds:
                 st = "time"
             if st in ("cancel", "aorta", "widening", "edge", "points",
-                      "length", "revisit", "time", "error"):
+                      "length", "revisit", "time", "error", "ostium",
+                      "graft"):
                 stop = st
                 break
             if new:

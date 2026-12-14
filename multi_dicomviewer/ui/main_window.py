@@ -4730,6 +4730,32 @@ class MainWindow(QMainWindow):
         return w.set_ao_root(uid, P, ct_dir=meta.get("src_dir") or None,
                              series=meta or None)
 
+    # ---- LADos / LCXos / Graft (user 2026-12-14): kept with the tree -----
+    def coronary_landmarks(self, viewer):
+        """{"ostia", "grafts"} of *viewer*'s CT, or None."""
+        w = getattr(self, "_corotree_win", None)
+        uid = self._viewer_series_uid(viewer)
+        if w is None or not uid or not hasattr(w, "landmarks_for_series"):
+            return None
+        return w.landmarks_for_series(uid)
+
+    def coronary_set_landmarks(self, viewer, ostia, grafts) -> bool:
+        """Keep *viewer*'s CT's ostia / Graft points with its tree (the
+        Coronary Tree panel opened if needed)."""
+        uid = self._viewer_series_uid(viewer)
+        if not uid:
+            return False
+        if getattr(self, "_corotree_win", None) is None:
+            self._open_coronary_tree()
+        w = getattr(self, "_corotree_win", None)
+        if w is None or not hasattr(w, "set_landmarks"):
+            return False
+        meta = self.coronary_series_meta(uid) or {}
+        w.set_landmarks(uid, ostia, grafts,
+                        ct_dir=meta.get("src_dir") or None,
+                        series=meta or None)
+        return True
+
     def ct_tree_overlay_on(self, viewer):
         """ツリー表示 state of the dock for *viewer*'s CT (None: no tree)."""
         w, _uid = self._ct_tree_dock_for(viewer)
@@ -5274,9 +5300,12 @@ class MainWindow(QMainWindow):
                         "点 {k}/{n} から内腔中心線を延長中",
                         k=int(i) + 1, n=n) + (
                         "" if mm is None else f" {float(mm):.0f} mm"))
+                if hasattr(viewer, "_coro_lm_register"):
+                    viewer._coro_lm_register()   # LADos / LCXos / Graft
                 res = trace_from_seeds(vol, dims, seeds, ao_root=ao,
                                        lines=lines, epi=epi,
-                                       progress=prog, cancel=pg.cancelled)
+                                       progress=prog, cancel=pg.cancelled,
+                                       groups=groups)
         except Exception as exc:                         # noqa: BLE001
             traceback.print_exc()
             show_result(self, t("Draw Point でエラーが発生しました: {e}",
@@ -5389,7 +5418,7 @@ class MainWindow(QMainWindow):
                     try:
                         self.statusBar().showMessage(t(
                             "まず AoRoute点を設定してください（センターライン"
-                            "交点を大動脈基部に合わせて、赤い「AoRoute設定」を"
+                            "交点を大動脈基部に合わせて、赤い「AortaRoute」を"
                             "押します）。設定すると{n}を続けます。", n=name),
                             60000)
                     except Exception:                    # noqa: BLE001

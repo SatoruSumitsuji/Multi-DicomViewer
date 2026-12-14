@@ -1702,5 +1702,7 @@
   "Exit Mode": "Exit Mode",
   "No-LM Coronary": "No-LM Coronary",
   "{g}（{n}）": "{g}（{n}）",
-  "LAD / LCX / RCA のどれかを選んでください。置いた点は、選んだグループの最初の点になります。": "LAD / LCX / RCA のどれかを選んでください。置いた点は、選んだグループの最初の点になります。"
+  "LAD / LCX / RCA のどれかを選んでください。置いた点は、選んだグループの最初の点になります。": "LAD / LCX / RCA のどれかを選んでください。置いた点は、選んだグループの最初の点になります。",
+  "AortaRoute": "AortaRoute",
+  "Graft ×": "Graft ×"
 }

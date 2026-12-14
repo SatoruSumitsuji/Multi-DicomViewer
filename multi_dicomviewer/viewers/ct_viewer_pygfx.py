@@ -935,6 +935,7 @@ class _Overlay(QWidget):
         self._paint_measures(p, key, w, h)
         self._paint_cpr_forks(p, key)
         self._paint_coro_ao(p, key)      # the AoRoute点: a green +
+        self._paint_coro_lm(p, key)      # LADos / LCXos / Graft ×
         self._paint_coro_seeds(p, key)   # Draw Point's points
         if v._lv is not None:
             self._paint_lv(p, key, w, h)
@@ -1375,6 +1376,37 @@ class _Overlay(QWidget):
             p.setPen(QPen(col, wd))
             p.drawLine(QPointF(sx - s, sy), QPointF(sx + s, sy))
             p.drawLine(QPointF(sx, sy - s), QPointF(sx, sy + s))
+
+    def _paint_coro_lm(self, p, key) -> None:
+        """LADos / LCXos (a small circle + label, the role colour) and
+        the Graft points (a red ×) — user 2026-12-14."""
+        v = self._v
+        pts = v._coro_lm_mark_pts(key)
+        if not pts:
+            return
+        f = QFont()
+        f.setPointSize(v._rfs(11))
+        f.setBold(True)
+        p.setFont(f)
+        fm = QFontMetricsF(f)
+        for kind, _i, label, rgb, (x, y) in pts:
+            sx, sy = v._world_to_screen(key, x, y)
+            col = QColor(*rgb)
+            if kind == "Graft":
+                s = 7.0
+                for c, wd in ((QColor(0, 0, 0, 200), 5.0), (col, 2.5)):
+                    p.setPen(QPen(c, wd))
+                    p.drawLine(QPointF(sx - s, sy - s), QPointF(sx + s, sy + s))
+                    p.drawLine(QPointF(sx - s, sy + s), QPointF(sx + s, sy - s))
+                continue
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            for c, wd in ((QColor(0, 0, 0, 200), 4.5), (col, 2.5)):
+                p.setPen(QPen(c, wd))
+                p.drawEllipse(QPointF(sx, sy), 6.0, 6.0)
+            tw, th = fm.horizontalAdvance(label) + 4, fm.height()
+            _draw_outlined_text(
+                p, QRectF(sx + 8, sy - 8 - th, tw, th),
+                int(Qt.AlignmentFlag.AlignCenter), label, col, width=1.0)
 
     def _paint_coro_seeds(self, p, key) -> None:
         """Draw Point's points (user 2026-12-11): orange dots numbered in
@@ -3824,6 +3856,14 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         if (self._drag_btn == 1 and "Alt" not in (ev.get("modifiers") or ())
                 and self._coro_ao_pick_click(key, x, y)):
             self._reset_pointer_state()
+            return
+        # LADos / LCXos / Graft: a right-click on the mark → delete
+        if (self._drag_btn == 2 and "Alt" not in (ev.get("modifiers") or ())
+                and self._coro_lm_hit(key, x, y) is not None):
+            _h = self._coro_lm_hit(key, x, y)
+            self._reset_pointer_state()
+            QTimer.singleShot(0, lambda k=key, h=_h, sx=x, sy=y:
+                              self._coro_lm_menu(k, h, sx, sy))
             return
         # Draw Point: a right-click on a point → its menu (group / delete)
         if (self._drag_btn == 2 and "Alt" not in (ev.get("modifiers") or ())

@@ -4630,6 +4630,7 @@ class CPRMixin:
                                else tuple(map(float, _a)))
                     except Exception:            # noqa: BLE001
                         _ao = None
+                    self._coro_lm_register()     # LADos / LCXos / Graft
                     res = extend_vessel(self._vol, self._dims, p3,
                                         prm=manual_params(ctrl_mm=_sp,
                                                           ao_root=_ao,
@@ -4715,7 +4716,8 @@ class CPRMixin:
         # went on — so that is tried once by itself first
         if (prev is None and not list(getattr(res, "fork", []) or [])
                 and res.stop not in ("cancel", "existing", "reached",
-                                     "length", "aorta", "points")
+                                     "length", "aorta", "points",
+                                     "ostium", "graft")
                 and self._cpr_probe_ok(which, mi, m, out, res.stop)):
             before_retry = self._meas_pane_snap(which)
             keep0 = self._cpr_autotrack_probe(which, mi, m,
@@ -4937,7 +4939,8 @@ class CPRMixin:
         """The stop section can be shown (see _cpr_autotrack_probe)."""
         q = (out.get("detail") or {}).get("q")
         return bool(q is not None
-                    and stop not in ("cancel", "existing", "aorta")
+                    and stop not in ("cancel", "existing", "aorta",
+                                     "ostium", "graft")
                     and self._cpr is not None
                     and self._cpr_is_src(which, mi)
                     and len(m.get("pts3d") or []) >= 2)
@@ -6037,11 +6040,11 @@ class CPRMixin:
     #: the centreline crossing onto the aortic root, then the red button;
     #: a click on the image no longer sets it)
     _AO_HOW = ("センターライン交点を大動脈基部（冠動脈入口部の高さの大動脈の中心）"
-               "に合わせて、赤い「AoRoute設定」ボタンを押してください。")
+               "に合わせて、赤い「AortaRoute」ボタンを押してください。")
 
     def _coro_ao_require(self, force: bool = False) -> bool:
         """CoronaryTreeモード: the Ao 基部点 must be set — when it is not (or
-        *force*: the 「AoRoute設定」 button, to set it again) the button turns
+        *force*: the 「AortaRoute」 button, to set it again) the button turns
         red and waits: the centreline crossing is put on the aortic root,
         then the button pressed again sets it there (user 2026-12-11; the
         click on the image is gone). True when it is set already."""
@@ -6052,6 +6055,10 @@ class CPRMixin:
         first = not getattr(self, "_coro_ao_pick", False)
         resetting = self._coro_ao_root() is not None
         self._coro_ao_pick = True
+        if getattr(self, "_coro_lm_pick", None) is not None:
+            self._coro_lm_pick = None            # one waits at a time
+            self._coro_lm_sync_btn()
+            self._coro_lm_redraw()
         self._coro_ao_sync_btn()
         self._coro_ao_redraw_mark()              # the green + hidden (12-03)
         msg = t("AoRoute点を設定してください：") + t(self._AO_HOW)
@@ -6097,7 +6104,7 @@ class CPRMixin:
         self._coro_ao_hovering = on
         if not on or was:
             return
-        msg = t("AoRoute点の位置を変更するには、AoRoute設定ボタンをクリックして赤にし、センターライン交点を大動脈基部に合わせてから、もう一度ボタンを押してください。")
+        msg = t("AoRoute点の位置を変更するには、AortaRouteボタンをクリックして赤にし、センターライン交点を大動脈基部に合わせてから、もう一度ボタンを押してください。")
         try:
             from PyQt6.QtGui import QCursor
             from PyQt6.QtWidgets import QToolTip
@@ -6116,7 +6123,7 @@ class CPRMixin:
         return False
 
     def _coro_ao_set_at_crossing(self) -> bool:
-        """The red 「AoRoute設定」 pressed: the AoRoute点 is set at the
+        """The red 「AortaRoute」 pressed: the AoRoute点 is set at the
         centreline crossing (as the MV-AoV point). True when set."""
         c = getattr(self, "_center", None)
         if c is None:
@@ -6168,7 +6175,7 @@ class CPRMixin:
                     self.window(), t("AoRoute点"),
                     t("AoRoute点が設定されました。Draw Line（線を描く）または "
                       "Draw Point（点を置く）で Coronary Tree の線を設定できます。"
-                      "AoRoute点を設定し直すときは、AoRoute設定ボタンを押して赤に"
+                      "AoRoute点を設定し直すときは、AortaRouteボタンを押して赤に"
                       "し、センターライン交点を合わせてもう一度押してください。"))
             except Exception:                            # noqa: BLE001
                 pass
@@ -6235,12 +6242,12 @@ class CPRMixin:
                    "QPushButton:checked{background:#c0392b;color:white;}")
 
     def _coro_ao_make_btn(self, row):
-        """The 「AoRoute設定」 button (user 2026-12-02; 2026-12-11 like the
+        """The 「AortaRoute」 button (user 2026-12-02; 2026-12-11 like the
         MV-AoV point): red = waiting — the centreline crossing onto the
         aortic root, then this button again sets it there; green = set
         (pressed: red again, to set it anew)."""
         from multi_dicomviewer.ui.study_browser import FitButton
-        b = FitButton(t("AoRoute設定"))
+        b = FitButton(t("AortaRoute"))
         b.setCheckable(True)
         b.setStyleSheet(self._AO_BTN_PICK)
         b.setHelpToolTip(t(
@@ -6254,6 +6261,8 @@ class CPRMixin:
         btns = list(getattr(self, "_coro_ao_btns", []) or [])
         btns.append(b)
         self._coro_ao_btns = btns
+        # LADos / LCXos / Graft right of it (user 2026-12-14)
+        b.lm_btns = self._coro_lm_make_btns(row)
         return b
 
     def _coro_ao_btn_clicked(self) -> None:
@@ -6274,8 +6283,317 @@ class CPRMixin:
             b.blockSignals(True)
             b.setChecked(picking)
             b.blockSignals(False)
-            b.setText(t("AoRoute設定"))
+            b.setText(t("AortaRoute"))
             b.setStyleSheet(self._AO_BTN_SET if have else self._AO_BTN_PICK)
+
+    # ---- LADos / LCXos / Graft (user 2026-12-14) -------------------------
+    # Right of 「AortaRoute」: 「LADos」「LCXos」 (the LAD / LCX ostium, one
+    # point each; set again = moved) and 「Graft」 (a red ×, several): like
+    # AortaRoute — pressed (red), the centreline crossing put on the place,
+    # pressed again. Every Auto-Track stops on an ostium (its own group's:
+    # the line ends ON it) and never enters the graft side of an
+    # anastomosis near a × (core.cpr_autoextend.set_landmarks). Right-click
+    # on a mark → delete; Ctrl+Z undoes a Graft ×. Kept with the
+    # .corotree.json. Draw Point needs both ostia.
+
+    _LM_KINDS = ("LAD", "LCX", "Graft")
+    _LM_LABEL = {"LAD": "LADos", "LCX": "LCXos", "Graft": "Graft"}
+    _LM_OS_RGB = {"LAD": (111, 168, 220), "LCX": (191, 144, 0)}
+    _LM_GRAFT_RGB = (235, 40, 40)
+    _LM_HIT_PX = 10.0
+
+    def _coro_lm_get(self) -> dict:
+        """{"ostia": {"LAD": xyz, "LCX": xyz}, "grafts": [xyz]} of this CT."""
+        shell = (self._ct_mode_shell() if hasattr(self, "_ct_mode_shell")
+                 else None)
+        d = None
+        if shell is not None and hasattr(shell, "coronary_landmarks"):
+            try:
+                d = shell.coronary_landmarks(self)
+            except Exception:                            # noqa: BLE001
+                d = None
+        if d is None:
+            d = getattr(self, "_coro_lm_local", None) or {}
+        return {"ostia": {k: np.asarray(v, float).reshape(3).copy()
+                          for k, v in (d.get("ostia") or {}).items()},
+                "grafts": [np.asarray(p, float).reshape(3).copy()
+                           for p in d.get("grafts") or []]}
+
+    def _coro_lm_put(self, ostia, grafts) -> None:
+        ostia = {k: np.asarray(v, float).reshape(3).copy()
+                 for k, v in (ostia or {}).items()}
+        grafts = [np.asarray(p, float).reshape(3).copy() for p in grafts or []]
+        self._coro_lm_local = {"ostia": ostia, "grafts": grafts}
+        shell = (self._ct_mode_shell() if hasattr(self, "_ct_mode_shell")
+                 else None)
+        if shell is not None and hasattr(shell, "coronary_set_landmarks"):
+            try:
+                shell.coronary_set_landmarks(self, ostia, grafts)
+            except Exception:                            # noqa: BLE001
+                import traceback
+                traceback.print_exc()
+        self._coro_lm_register()
+        self._coro_lm_sync_btn()
+        try:
+            self._coronary_sync_ui()
+        except Exception:                                # noqa: BLE001
+            pass
+        self._coro_lm_redraw()
+
+    def _coro_lm_register(self) -> None:
+        """This CT's ostia / Graft points handed to every Auto-Track on its
+        volume."""
+        vol = getattr(self, "_vol", None)
+        if vol is None:
+            return
+        try:
+            from multi_dicomviewer.core.cpr_autoextend import set_landmarks
+            d = self._coro_lm_get()
+            set_landmarks(vol, d["ostia"], d["grafts"])
+        except Exception:                                # noqa: BLE001
+            pass
+
+    def _coro_lm_ostia_ok(self) -> bool:
+        o = self._coro_lm_get()["ostia"]
+        return "LAD" in o and "LCX" in o
+
+    def _coro_lm_redraw(self) -> None:
+        try:
+            if hasattr(self, "_draw_coro_lm_marks"):
+                self._draw_coro_lm_marks()       # VTK: just the marks
+            else:
+                self._refresh()                  # pygfx: a repaint
+        except Exception:                                # noqa: BLE001
+            pass
+
+    def _coro_lm_make_btns(self, row) -> list:
+        from multi_dicomviewer.ui.study_browser import FitButton
+        tips = {
+            "LAD": t("LAD 入口部（LADos）を設定します。押して赤にし、センター"
+                     "ライン交点を LAD の入口部に合わせて、もう一度押します"
+                     "（設定し直すと移動）。Auto-Track（Draw Point・自動延長・"
+                     "Auto）は LAD の線をこの点で止め、他の線もここで止まります。"
+                     "右クリックで削除。"),
+            "LCX": t("LCX 入口部（LCXos）を設定します。押して赤にし、センター"
+                     "ライン交点を LCX の入口部に合わせて、もう一度押します"
+                     "（設定し直すと移動）。Auto-Track（Draw Point・自動延長・"
+                     "Auto）は LCX の線をこの点で止め、他の線もここで止まります。"
+                     "右クリックで削除。"),
+            "Graft": t("バイパス吻合部のグラフト側に赤い × を置きます（複数可）。"
+                       "押して赤にし、センターライン交点をグラフト側に合わせて、"
+                       "もう一度押します。Auto-Track は × の近く（2 mm）へ進まず、"
+                       "自己血管を進みます。右クリックで削除、Ctrl+Z で取り消し。"),
+        }
+        out = []
+        for k in self._LM_KINDS:
+            b = FitButton(t(self._LM_LABEL[k]))
+            b.setCheckable(True)
+            b.setStyleSheet(self._AO_BTN_PICK)
+            b.setHelpToolTip(tips[k])
+            b.clicked.connect(lambda _=False, kk=k: self._coro_lm_btn_clicked(kk))
+            from PyQt6.QtGui import QFontMetrics
+            b.setMinimumWidth(QFontMetrics(b.font()).horizontalAdvance(
+                t(self._LM_LABEL[k])) + 18)      # never elided (Mac)
+            row.addWidget(b)
+            out.append(b)
+        allb = list(getattr(self, "_coro_lm_btns", []) or [])
+        allb.extend(out)
+        self._coro_lm_btns = allb
+        self._coro_lm_sync_btn()
+        return out
+
+    def _coro_lm_btn_clicked(self, kind) -> None:
+        if getattr(self, "_coro_lm_pick", None) == kind:
+            self._coro_lm_pick = None
+            self._coro_lm_set_at_crossing(kind)
+            self._coro_lm_sync_btn()
+            self._coro_lm_redraw()
+            return
+        self._coro_lm_pick = kind
+        if getattr(self, "_coro_ao_pick", False):
+            self._coro_ao_pick = False           # one waits at a time
+            self._coro_ao_sync_btn()
+            self._coro_ao_redraw_mark()
+        self._coro_lm_sync_btn()
+        self._coro_lm_redraw()
+        if kind == "Graft":
+            msg = t("Graft：センターライン交点を吻合部のグラフト側に合わせて、"
+                    "赤い「Graft」ボタンをもう一度押してください。")
+        else:
+            msg = t("{os}：センターライン交点を {g} の入口部に合わせて、赤い"
+                    "「{os}」ボタンをもう一度押してください。",
+                    os=self._LM_LABEL[kind], g=kind)
+        try:
+            self._cpr_autotrack_hint(msg)
+        except Exception:                                # noqa: BLE001
+            pass
+
+    def _coro_lm_set_at_crossing(self, kind) -> bool:
+        c = getattr(self, "_center", None)
+        if c is None:
+            return False
+        P = np.asarray(c, float).reshape(-1)
+        if P.size != 3 or not np.all(np.isfinite(P)):
+            return False
+        d = self._coro_lm_get()
+        if kind == "Graft":
+            d["grafts"].append(P.copy())
+            self._coro_lm_put(d["ostia"], d["grafts"])
+            self._coro_lm_undo_rec("add", P.copy(), len(d["grafts"]) - 1)
+            msg = t("Graft × を設定しました（{n} 個）。Auto-Track は × の近くへ"
+                    "進みません。", n=len(d["grafts"]))
+        else:
+            d["ostia"][kind] = P.copy()
+            self._coro_lm_put(d["ostia"], d["grafts"])
+            msg = t("{os} を設定しました。", os=self._LM_LABEL[kind])
+        try:
+            self._cpr_autotrack_hint(msg)
+        except Exception:                                # noqa: BLE001
+            pass
+        return True
+
+    def _coro_lm_undo_rec(self, op, P, idx) -> None:
+        """A Graft × added / deleted → the viewer's Ctrl+Z / Ctrl+Y."""
+        rec = getattr(self, "_undo_record", None)
+        if rec is None:
+            return
+
+        def _rm():
+            d = self._coro_lm_get()
+            for i, Q in enumerate(d["grafts"]):
+                if np.allclose(Q, P):
+                    del d["grafts"][i]
+                    self._coro_lm_put(d["ostia"], d["grafts"])
+                    return True
+            return None
+
+        def _add():
+            d = self._coro_lm_get()
+            d["grafts"].insert(min(idx, len(d["grafts"])), P.copy())
+            self._coro_lm_put(d["ostia"], d["grafts"])
+            return True
+
+        if op == "add":
+            rec(_rm, _add)
+        else:
+            rec(_add, _rm)
+
+    def _coro_lm_sync_btn(self) -> None:
+        pick = getattr(self, "_coro_lm_pick", None)
+        try:
+            d = self._coro_lm_get()
+        except Exception:                                # noqa: BLE001
+            d = {"ostia": {}, "grafts": []}
+        btns = [b for b in getattr(self, "_coro_lm_btns", []) or []
+                if b is not None]
+        for i, b in enumerate(btns):
+            k = self._LM_KINDS[i % len(self._LM_KINDS)]
+            have = (bool(d["grafts"]) if k == "Graft"
+                    else k in d["ostia"])
+            try:
+                b.blockSignals(True)
+                b.setChecked(pick == k)
+                b.blockSignals(False)
+                b.setStyleSheet(self._AO_BTN_SET if have
+                                else self._AO_BTN_PICK)
+            except RuntimeError:                         # deleted widget
+                pass
+
+    def _coro_lm_shown(self, key) -> bool:
+        """The ostium / Graft marks are drawn on pane *key*."""
+        try:
+            cur = getattr(self, "_ct_current_mode", None)
+            if callable(cur) and cur() != "coronary":
+                return False
+            if (getattr(self, "_vr_on", None) or {}).get(key):
+                return False
+            if getattr(self, "_cpr", None) is not None and key == "A":
+                return False
+            return getattr(self, "_mode", "3D") == "3D"
+        except Exception:                                # noqa: BLE001
+            return False
+
+    def _coro_lm_mark_pts(self, key) -> list:
+        """[(kind, index, label, rgb, (x, y))] on pane *key*'s 2-D coords:
+        the ostia (a circle + label, the role colour) and the Graft ×s."""
+        if not self._coro_lm_shown(key):
+            return []
+        d = self._coro_lm_get()
+        self._coro_lm_register()                 # (a loaded tree's too)
+        pick = getattr(self, "_coro_lm_pick", None)
+        out = []
+        for k in ("LAD", "LCX"):
+            P = d["ostia"].get(k)
+            if P is None or pick == k:           # 赤 = waiting: hidden
+                continue
+            try:
+                x, y = self._world3d_to_out(key, P)
+            except Exception:                            # noqa: BLE001
+                continue
+            out.append((k, 0, self._LM_LABEL[k], self._LM_OS_RGB[k],
+                        (float(x), float(y))))
+        for i, P in enumerate(d["grafts"]):
+            try:
+                x, y = self._world3d_to_out(key, P)
+            except Exception:                            # noqa: BLE001
+                continue
+            out.append(("Graft", i, "", self._LM_GRAFT_RGB,
+                        (float(x), float(y))))
+        return out
+
+    def _coro_lm_hit(self, which, sx, sy):
+        """(kind, index) of the ostium / Graft mark under the cursor."""
+        best = None
+        for k, i, _l, _c, (x, y) in self._coro_lm_mark_pts(which):
+            try:
+                if hasattr(self, "_world_to_qt"):
+                    qx, qy = self._world_to_qt(which, x, y)
+                else:
+                    qx, qy = self._world_to_screen(which, x, y)
+            except Exception:                            # noqa: BLE001
+                continue
+            dd = float(np.hypot(qx - sx, qy - sy))
+            if dd <= self._LM_HIT_PX and (best is None or dd < best[0]):
+                best = (dd, (k, i))
+        return None if best is None else best[1]
+
+    def _coro_lm_menu(self, which, hit, sx, sy) -> None:
+        """Right-click on an ostium / Graft mark: 「この点を削除」."""
+        from PyQt6.QtCore import QPoint
+        from PyQt6.QtWidgets import QMenu
+        kind, _i = hit
+        menu = QMenu(self)
+        a_del = menu.addAction(t("{m} を削除", m=self._LM_LABEL[kind]
+                                 if kind != "Graft" else t("Graft ×")))
+        try:
+            pos = self.pane[which].canvas.mapToGlobal(QPoint(int(sx), int(sy)))
+        except Exception:                                # noqa: BLE001
+            from PyQt6.QtGui import QCursor
+            pos = QCursor.pos()
+        chosen = menu.exec(pos)
+        if hasattr(self, "_reset_pointer_state"):
+            self._reset_pointer_state()
+        if chosen is a_del:
+            self._coro_lm_delete(hit)
+
+    def _coro_lm_delete(self, hit) -> None:
+        kind, i = hit
+        d = self._coro_lm_get()
+        if kind == "Graft":
+            if not (0 <= i < len(d["grafts"])):
+                return
+            P = d["grafts"].pop(i)
+            self._coro_lm_put(d["ostia"], d["grafts"])
+            self._coro_lm_undo_rec("del", P, i)
+        else:
+            if d["ostia"].pop(kind, None) is None:
+                return
+            self._coro_lm_put(d["ostia"], d["grafts"])
+        try:
+            self._cpr_autotrack_hint(t("{m} を削除しました。",
+                                       m=self._LM_LABEL[kind]))
+        except Exception:                                # noqa: BLE001
+            pass
 
     # ---- Draw Point (user 2026-12-11) ------------------------------------
     # Points are clicked on the coronaries (the 5 mm slab MIP: the
@@ -6476,39 +6794,22 @@ class CPRMixin:
             "ください）", g=g, n=n[g], a=n["LAD"], b=n["LCX"], c=n["RCA"]))
 
     def _seed_lm_ok(self) -> bool:
-        """Draw Point starts from the LM (user 2026-12-12): a line with the
-        role LM in the CoronaryTree vessel list → go on; none → 「No-LM
-        Coronary」 (go on) or 「DrawLineでLM-CPRを設定」 (Draw Line armed
-        instead)."""
-        shell = (self._ct_mode_shell() if hasattr(self, "_ct_mode_shell")
-                 else None)
-        fn = getattr(shell, "coronary_has_role", None)
-        if fn is None:
+        """Draw Point starts once LADos and LCXos are set (user 2026-12-14;
+        was: an LM line / 「No-LM Coronary」) — else a note says so."""
+        o = self._coro_lm_get()["ostia"]
+        miss = [self._LM_LABEL[k] for k in ("LAD", "LCX") if k not in o]
+        if not miss:
             return True
+        msg = t("Draw Point を始める前に LADos と LCXos を設定してください"
+                "（未設定：{m}）。「LADos」「LCXos」ボタンを押して赤にし、"
+                "センターライン交点を入口部に合わせて、もう一度押します。",
+                m=" / ".join(miss))
         try:
-            if fn(self, "LM"):
-                return True
+            self._seed_hint(msg)
         except Exception:                                # noqa: BLE001
-            return True
+            pass
         from PyQt6.QtWidgets import QMessageBox
-        box = QMessageBox(QMessageBox.Icon.Question, t("Draw Point"),
-                          t("CoronaryTree タブの血管リストに役割が LM の CPR 線"
-                            "がありません。"), QMessageBox.StandardButton.NoButton,
-                          self.window())
-        b_nolm = box.addButton(t("No-LM Coronary"),
-                               QMessageBox.ButtonRole.AcceptRole)
-        b_line = box.addButton(t("DrawLineでLM-CPRを設定"),
-                               QMessageBox.ButtonRole.ActionRole)
-        self._seed_lm_box = box
-        try:
-            box.exec()
-            c = box.clickedButton()
-        finally:
-            self._seed_lm_box = None
-        if c is b_nolm:
-            return True
-        if c is b_line:
-            self._coronary_draw_mode("extend")   # = the Draw Line button
+        QMessageBox.information(self.window(), t("Draw Point"), msg)
         self._seed_sync()
         return False
 
@@ -6519,8 +6820,8 @@ class CPRMixin:
         b.setHelpToolTip(t(
             "Draw Point：右の LAD / LCX / RCA でグループを選び、冠動脈の上を"
             "クリックして点を置きます（5 mm SlabMIP の視線上で最も HU 値が高い"
-            "点）。選んでいないグループの点は表示しません。血管リストに LM の線"
-            "がなければ、先に No-LM か Draw Line で LM を設定するかを選びます。"
+            "点）。選んでいないグループの点は表示しません。始める前に LADos と "
+            "LCXos を設定します。"
             "点はドラッグで移動、右クリックでグループ変更・削除、Ctrl+Z で"
             "取り消しです。置き終わったらもう一度押すと確認が出て、Yes で各点から内腔"
             "中心線を両方向に延ばします（置いた順に。既存の"
@@ -6651,7 +6952,7 @@ class CPRMixin:
                                   "閉じてから Draw Point を押してください。"))
                 self._seed_sync()
                 return
-            if not self._seed_lm_ok():           # LM first (2026-12-12)
+            if not self._seed_lm_ok():           # LADos + LCXos (12-14)
                 return
             self._seed_state = "placing"
             self._seed_grps = self._seed_grps_get()  # (kept from before)
@@ -7090,7 +7391,8 @@ class CPRMixin:
         # closed; the same button heads the CPR detail row (Draw's left)
         self._coro_ao_btn = self._coro_ao_make_btn(row)
         self._cpr_vr_group = [self._cpr_vr_btn, self._cpr_vr_rot_btn,
-                              self._coro_ao_btn]
+                              self._coro_ao_btn,
+                              *getattr(self._coro_ao_btn, "lm_btns", [])]
         for w in self._cpr_vr_group:
             w.setVisible(False)
 

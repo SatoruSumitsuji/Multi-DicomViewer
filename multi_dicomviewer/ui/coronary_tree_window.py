@@ -2825,6 +2825,34 @@ class CoronaryTreeWindow(SnapDock):
             self._push_overlay()
         return flipped
 
+    # ---- LADos / LCXos / Graft points (user 2026-12-14) ------------------
+    def landmarks_for_series(self, series_uid: str):
+        """{"ostia": {role: xyz}, "grafts": [xyz]} of the CT showing
+        *series_uid*, or None (no tree for it yet)."""
+        u = self.uid_for_series(series_uid)
+        b = self._by_uid.get(u) if u else None
+        if not b:
+            return None
+        tr = b["tree"]
+        return {"ostia": {k: np.asarray(v, float).copy()
+                          for k, v in (getattr(tr, "ostia", {}) or {}).items()},
+                "grafts": [np.asarray(p, float).copy()
+                           for p in getattr(tr, "grafts", []) or []]}
+
+    def set_landmarks(self, series_uid: str, ostia, grafts, ct_dir=None,
+                      series=None) -> None:
+        """Keep the ostia / Graft points of *series_uid*'s CT (its bundle
+        made if new) — saved with the .corotree.json."""
+        u = self.uid_for_series(series_uid) or series_uid
+        keep = self._active_uid
+        b = self._use_uid(u, ct_dir=ct_dir, series=series)
+        b["tree"].ostia = {str(k): np.asarray(v, float).reshape(3).copy()
+                           for k, v in (ostia or {}).items()}
+        b["tree"].grafts = [np.asarray(p, float).reshape(3).copy()
+                            for p in grafts or []]
+        if keep and keep in self._by_uid:
+            self._active_uid = keep
+
     def uid_for_series(self, series_uid: str) -> str:
         """Which loaded-CT bundle a pane's shown SeriesUID belongs to (base match,
         tolerating the "#…" suffix); "" if none. Lets the shell push each pane the
@@ -3188,10 +3216,9 @@ class CoronaryTreeWindow(SnapDock):
         self._use_uid(match or uid, ct_dir=(territory_file_mod.src_dir(data)
                                             or full_lv_mod.src_dir(full)),
                       series=ser)
-        _ao0 = getattr(self._tree, "ao_root", None)
+        _old = self._tree
         self._tree = CoronaryTree.from_json(coro)
-        if self._tree.ao_root is None and _ao0 is not None:
-            self._tree.ao_root = _ao0            # set before this file: kept
+        self._tree.carry_marks(_old)             # set before this file: kept
         self._dedupe_tree()
         self._hidden.clear()
         self._last_path = coro_path or territory_file_mod.corotree_path(data)
@@ -4485,9 +4512,9 @@ class CoronaryTreeWindow(SnapDock):
                 self, t("全消去"),
                 t("全ての血管を消去しますか?")) == QMessageBox.StandardButton.Yes:
             for b in self._by_uid.values():
-                _ao = getattr(b["tree"], "ao_root", None)
+                _old = b["tree"]
                 b["tree"] = CoronaryTree()
-                b["tree"].ao_root = _ao          # the Ao 基部点 stays
+                b["tree"].carry_marks(_old)      # AoRoute / os / Graft stay
                 b["hidden"] = set()
             self._populate()
             self.treeChanged.emit()
@@ -4851,6 +4878,8 @@ class CoronaryTreeWindow(SnapDock):
         "points": "点数の上限（50点）に到達",
         "no_ao": "Ao基部点が未設定（近位は省略）",
         "start_on_line": "始点が他の線の上（近位は省略）",
+        "ostium": "入口部（LADos / LCXos）に到達",
+        "graft": "グラフト（Graft ×）の手前で停止",
         "error": "エラー"}
 
     @classmethod
@@ -5000,9 +5029,9 @@ class CoronaryTreeWindow(SnapDock):
         if src_dir and not b.get("ct_dir"):
             b["ct_dir"] = src_dir
         if replace:
-            _ao = getattr(self._tree, "ao_root", None)
+            _old = self._tree
             self._tree = CoronaryTree()
-            self._tree.ao_root = _ao             # the Ao 基部点 stays
+            self._tree.carry_marks(_old)         # AoRoute / os / Graft stay
             b["tree"] = self._tree
             b["paths"].clear()
             b["hidden"].clear()
@@ -5656,6 +5685,9 @@ class CoronaryTreeWindow(SnapDock):
                                                            stop_detail)
         lines = self._stop_lines_of(self._tree, vid)
         cap = int(AUTOTRACK_MAX_PTS)             # 点数の上限 (2026-12-03)
+        _v = self._tree.vessels.get(vid)
+        _r = str(getattr(_v, "role", "") or "").upper()
+        grp = _r if _r in ("LAD", "LCX", "RCA") else ""   # its ostium
 
         def prog_e(*a):
             if progress is not None and len(a) >= 3:
@@ -5682,7 +5714,7 @@ class CoronaryTreeWindow(SnapDock):
                                      prm=manual_params(
                                          ctrl_mm=sp, max_pts=int(maxp),
                                          trunk_only=bool(trunk_only),
-                                         ao_root=ao_root),
+                                         ao_root=ao_root, group=grp),
                                      cancel=cc, progress=pp,
                                      on_step=on_step, guided=guided, log=lg)
             res, lg, how = self._run_line(job, cancel, prog_e,
@@ -6169,6 +6201,8 @@ class CoronaryTreeWindow(SnapDock):
         if vol is None:
             self._warn(t("先にこのツリーの 3DCT を表示してください。"))
             return
+        if hasattr(v, "_coro_lm_register"):
+            v._coro_lm_register()                # LADos / LCXos / Graft
         tree = self._tree
         b = self._bundle()
         if QMessageBox.question(
@@ -6942,10 +6976,9 @@ class CoronaryTreeWindow(SnapDock):
         ser = data.get("series") or {}
         uid = ser.get("series_uid", "") or ""
         self._use_uid(uid, ct_dir=ser.get("src_dir", "") or "", series=ser)
-        _ao0 = getattr(self._tree, "ao_root", None)
+        _old = self._tree
         self._tree = CoronaryTree.from_json(data)
-        if self._tree.ao_root is None and _ao0 is not None:
-            self._tree.ao_root = _ao0            # set before this file: kept
+        self._tree.carry_marks(_old)             # set before this file: kept
         # each line's recorded .cpr.json (saved with the tree), resolved
         # against the tree file's folder
         base = os.path.dirname(os.path.abspath(path))

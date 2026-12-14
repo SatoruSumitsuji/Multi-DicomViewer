@@ -1410,6 +1410,19 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
             self._cross = False
             self._meas_drag = False
             return
+        # LADos / LCXos / Graft: a right-click on the mark → delete
+        if (e.button() == Qt.MouseButton.RightButton
+                and not (e.modifiers() & Qt.KeyboardModifier.AltModifier)
+                and hasattr(o, "_coro_lm_hit")):
+            _h = o._coro_lm_hit(self._which, e.position().x(),
+                                e.position().y())
+            if _h is not None:
+                self._last = None
+                self._cross = False
+                self._meas_drag = False
+                o._coro_lm_menu(self._which, _h, e.position().x(),
+                                e.position().y())
+                return
         # Draw Point: a right-click on a point → its menu (group / delete)
         if (e.button() == Qt.MouseButton.RightButton
                 and not (e.modifiers() & Qt.KeyboardModifier.AltModifier)):
@@ -23068,6 +23081,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         base_step = max(1e-3, min(self._dims))
         # the AoRoute点 + placed BEFORE the renders below (no render of its own)
         self._draw_coro_ao_mark(render=False)
+        self._draw_coro_lm_marks(render=False)   # LADos / LCXos / Graft
         self._draw_coro_seeds(render=False)      # Draw Point's points
         # the 2-D traces / Coronary Tree re-projected after the reslice
         # (_redraw_geom — it paints the pane): the pane is then painted there
@@ -23357,6 +23371,63 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             a.SetPosition(pt[0], pt[1], 0.8)
             a.SetVisibility(True)
             if render and moved:
+                p.render()
+
+    def _draw_coro_lm_marks(self, render: bool = True) -> None:
+        """LADos / LCXos (a dot + label, the role colour) and the Graft
+        points (a red X) on the MPR panes (user 2026-12-14)."""
+        for key in ("A", "B"):
+            p = self.pane[key]
+            old = getattr(p, "lm_marks", None) or []
+            pts = self._coro_lm_mark_pts(key)
+            if not old and not pts:
+                continue
+            for a in old:
+                p.ren.RemoveActor(a)
+            p.lm_marks = []
+            dpr = (float(p.canvas.devicePixelRatioF())
+                   if hasattr(p, "canvas") else 1.0)
+            for kind, _i, label, rgb, (x, y) in pts:
+                col = tuple(c / 255.0 for c in rgb)
+                if kind != "Graft":
+                    for z, size, cc in ((0.83, 13.0, (0.0, 0.0, 0.0)),
+                                        (0.84, 9.0, col)):
+                        pd = vtkPolyData()
+                        vp = vtkPoints()
+                        verts = vtkCellArray()
+                        vp.InsertNextPoint(float(x), float(y), z)
+                        verts.InsertNextCell(1)
+                        verts.InsertCellPoint(0)
+                        pd.SetPoints(vp)
+                        pd.SetVerts(verts)
+                        mp = vtkPolyDataMapper()
+                        mp.SetInputData(pd)
+                        a = vtkActor()
+                        a.SetMapper(mp)
+                        pr = a.GetProperty()
+                        pr.SetColor(*cc)
+                        pr.SetPointSize(size * dpr)
+                        pr.SetLighting(False)
+                        if hasattr(pr, "SetRenderPointsAsSpheres"):
+                            pr.SetRenderPointsAsSpheres(True)
+                        p.ren.AddActor(a)
+                        p.lm_marks.append(a)
+                text, off, size = (("X", (0, 0), 22) if kind == "Graft"
+                                   else (label, (22, 12), 13))
+                ta = vtkBillboardTextActor3D()
+                ta.SetInput(text)
+                ta.SetPosition(float(x), float(y), 0.85)
+                ta.SetDisplayOffset(*off)
+                tp = ta.GetTextProperty()
+                tp.SetColor(*col)
+                tp.SetBold(True)
+                tp.SetShadow(True)
+                tp.SetFontSize(self._rfs(size))
+                tp.SetJustificationToCentered()
+                tp.SetVerticalJustificationToCentered()
+                p.ren.AddActor(ta)
+                p.lm_marks.append(ta)
+            if render:
                 p.render()
 
     def _draw_coro_seeds(self, render: bool = True) -> None:

@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 """Draw Point groups and the LM check (user 2026-12-12).
 
-- Draw Point with an LM line (role LM) in the CoronaryTree vessel list →
-  straight on; without → 「No-LM Coronary」 (on) / 「DrawLineでLM-CPRを設定」
-  (Draw Line armed instead)
+- Draw Point starts once LADos and LCXos are set (user 2026-12-14; was the
+  LM line / No-LM); 「AortaRoute」「LADos」「LCXos」「Graft」 buttons: set at
+  the centreline crossing, an ostium moved when set again, several Graft ×
+  (Ctrl+Z / Ctrl+Y, right-click delete); registered for Auto-Track
 - [LAD] [LCX] [RCA] right of Draw Point, shown only while it is on; none
   chosen at first (a click sets no point then); one at a time
 - only the chosen group's points are drawn (its colour, numbered 1, 2 … in
@@ -126,7 +127,6 @@ v._coro_ao_local = AO.copy()                     # the AoRoute点 set
 v._coronary_sync_ui()
 G = v._seed_grp_btns
 
-# ---- the LM check ---------------------------------------------------------------
 PICK = {"text": None}
 LMBOX = []
 
@@ -140,30 +140,95 @@ def _exec_pick(self):                            # click the wanted button
 
 
 QMessageBox.exec = _exec_pick
+# ---- LADos / LCXos / Graft (user 2026-12-14) ---------------------------------
+INFO = []
+QMessageBox.information = staticmethod(
+    lambda *a, **k: INFO.append(str(a[2] if len(a) > 2 else "")))
+check("the AoRoute button reads 「AortaRoute」",
+      all(getattr(b, "_full_text", b.text()) == t("AortaRoute")
+          for b in v._coro_ao_btns),
+      [b.text() for b in v._coro_ao_btns])
+LB = v._coro_lm_btns[-3:]                        # the detail row's
+check("「LADos」「LCXos」「Graft」 right of AortaRoute, never elided",
+      [b.text() for b in LB] == ["LADos", "LCXos", "Graft"],
+      [b.text() for b in LB])
 check("group buttons hidden while Draw Point is off",
       all(not b.isVisible() for b in G.values()))
-PICK["text"] = t("DrawLineでLM-CPRを設定")
 v._cpr_pt_btn.click()
 app.processEvents()
-check("no LM line: asked; 「DrawLineでLM-CPRを設定」 → Draw Line armed, "
-      "Draw Point off",
-      LMBOX and "LM" in LMBOX[-1] and v._coronary_mpr_pending
-      and not v._seed_on(), (LMBOX, v._coronary_mpr_pending))
-v._cpr_draw_btn.click()                          # Draw Line off again
-app.processEvents()
-PICK["text"] = t("No-LM Coronary")
-n_box = len(LMBOX)
+check("no LADos / LCXos: Draw Point does not start, a note says so",
+      not v._seed_on() and INFO and "LADos" in INFO[-1]
+      and "LCXos" in INFO[-1], INFO[-1:])
+OS_LAD = trunk[3].copy()
+v._center = OS_LAD.copy()
+LB[0].click()                                    # red: waiting
+check("LADos pressed: red (waiting)", LB[0].isChecked()
+      and v._coro_lm_pick == "LAD")
+LB[0].click()                                    # set at the crossing
+check("LADos pressed again: set at the centreline crossing, green",
+      not LB[0].isChecked()
+      and np.allclose(v._coro_lm_get()["ostia"]["LAD"], OS_LAD)
+      and "2e8b57" in LB[0].styleSheet())
 v._cpr_pt_btn.click()
 app.processEvents()
-check("no LM line: 「No-LM Coronary」 → Draw Point on",
-      len(LMBOX) == n_box + 1 and v._seed_on())
-v._cpr_pt_btn.click()                            # (no points: off)
-HAS_LM["v"] = True
-n_box = len(LMBOX)
+check("only LADos: still not started (LCXos missing)",
+      not v._seed_on() and INFO[-1] == t(
+          "Draw Point を始める前に LADos と LCXos を設定してください"
+          "（未設定：{m}）。「LADos」「LCXos」ボタンを押して赤にし、"
+          "センターライン交点を入口部に合わせて、もう一度押します。",
+          m="LCXos"), INFO[-1:])
+OS_LCX = trunk[6].copy()
+v._center = OS_LCX.copy()
+LB[1].click()
+LB[1].click()
+OS_LAD2 = trunk[2].copy()
+v._center = OS_LAD2.copy()
+LB[0].click()
+LB[0].click()
+d = v._coro_lm_get()
+check("LADos set again: moved (one point)",
+      np.allclose(d["ostia"]["LAD"], OS_LAD2) and len(d["ostia"]) == 2)
+from multi_dicomviewer.core import cpr_autoextend as _ax  # noqa: E402
+o_reg, _b = _ax.landmarks_for(v._vol)
+check("registered for Auto-Track on this volume",
+      set(o_reg) == {"LAD", "LCX"} and np.allclose(o_reg["LAD"], OS_LAD2))
+# Graft ×: several, Ctrl+Z / Ctrl+Y, right-click delete
+G1, G2 = trunk[30].copy(), trunk[40].copy()
+for P in (G1, G2):
+    v._center = P.copy()
+    LB[2].click()
+    LB[2].click()
+check("Graft: two ×", len(v._coro_lm_get()["grafts"]) == 2)
+check("… the marks drawn (2 ostia + 2 ×)",
+      len(v._coro_lm_mark_pts("B")) == 4, v._coro_lm_mark_pts("B"))
+v._undo_last()
+check("Ctrl+Z: the last × undone", len(v._coro_lm_get()["grafts"]) == 1
+      and np.allclose(v._coro_lm_get()["grafts"][0], G1))
+v._redo_last()
+check("Ctrl+Y: back", len(v._coro_lm_get()["grafts"]) == 2)
+v._coro_lm_delete(("Graft", 0))
+check("right-click delete: that × gone", len(v._coro_lm_get()["grafts"]) == 1
+      and np.allclose(v._coro_lm_get()["grafts"][0], G2))
+v._undo_last()
+check("… Ctrl+Z brings it back", len(v._coro_lm_get()["grafts"]) == 2)
+from PyQt6.QtWidgets import QMenu  # noqa: E402
+_menu_exec = QMenu.exec
+QMenu.exec = lambda self, *a, **k: next(
+    (x for x in self.actions() if x.text()), None)
+v._coro_lm_menu("B", ("LCX", 0), 10, 10)        # 「LCXos を削除」
+QMenu.exec = _menu_exec
+check("right-click an ostium → delete", "LCX" not in
+      v._coro_lm_get()["ostia"])
+v._center = OS_LCX.copy()
+LB[1].click()
+LB[1].click()
+for P in list(v._coro_lm_get()["grafts"]):
+    v._coro_lm_delete(("Graft", 0))
+n_info = len(INFO)
 v._cpr_pt_btn.click()
 app.processEvents()
-check("an LM line in the list: Draw Point on without a question",
-      len(LMBOX) == n_box and v._seed_on())
+check("LADos + LCXos set: Draw Point on without a note",
+      len(INFO) == n_info and v._seed_on(), INFO[n_info:])
 
 # ---- the group buttons ----------------------------------------------------------
 check("Draw Point on: [LAD] [LCX] [RCA] shown right of it (never elided), "

@@ -144,6 +144,27 @@ class CoronaryTree:
         #: entering CoronaryTreeモード. A trunk's end nearer it is PROXIMAL
         #: (orient_roots), whatever order its points were placed in.
         self.ao_root = None
+        #: LADos / LCXos (user 2026-12-14): the ostia set with their
+        #: buttons, {"LAD": xyz, "LCX": xyz} — every Auto-Track stops on
+        #: them; Draw Point needs both
+        self.ostia: dict = {}
+        #: Graft block points (user 2026-12-14): no Auto-Track enters
+        #: the graft side of an anastomosis there
+        self.grafts: list = []
+
+    def carry_marks(self, old) -> None:
+        """The AoRoute点 / ostia / Graft points of *old* (a tree being
+        replaced) kept where this one has none."""
+        if old is None:
+            return
+        if self.ao_root is None and getattr(old, "ao_root", None) \
+                is not None:
+            self.ao_root = old.ao_root
+        if not self.ostia and getattr(old, "ostia", None):
+            self.ostia = {k: np.asarray(v, float).copy()
+                          for k, v in old.ostia.items()}
+        if not self.grafts and getattr(old, "grafts", None):
+            self.grafts = [np.asarray(p, float).copy() for p in old.grafts]
 
     # ------------------------------------------------------- Ao 基部点
     def set_ao_root(self, P) -> list:
@@ -772,6 +793,12 @@ class CoronaryTree:
             out["fix_name"] = self.fix_name
         if self.ao_root is not None:
             out["ao_root"] = np.asarray(self.ao_root, float).round(4).tolist()
+        if self.ostia:
+            out["ostia"] = {k: np.asarray(v, float).round(4).tolist()
+                            for k, v in self.ostia.items()}
+        if self.grafts:
+            out["graft_blocks"] = [np.asarray(p, float).round(4).tolist()
+                                   for p in self.grafts]
         if series is not None:
             out["series"] = series
         return out
@@ -820,6 +847,18 @@ class CoronaryTree:
                 tree.ao_root = np.asarray(ao, float).reshape(3)
             except (TypeError, ValueError):
                 tree.ao_root = None
+        os_ = (data or {}).get("ostia")
+        if isinstance(os_, dict):
+            for k, v in os_.items():
+                try:
+                    tree.ostia[str(k)] = np.asarray(v, float).reshape(3)
+                except (TypeError, ValueError):
+                    pass
+        for p in (data or {}).get("graft_blocks") or []:
+            try:
+                tree.grafts.append(np.asarray(p, float).reshape(3))
+            except (TypeError, ValueError):
+                pass
         tree.repair_parents()                    # a saved loop / lost parent
         return tree
 
