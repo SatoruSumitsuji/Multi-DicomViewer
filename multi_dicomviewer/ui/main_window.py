@@ -6570,6 +6570,15 @@ class MainWindow(QMainWindow):
                     pass
             if hasattr(v, "_full_lv_mark_clean"):
                 v._full_lv_mark_clean()          # 変更あり baseline = the dropped file
+            # (user 2026-12-15) a dropped FullLv opens on LVモード's view (the
+            # Epi trace's first image), as clicking LVモード does; again after
+            # the deferred Blood/Endo re-fit
+            if hasattr(v, "_ct_lv_home"):
+                try:
+                    v._ct_lv_home()
+                except Exception:                        # noqa: BLE001
+                    pass
+                QTimer.singleShot(0, v._ct_lv_home)
             pend = getattr(self, "_full_lv_edit_pending", None)
             if pend:
                 pend.discard((uid or "").split("#", 1)[0])

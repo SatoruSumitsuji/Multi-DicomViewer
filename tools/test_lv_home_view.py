@@ -158,6 +158,17 @@ check("right: its ▲ points up (the left looks apex → base)", tdb[1] < -0.999
       tdb)
 check("thin sections", v._thick["A"] == 0.0 and v._thick["B"] == 0.0)
 
+
+def mm_per_px(k):
+    a = to_screen(k, v._pc[k])
+    b = to_screen(k, v._pc[k] + 50.0 * np.asarray(v._frame[k][1], float))
+    return 50.0 / float(np.linalg.norm(b - a))
+
+
+check("the right long axis at the left short axis's scale (mm / pixel)",
+      abs(mm_per_px("A") - mm_per_px("B")) < 0.01 * mm_per_px("A"),
+      (mm_per_px("A"), mm_per_px("B")))
+
 # ---- clicking LVモード again: back to that view ------------------------------
 v._frame["A"] = v._ortho(np.array([1.0, 0, 0]), np.array([0, 1.0, 0]))
 v._cross_ang["A"] = 0.0

@@ -7813,6 +7813,19 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._center = mid.copy()
         self._view_initial = True
         self._refresh(reset_cam=True)
+        # the right (long axis) at the left's (short axis) scale: the same
+        # mm per pixel on both panes (user 2026-12-15)
+        try:
+            ps_a = float(self.pane["A"].ren.GetActiveCamera()
+                         .GetParallelScale())
+            ha = max(1, self.pane["A"].canvas.height())
+            hb = max(1, self.pane["B"].canvas.height())
+            self.pane["B"].ren.GetActiveCamera().SetParallelScale(
+                ps_a * hb / ha)
+            self._view_initial = False           # keep it (no auto re-fit)
+            self._refresh(reset_cam=False)
+        except Exception:                                # noqa: BLE001
+            pass
         for k in ("A", "B"):
             try:
                 self.pane[k].ren.GetActiveCamera().SetViewUp(0.0, 1.0, 0.0)

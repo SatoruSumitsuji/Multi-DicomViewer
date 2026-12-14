@@ -13811,6 +13811,17 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             self._pan[k] = np.zeros(2)
         self._view_initial = True
         self._refresh(reset_cam=True)
+        # the right (long axis) at the left's (short axis) scale: the same
+        # mm per pixel on both panes (user 2026-12-15)
+        try:
+            ha = max(1, self._overlay["A"].height())
+            hb = max(1, self._overlay["B"].height())
+            self._ps["B"] = float(self._ps["A"]) * hb / ha
+            self._config_cam("B")
+            self._view_initial = False           # keep it (no auto re-fit)
+            self._refresh(reset_cam=False)
+        except Exception:                                # noqa: BLE001
+            pass
         for k in ("A", "B"):
             self.pane[k].render()
             self._overlay[k].update()
