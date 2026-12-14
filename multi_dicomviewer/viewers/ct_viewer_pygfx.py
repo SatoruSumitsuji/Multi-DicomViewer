@@ -2145,6 +2145,22 @@ class _Overlay(QWidget):
                 hs = v._lv_handle_screen(key)
                 if hs is not None:
                     p.drawEllipse(QPointF(hs[0], hs[1]), 9.0, 9.0)
+                # the green ▶: the way the right image looks (user
+                # 2026-12-14) — ▶ on the first plane, turning with it
+                look = np.cross(ax.axis, md)
+                tx, ty = float(np.dot(look, u)), float(np.dot(look, vv))
+                n2 = math.hypot(tx, ty) or 1.0
+                tx, ty = tx / n2, ty / n2
+                ps_k = float(v._ps[key])
+                sz, dd = 0.024 * ps_k, 0.255 * ps_k
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(0, 242, 64))
+                for s_ in (dd, -dd):
+                    bx, by = s_ * dx, s_ * dy
+                    p.drawPolygon(QPolygonF([
+                        S((bx + tx * sz, by + ty * sz)),
+                        S((bx - 0.6 * sz * dx, by - 0.6 * sz * dy)),
+                        S((bx + 0.6 * sz * dx, by + 0.6 * sz * dy))]))
             elif key == lv.get("pane"):
                 _, y = v._world3d_to_out(key, ax.apex + along0 * ax.axis)
                 X = float(v._half)
@@ -12322,7 +12338,11 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         lv = getattr(self, "_lv", None)
         if (lv is not None and lv.get("pass") == "epi"
                 and lv.get("phase") == "contour" and lv.get("sax") is None):
-            return False
+            # (user 2026-12-14) the Epi trace's own lines (the movable level
+            # line, the left centreline + its ▶) replace it: it stayed at the
+            # first level and showed a second line on both panes
+            return bool(self._lv_tl_active()) if hasattr(
+                self, "_lv_tl_active") else False
         return self._lv_cross_suppressed()
 
     def _style_cl(self):
@@ -19225,6 +19245,17 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             # (correct sizes, scale locked) makes it show at once.
             QTimer.singleShot(0, self._lv_sax_refit_default)
 
+    def _lv_sax_head_up_frame(self, ex, ey, nn):
+        """The short-axis pane's frame, seen apex → base, head up (as Spin=;
+        user 2026-12-14): v = the head direction across the axis, u = v × n.
+        The head within ~10° of the axis → the radial0 frame as before."""
+        n = -np.asarray(nn, float)
+        H = self._lv_head_radial(nn) if hasattr(self, "_lv_head_radial") \
+            else None
+        if H is None:
+            return (-np.asarray(ex, float), np.asarray(ey, float), n)
+        return (np.cross(H, n), H, n)
+
     def _lv_sax_apply_default_scale(self) -> None:
         """Set BOTH SAX panes to the default zoom and LOCK it (_view_initial off,
         so a later resize/relayout auto-fit can't override it). RIGHT (long-axis)
@@ -19247,6 +19278,11 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         if length > 1e-3:
             self._ps[la] = 0.75 * length
         self._config_cam(la)
+        # the short axis upright (no roll: its frame is head up) and centred
+        # on the axis — the apex and the MV-AoV point on one spot (12-14)
+        self._roll[sa] = 0.0
+        self._pan[sa] = np.zeros(2)
+        self._config_cam(sa)
         ps_sa = self._lv_sax_short_scale(ax, float(lv["sax"]))
         if ps_sa is not None:
             self._ps[sa] = ps_sa
@@ -19309,7 +19345,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # MIRROR so LV is on the viewer's right, RV on the left, diaphragm down.
         # Negates the in-plane horizontal axis (and normal, keeping right-handed).
         # Display-only — measurements use the axis/borders, so are unaffected.
-        self._frame[sa] = (-ex, ey, -nn)
+        self._frame[sa] = self._lv_sax_head_up_frame(ex, ey, nn)
         self._pc[sa] = o
         self._cross_ang[sa] = 0.0
         self._thick[sa] = 0.0
@@ -20610,6 +20646,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._lv_invalidate_volume()         # edited border → volume stale
         if self._lv_sax_active():
             self._overlay[self._lv["sax_pane"]].update()
+        elif self._lv_tl_active():           # Epi trace: the left's dots follow
+            self._overlay[self._lv["tl_pane"]].update()
 
     def _lv_compute_volume(self) -> None:
         """Build the endo/epi surfaces and report LV cavity + myocardial volume.

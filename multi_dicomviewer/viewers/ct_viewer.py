@@ -17174,6 +17174,10 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             sa = self._lv["sax_pane"]
             self._redraw_lv(sa)
             self.pane[sa].render()
+        elif self._lv_tl_active():           # Epi trace: the left's dots follow
+            tp = self._lv["tl_pane"]
+            self._redraw_lv(tp)
+            self.pane[tp].render()
 
     def _resnap_center_angle(self, m):
         """After the shape itself changes (a vertex / ellipse-handle drag),
@@ -19420,6 +19424,36 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         rx, ry = self._lv_ring_pos(key, cx, cy, dx, dy)
         return [line, self._circle_poly(rx, ry, cr)]
 
+    def _lv_tl_view_dir(self, key):
+        """(line (dx, dy), look (tx, ty)) on the left pane: the centreline's
+        direction and the right image's viewing direction (⟂ it)."""
+        lv = self._lv
+        ax = lv["model"].axis
+        angs = lv["model"].plane_angles()
+        md = ax.meridian_dir(angs[lv["plane_idx"] % len(angs)])
+        look = np.cross(ax.axis, md)       # = −n of the right plane
+        u, v, _n = self._frame[key]
+        dx, dy = float(np.dot(md, u)), float(np.dot(md, v))
+        tx, ty = float(np.dot(look, u)), float(np.dot(look, v))
+        n1 = math.hypot(dx, dy) or 1.0
+        n2 = math.hypot(tx, ty) or 1.0
+        return (dx / n1, dy / n1), (tx / n2, ty / n2)
+
+    def _lv_tl_view_tris(self, key, p):
+        """The green ▶ on the left centreline: the way the right image looks
+        (user 2026-12-14) — ▶ (right) on the first plane, turning with it."""
+        (dx, dy), (tx, ty) = self._lv_tl_view_dir(key)
+        ps = float(p.ren.GetActiveCamera().GetParallelScale())
+        sz, d, z = 0.024 * ps, 0.255 * ps, 0.73
+        cx, cy = self._lv_view_center(key)
+        tris = []
+        for s in (d, -d):
+            bx, by = cx + s * dx, cy + s * dy
+            tris.append(((bx + tx * sz, by + ty * sz, z),
+                         (bx - 0.6 * sz * dx, by - 0.6 * sz * dy, z),
+                         (bx + 0.6 * sz * dx, by + 0.6 * sz * dy, z)))
+        return _tris_pd(tris)
+
     def _lv_tl_level_polys(self, key, p, along0):
         """The right's yellow level line + its ○ + the ↕ arrows."""
         ax = self._lv["model"].axis
@@ -19625,13 +19659,24 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # negates the in-plane horizontal axis (and the normal, keeping a
         # right-handed frame). Display-only — the volume uses the axis/borders,
         # so measurements are unaffected.
-        self._frame[sa] = (-ex, ey, -nn)
+        self._frame[sa] = self._lv_sax_head_up_frame(ex, ey, nn)
         self._pc[sa] = o
         self._cross_ang[sa] = 0.0
         self._thick[sa] = 0.0                        # thin cross-section
         for mm in self._measures[sa]:                # no long-axis borders here
             if mm.get("_lv") is not None:
                 mm["hidden"] = True
+
+    def _lv_sax_head_up_frame(self, ex, ey, nn):
+        """The short-axis pane's frame, seen apex → base, head up (as Spin=;
+        user 2026-12-14): v = the head direction across the axis, u = v × n.
+        The head within ~10° of the axis → the radial0 frame as before."""
+        n = -np.asarray(nn, float)
+        H = self._lv_head_radial(nn) if hasattr(self, "_lv_head_radial") \
+            else None
+        if H is None:
+            return (-np.asarray(ex, float), np.asarray(ey, float), n)
+        return (np.cross(H, n), H, n)
 
     def _lv_sax_apply_default_scale(self) -> None:
         """Set BOTH SAX panes to the default zoom and LOCK it (_view_initial off,
@@ -19654,6 +19699,13 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # the axis), but the camera kept its earlier pan — so the yellow level
         # line landed somewhere else every time. Put it at the pane centre.
         self._center_camera(la)
+        # the short axis upright (no roll: its frame is head up) and centred
+        # on the axis — the apex and the MV-AoV point on one spot (12-14)
+        try:
+            self.pane[sa].ren.GetActiveCamera().SetViewUp(0.0, 1.0, 0.0)
+            self._center_camera(sa)
+        except Exception:                                # noqa: BLE001
+            pass
         ps_sa = self._lv_sax_short_scale(ax, float(lv["sax"]))
         if ps_sa is not None:
             self.pane[sa].ren.GetActiveCamera().SetParallelScale(ps_sa)
@@ -22338,6 +22390,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                         _lv_pts_pd(xy, [(255, 210, 0)] * len(xy)))
                 p.lv_line_mapper.SetInputData(
                     _polylines_pd(self._lv_tl_meridian_polys(key)))
+                p.lv_epi_mapper.SetInputData(self._lv_tl_view_tris(key, p))
                 return
             if key == lv.get("pane"):
                 p.lv_line_mapper.SetInputData(_polylines_pd(
@@ -24183,7 +24236,11 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         lv = getattr(self, "_lv", None)
         if (lv is not None and lv.get("pass") == "epi"
                 and lv.get("phase") == "contour" and lv.get("sax") is None):
-            return False
+            # (user 2026-12-14) the Epi trace's own lines (the movable level
+            # line, the left centreline + its ▶) replace it: it stayed at the
+            # first level and showed a second line on both panes
+            return bool(self._lv_tl_active()) if hasattr(
+                self, "_lv_tl_active") else False
         return self._lv_cross_suppressed()
 
     def _cross_overlay_on(self) -> bool:

@@ -224,6 +224,35 @@ def want_dir(i):
 check("plane 1/n: the left centreline vertical on the screen (the plane)",
       abs(float(left_line_dir() @ np.array([0.0, 1.0]))) > 0.999,
       left_line_dir())
+check("the crosshair (its line stayed at the first level) is not drawn",
+      v._lv_cross_paint_suppressed() is True)
+
+
+def tri_dir():
+    """The left ▶'s pointing direction (output x right, y up)."""
+    if VTK:
+        v._redraw_lv("A")
+        pd = v.pane["A"].lv_epi_mapper.GetInput()
+        P = np.array([pd.GetPoint(i) for i in range(pd.GetNumberOfPoints())])
+        if len(P) < 3:
+            return None
+        d = P[0, :2] - 0.5 * (P[1, :2] + P[2, :2])
+    else:
+        d = None
+        src_g = (ROOT / "multi_dicomviewer/viewers/ct_viewer_pygfx.py"
+                 ).read_text(encoding="utf-8")
+        if "look = np.cross(ax.axis, md)" not in src_g:
+            return None
+        ax_ = lv["model"].axis
+        md_ = ax_.meridian_dir(angs[lv["plane_idx"] % len(angs)])
+        lk = np.cross(ax_.axis, md_)
+        d = np.array([lk @ v._frame["A"][0], lk @ v._frame["A"][1]])
+    return d / np.linalg.norm(d)
+
+
+td = tri_dir()
+check("left ▶ on the first plane points right (the right image's look)",
+      td is not None and td[0] > 0.999, td)
 v._lv_step_plane(1)
 check("▶: plane 2, the left centreline rotated with it",
       lv["plane_idx"] % len(angs) == 1
@@ -232,6 +261,12 @@ check("▶: plane 2, the left centreline rotated with it",
 uB2 = np.asarray(v._frame["B"][0], float)
 check("… the right shows that plane",
       abs(float(uB2 @ ax.meridian_dir(angs[1]))) > 0.999)
+nB2 = np.asarray(v._frame["B"][2], float)
+lk2 = -nB2
+want_t = unit(np.array([lk2 @ v._frame["A"][0], lk2 @ v._frame["A"][1]]))
+td = tri_dir()
+check("… the ▶ turned with it: still the right image's look",
+      td is not None and float(td @ want_t) > 0.999, (td, want_t))
 check("… the left still the same short axis",
       np.allclose(v._frame["A"][2], -A, atol=1e-6))
 # the left ○ dragged toward plane 4's direction → plane 4
@@ -326,6 +361,68 @@ r_now = np.asarray(m.epi_axis.radial0, float).copy()
 v._lv_enter_contour()
 check("entered again: not re-cut (θ = 0 the head already)",
       np.allclose(m.epi_axis.radial0, r_now) and not msgs)
+# ---- a right-pane Epi edit: the left's yellow dots follow at once ----------
+redrawn = []
+if VTK:
+    _orig_rd = v._redraw_lv
+    v._redraw_lv = lambda k, *a, **kw: (redrawn.append(k), _orig_rd(k, *a, **kw))
+else:
+    _ov = v._overlay[lv["tl_pane"]]
+    _orig_up = _ov.update
+    _ov.update = lambda *a: (redrawn.append(lv["tl_pane"]), _orig_up(*a))
+v._lv_rebuild_measures()
+mm = next(q for q in v._measures["B"] if q.get("_lv") is not None
+          and q["_lv"][1] == "epi")
+lvl = float(lv["tl"])
+before = np.asarray(m.short_axis_border_pts(lvl, "epi", all_walls=True),
+                    float).copy()
+P3 = [np.asarray(q, float) for q in mm["pts3d"]]
+ax_e = m.epi_axis
+for i, q in enumerate(P3):            # the border 3 mm outward
+    al = float((q - ax_e.apex) @ ax_e.axis)
+    r = (q - ax_e.apex) - al * ax_e.axis
+    nr = float(np.linalg.norm(r))
+    if nr > 1.0:
+        P3[i] = q + 3.0 * r / nr
+mm["pts3d"] = P3
+redrawn.clear()
+v._lv_live_recapture("B", mm)
+after = np.asarray(m.short_axis_border_pts(lvl, "epi", all_walls=True), float)
+check("Epi moved on the right: the left redrawn at once (yellow dots)",
+      lv["tl_pane"] in redrawn, redrawn)
+check("… its dots at the moved border",
+      after.shape == before.shape and not np.allclose(after, before))
+if VTK:
+    v._redraw_lv = _orig_rd
+else:
+    _ov.update = _orig_up
+
+# ---- SAX: the short axis head up (Spin=), centred on the axis --------------
+m.epi_axis = m.axis = ax2
+v._lv_hu_snap_epi = lambda *a, **k: None       # (no HU fit on the phantom)
+v._lv_sax_btn.setChecked(True)
+v._lv_toggle_sax()
+app.processEvents()
+sa = lv.get("sax_pane")
+check("SAX entered, the short axis on the left", lv.get("sax") is not None
+      and sa == "A", (lv.get("sax"), sa))
+fu, fv, fn = (np.asarray(x, float) for x in v._frame["A"])
+check("SAX left: ⟂ the axis, seen apex → base", np.allclose(fn, -A, atol=1e-6))
+check("SAX left: head up (Spin=)", np.allclose(fv, Hp, atol=1e-6), fv)
+check("SAX left: right-handed", np.allclose(np.cross(fu, fv), fn, atol=1e-6))
+if VTK:
+    vu = v.pane["A"].ren.GetActiveCamera().GetViewUp()
+    check("SAX left: camera not rolled", np.allclose(vu, (0, 1, 0), atol=1e-6),
+          vu)
+else:
+    check("SAX left: camera not rolled", abs(float(v._roll["A"])) < 1e-9)
+c_ap = np.asarray(to_screen("A", APEX), float)
+c_mv = np.asarray(to_screen("A", MV), float)
+check("SAX left: the apex and the MV-AoV point on one spot",
+      np.linalg.norm(c_ap - c_mv) < 1.0, (c_ap, c_mv))
+v._lv_sax_btn.setChecked(False)
+v._lv_leave_sax()
+
 # without the MV-AoV point
 m.epi_axis = m.axis = old.epi_axis
 m.epi_planes = dict(old.epi_planes)
