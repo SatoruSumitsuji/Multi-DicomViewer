@@ -494,8 +494,9 @@ _VR_VIEW_SCALE = (1.3 / 1.5) / 0.8
 
 #: The Territory review's VR (after Territory Calc) starts this much larger
 #: than the plain VR — only the 左室 is drawn in the framed heart crop,
-#: which looked small (user 2026-12-13: 1.5x). Windows parity.
-_VR_TERR_ZOOM = 1.5
+#: which looked small (user 2026-12-13: 1.5x; 2026-12-14: too big → 0.8 of
+#: that = 1.2x). Windows parity.
+_VR_TERR_ZOOM = 1.2
 
 
 def _vr_render_image(p):

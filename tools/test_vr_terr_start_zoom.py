@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-"""The Territory review's VR (after Territory Calc) starts 1.5x larger than
-the plain VR (user 2026-12-13: only the 左室 is drawn in the framed heart
+"""The Territory review's VR (after Territory Calc) starts 1.2x larger than
+the plain VR (user 2026-12-13 1.5x, 2026-12-14 → 1.2x: only the 左室 is drawn in the framed heart
 crop, so it looked small). The plain VR start is unchanged. Both viewers
 (whichever can be imported here: VTK on Windows, pygfx on the Mac venv).
 No dialogs, fake HOME.
@@ -49,7 +49,7 @@ for mod in ("ct_viewer", "ct_viewer_pygfx"):
 check("at least one viewer imports", bool(mods))
 
 for mod, m in mods:
-    check(f"{mod}: _VR_TERR_ZOOM is 1.5", getattr(m, "_VR_TERR_ZOOM", None) == 1.5)
+    check(f"{mod}: _VR_TERR_ZOOM is 1.2", getattr(m, "_VR_TERR_ZOOM", None) == 1.2)
     src = inspect.getsource(getattr(m.CTViewer, "_vr_set_impl", None)
                             or m.CTViewer._vr_set)
     check(f"{mod}: the VR start uses _VR_TERR_ZOOM",
@@ -57,7 +57,7 @@ for mod, m in mods:
 
     if mod == "ct_viewer":
         # Windows: the fresh camera is Zoom(0.8) for the plain VR and
-        # Zoom(0.8 * 1.5) in the Territory review — the expression itself.
+        # Zoom(0.8 * 1.2) in the Territory review — the expression itself.
         check(f"{mod}: plain start stays Zoom(0.8)",
               "cam.Zoom(0.8 * (_VR_TERR_ZOOM if getattr(" in src)
     else:
@@ -70,7 +70,7 @@ for mod, m in mods:
         h._territory_display = False
         check(f"{mod}: plain VR (flag off) starts at 1.0", f(h) == 1.0)
         h._territory_display = True
-        check(f"{mod}: Territory VR starts at 1.5", f(h) == 1.5)
+        check(f"{mod}: Territory VR starts at 1.2", f(h) == 1.2)
         dbl = inspect.getsource(m.CTViewer._on_dblclick)
         check(f"{mod}: double-click reset returns to the start zoom",
               "self._vr_zoom[key] = self._vr_start_zoom()" in dbl)

@@ -861,8 +861,9 @@ _VR_TERR_SIGMA_MM = 1.6
 
 #: The Territory review's VR (after Territory Calc) starts this much larger
 #: than the plain VR — it frames the whole heart crop, but only the 左室
-#: is drawn there, which looked small (user 2026-12-13: 1.5x).
-_VR_TERR_ZOOM = 1.5
+#: is drawn there, which looked small (user 2026-12-13: 1.5x; 2026-12-14:
+#: too big → 0.8 of that = 1.2x).
+_VR_TERR_ZOOM = 1.2
 #: the grid (mm) the surface is taken on (coarser voxels are used as they are)
 _VR_TERR_GRID_MM = 0.8
 
@@ -13819,7 +13820,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             p.ren.SetOcclusionRatio(0.0)
         except Exception:                                # noqa: BLE001
             pass
-        self._vr_depth_peeling(p, True)
+        # (switched on by _vr_set_impl once the MPR props are hidden — on
+        # here, the MPR's blood fill lost a quarter during the build)
 
     @staticmethod
     def _vr_depth_peeling(p, on: bool) -> None:
@@ -14853,7 +14855,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         cam = p.ren.GetActiveCamera()
         if on:
             self._vr_ensure(p)
-            self._vr_depth_peeling(p, True)         # translucent VR overlays
+            # (depth peeling only once the 2-D props are hidden below: on
+            # during the crop build it peeled the MPR's LV-Blood fill — a
+            # quarter of the pane lost its blood colour, user 2026-12-14)
             p.vr_mapper.SetInputData(self._image)   # FULL CT (real scalars)
             # The crop mask (scipy EDT shell) is the slow part of turning VR on —
             # build it behind an ANIMATED busy window so it doesn't look hung.
@@ -14899,6 +14903,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 if a.GetVisibility():
                     self._vr_hidden[key].append(a)
                     a.SetVisibility(False)
+            self._vr_depth_peeling(p, True)         # translucent VR overlays
             # Fast text frame with the volume STILL hidden → the slow first GPU render
             # below then blocks with "VR を描画中…" on screen, not a black pane.
             if getattr(p, "vr_busy_text", None) is not None:
