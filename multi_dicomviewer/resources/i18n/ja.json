@@ -1701,5 +1701,6 @@
   "Image opacity (all panes): fades the images, not the lines and texts on them (100 % = as usual)": "画像の不透明度（全ペイン）：画像だけを薄くします。画像上の線・文字はそのままです（100 % = 通常）",
   "Exit Mode": "Exit Mode",
   "No-LM Coronary": "No-LM Coronary",
-  "{g}（{n}）": "{g}（{n}）"
+  "{g}（{n}）": "{g}（{n}）",
+  "LAD / LCX / RCA のどれかを選んでください。置いた点は、選んだグループの最初の点になります。": "LAD / LCX / RCA のどれかを選んでください。置いた点は、選んだグループの最初の点になります。"
 }

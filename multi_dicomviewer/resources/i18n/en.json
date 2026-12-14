@@ -1264,5 +1264,6 @@
   "（端側で接していた {s} 本を分割）": " ({s} line(s) touched end-to-side were split)",
   "グループ ({n}本)": "Group ({n} lines)",
   "Draw Point の点のグループ（混在・Draw Point 以外の線は「なし」）。線の右クリック ▸ グループ で変更": "The group of the Draw Point points (mixed groups and lines not from Draw Point: None). Change it with right-click on a line ▸ Group",
-  "Point設定前に LAD / LCX / RCA を選択してください。": "Choose LAD / LCX / RCA before setting a point."
+  "Point設定前に LAD / LCX / RCA を選択してください。": "Choose LAD / LCX / RCA before setting a point.",
+  "LAD / LCX / RCA のどれかを選んでください。置いた点は、選んだグループの最初の点になります。": "Choose LAD / LCX / RCA. The point you set becomes the first point of the group you choose."
 }

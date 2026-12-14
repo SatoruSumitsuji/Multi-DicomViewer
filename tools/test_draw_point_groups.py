@@ -188,15 +188,47 @@ v._seed_press("B", x1, y1)
 app.processEvents()
 check("no group chosen: a click sets no point", v._seed_pts_get() == [])
 check("… a warning window asks for LAD / LCX / RCA (its buttons + "
-      "キャンセル); キャンセル → still none",
+      "キャンセル); キャンセル → still none (the click dropped)",
       len(LMBOX) == n_box + 1 and "LAD / LCX / RCA" in LMBOX[-1]
-      and v._seed_group_cur() is None, LMBOX[n_box:])
+      and v._seed_group_cur() is None and v._seed_pts_get() == []
+      and getattr(v, "_seed_pending", None) is None, LMBOX[n_box:])
+check("… the window says the point becomes the group's first point",
+      t("LAD / LCX / RCA のどれかを選んでください。"
+        "置いた点は、選んだグループの最初の点になります。") == LMBOX[-1],
+      LMBOX[-1])
 PICK["text"] = "LCX"
 v._seed_press("B", x1, y1)
 app.processEvents()
-check("… LCX in the window → LCX chosen (its button checked), no point",
+pts_l = v._seed_pts_get()
+check("… LCX in the window → LCX chosen (its button checked) and the "
+      "clicked point kept as LCX's first point (user 2026-12-14)",
       v._seed_group_cur() == "LCX" and G["LCX"].isChecked()
-      and v._seed_pts_get() == [], v._seed_group_cur())
+      and v._seed_grps_get() == ["LCX"] and len(pts_l) == 1
+      and float(np.linalg.norm(pts_l[0] - P1)) < 2.0
+      and [n for n, _ in v._seed_mark_pts("B")] == [1],
+      (v._seed_group_cur(), v._seed_grps_get()))
+check("… the left pane shows its section",
+      abs(float(np.dot(pts_l[0] - np.asarray(v._pc["A"], float),
+                       np.asarray(v._frame["A"][2], float)))) < 0.6)
+v._undo_last()
+check("… Ctrl+Z takes that point away (one step)",
+      v._seed_pts_get() == [] and v._seed_grps_get() == [])
+# a click with no lumen and no group: the no-lumen warning, no window
+v._seed_group = None
+n_box = len(LMBOX)
+nw = len(ASK["warn"]) if "ASK" in globals() else None
+PICK["text"] = t("キャンセル")              # (if it came: dropped)
+xb, yb = scr(np.array([P1[0], P1[1], P1[2] + 15.0]))
+v._seed_press("B", xb, yb)
+app.processEvents()
+check("no group, no lumen there: the no-lumen warning only, nothing kept, "
+      "no group window",
+      v._seed_pts_get() == []
+      and LMBOX[n_box:] == [t("この点は内腔が選択されていません。"
+                              "再設定してください。")]
+      and getattr(v, "_seed_pending", None) is None, LMBOX[n_box:])
+G["LCX"].click()
+app.processEvents()
 G["LAD"].click()
 app.processEvents()
 v._seed_press("B", x1, y1)

@@ -6431,15 +6431,18 @@ class CPRMixin:
         self._seed_sync()
 
     def _seed_ask_group(self) -> None:
-        """A point set with no group chosen (user 2026-12-13): 「Point設定前に
-        LAD / LCX / RCA を選択してください」 with the three groups as buttons
-        (one chosen = as its button right of Draw Point) and キャンセル."""
+        """A point set with no group chosen (user 2026-12-13): the three
+        groups as buttons (one chosen = as its button right of Draw Point)
+        and キャンセル. The point clicked is kept and becomes the FIRST
+        point of the group chosen (user 2026-12-14: no second click);
+        キャンセル drops it."""
         if not self._seed_on() or self._seed_group_cur() is not None \
                 or getattr(self, "_seed_grp_box", None) is not None:
             return
         from PyQt6.QtWidgets import QMessageBox
         box = QMessageBox(QMessageBox.Icon.Warning, t("Draw Point"),
-                          t("Point設定前に LAD / LCX / RCA を選択してください。"),
+                          t("LAD / LCX / RCA のどれかを選んでください。"
+                            "置いた点は、選んだグループの最初の点になります。"),
                           QMessageBox.StandardButton.NoButton, self.window())
         btns = {box.addButton(g, QMessageBox.ButtonRole.ActionRole): g
                 for g in self._SEED_GROUPS}
@@ -6451,8 +6454,12 @@ class CPRMixin:
         finally:
             self._seed_grp_box = None
         g = btns.get(c)
+        pend = getattr(self, "_seed_pending", None)
+        self._seed_pending = None
         if g is not None and self._seed_on():
             self._seed_group_pick(g)
+            if pend is not None:
+                self._seed_add_point(pend[0], pend[1])   # its 1st point
 
     def _seed_count_hint(self) -> None:
         g = self._seed_group_cur()
@@ -6853,11 +6860,20 @@ class CPRMixin:
             return False
         if self._seed_group_cur() is None:       # a group first
             self._seed_count_hint()
+            # the point is KEPT and becomes the first point of the group
+            # chosen next (user 2026-12-14: no second click); no lumen
+            # there → the warning, nothing kept
+            if getattr(self, "_seed_grp_box", None) is not None:
+                return True
+            P = self._seed_pick(which, sx, sy)
+            if P is None:
+                self._seed_warn_no_lumen()
+                return True
+            self._seed_pending = (np.asarray(P, float), which)
             # … asked in a window (user 2026-12-13: nothing happened, no
             # word why); after the press, so the mouse is not held
-            if getattr(self, "_seed_grp_box", None) is None:
-                from PyQt6.QtCore import QTimer
-                QTimer.singleShot(0, self._seed_ask_group)
+            from PyQt6.QtCore import QTimer
+            QTimer.singleShot(0, self._seed_ask_group)
             return True
         k = self._seed_hit(which, sx, sy)
         if k is not None:
@@ -6869,16 +6885,21 @@ class CPRMixin:
         if P is None:                            # no lumen there
             self._seed_warn_no_lumen()
             return True
+        self._seed_add_point(P, which)
+        return True
+
+    def _seed_add_point(self, P, which) -> None:
+        """A new point *P* (set on pane *which*) in the current group
+        (one undo step); the other pane shows its section."""
         self._seed_snap_push()
         grps = self._seed_grps_get()
         pts = self._seed_pts_get()
-        pts.append(P)
+        pts.append(np.asarray(P, float))
         self._seed_pts = pts
         self._seed_grps = grps + [self._seed_group_cur()]
         self._seed_count_hint()
         self._seed_show_section(which, len(pts) - 1)
         self._seed_redraw()
-        return True
 
     def _seed_dragging(self) -> bool:
         return getattr(self, "_seed_drag", None) is not None

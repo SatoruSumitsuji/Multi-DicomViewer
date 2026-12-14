@@ -2502,5 +2502,6 @@
   "{g}（{n}）": "{g} ({n})",
   "グループ ({n}本)": "Grupo ({n} líneas)",
   "Draw Point の点のグループ（混在・Draw Point 以外の線は「なし」）。線の右クリック ▸ グループ で変更": "El grupo de los puntos de Draw Point (grupos mezclados y líneas que no son de Draw Point: Ninguno). Cámbielo con clic derecho en una línea ▸ Grupo",
-  "Point設定前に LAD / LCX / RCA を選択してください。": "Elija LAD / LCX / RCA antes de colocar un punto."
+  "Point設定前に LAD / LCX / RCA を選択してください。": "Elija LAD / LCX / RCA antes de colocar un punto.",
+  "LAD / LCX / RCA のどれかを選んでください。置いた点は、選んだグループの最初の点になります。": "Elija LAD / LCX / RCA. El punto que colocó será el primer punto del grupo que elija."
 }
