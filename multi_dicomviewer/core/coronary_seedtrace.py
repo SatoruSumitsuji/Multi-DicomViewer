@@ -140,9 +140,13 @@ def seed_direction(vol, dims, P, bg_hu: float = 50.0,
     k = int(np.argmax(score))
     hu0 = float(V.sample(P[None])[0])
     near = np.minimum(plus[:, :3].mean(axis=1), minus[:, :3].mean(axis=1))
+    s = D[k] / float(np.linalg.norm(D[k]))
     if max(hu0, float(near.max())) - bg_hu < min_contrast_hu:
-        return None
-    return D[k] / float(np.linalg.norm(D[k]))
+        # a lumen in fat (user 2026-12-14): ≥ 50 HU, all fat round it
+        # from 1 mm on — lumen too (a vein may be taken)
+        if ax.island_at(V, P, s) is None:
+            return None
+    return s
 
 
 def has_lumen(vol, dims, P, bg_hu: float = 50.0,
@@ -267,10 +271,20 @@ def centre_seed(vol, dims, P, move_mm: float = 2.0, passes: int = 2,
     from multi_dicomviewer.core.lumen_centre import (CAP_TIERS,
                                                      centre_points)
     Q = np.asarray(P, float).reshape(3).copy()
+    V = ax._Vol(vol, dims)
     for _ in range(max(0, int(passes))):
         s = seed_direction(vol, dims, Q, bg_hu, min_contrast_hu)
         if s is None:
             break
+        isl = ax.island_at(V, Q, s)
+        if isl is not None and isl["hu"] - bg_hu < min_contrast_hu:
+            # a faint lumen in fat: its patch's middle
+            Q2 = np.asarray(isl["c"], float)
+            done = float(np.linalg.norm(Q2 - Q)) < 0.05
+            Q = Q2
+            if done:
+                break
+            continue
         try:
             Q2 = centre_points(vol, dims, Q[None], s[None],
                                move_max=float(move_mm),
@@ -592,7 +606,8 @@ def _cut_dark(vol, dims, added, new, prm, state):
     met at a contact) — not when one of the dark_recover points after
     the run is lumen again (a short dim stretch: the line goes on), and
     never at a point of bg_hu + min_contrast_hu (150 HU) or more: that
-    is lumen, always (user 2026-12-14).
+    is lumen, always (user 2026-12-14); nor at a lumen in fat (≥ 50 HU,
+    all fat round it from 1 mm on: cpr_autoextend.fat_islands).
     (kept points, True when cut)."""
     if not new:
         return new, False
@@ -606,10 +621,22 @@ def _cut_dark(vol, dims, added, new, prm, state):
     rec = max(0, int(getattr(prm, "dark_recover", 0)))
     # 150 HU and more is lumen, always (user 2026-12-14)
     floor = prm.bg_hu + prm.min_contrast_hu
+    seq = [np.asarray(x, float) for x in (list(added[-1:]) + list(new))]
+    off = len(seq) - len(new)
+
+    def in_fat(j):
+        a = seq[max(0, j + off - 1)]
+        b = seq[min(len(seq) - 1, j + off + 1)]
+        dd = b - a
+        if float(np.linalg.norm(dd)) < 1e-6:
+            return False
+        return ax.island_at(V, seq[j + off], dd) is not None
+
     for j, (q, h) in enumerate(zip(new, hu_new)):
         lim = min(ref - prm.dark_rel_frac * max(1.0, ref - prm.bg_hu),
                   floor)
-        if h < lim:
+        # a lumen in fat is lumen, always (user 2026-12-14)
+        if h < lim and not in_fat(j):
             run.append(q)
             ahead = hu_new[j + 1:j + 1 + rec]
             if len(run) >= prm.dark_steps and not bool(

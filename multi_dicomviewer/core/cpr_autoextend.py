@@ -204,6 +204,19 @@ class ExtendParams:
     # 点数の上限 (user 2026-12-03): the trunk stops once it is long enough
     # for this many edit points (ctrl_mm apart; 0 = no limit) → "points"
     max_pts: int = 0
+    # A LUMEN IN FAT (user 2026-12-14: a faint vessel in the epicardial
+    # fat, 50–100 HU, was not traced; 非抽出より過抽出がまし — a vein
+    # may be taken): a patch of ≥ island_lo_hu whose surroundings are
+    # all fat (< island_fat_hu) from island_ring_mm on — round /
+    # compact, not a sheet (the pericardium) — is lumen; tried when
+    # nothing else is found, ≤ island_max_deg off the course
+    fat_island: bool = True
+    island_lo_hu: float = 50.0
+    island_fat_hu: float = 0.0
+    island_ring_mm: float = 1.0
+    island_min_r_mm: float = 0.3
+    island_max_r_mm: float = 2.0
+    island_max_deg: float = 60.0
 
 
 def manual_params(**kw) -> ExtendParams:
@@ -296,6 +309,67 @@ _DIRS = _sphere_dirs()
 
 def _r3(a):
     return [round(float(x), 2) for x in np.asarray(a, float).ravel()]
+
+
+def fat_islands(V, Q, d, R=5.0, h=0.25, lo=50.0, fat=0.0, ring=1.0,
+                r_min=0.3, r_max=2.0):
+    """Lumens in fat (user 2026-12-14) in the section through *Q* across
+    *d*: a non-fat patch (≥ *fat* HU, connected) holding ≥ *lo* HU, closed
+    all round by fat within *ring* mm of a lumen *r_max* mm wide at most —
+    i.e. compact (no part farther than r_max + ring from its middle, not
+    reaching the section's edge: the myocardium / a chamber / a sheet such
+    as the pericardium is not one), its middle within *R* of Q. A faint
+    vessel (50–100 HU) in the epicardial fat; a vein may be one too
+    (非抽出より過抽出がまし). Returns [{c, r, hu}] (c = the HU-weighted
+    middle, r = the radius of its ≥ half-way part), nearest Q first."""
+    d = _unit(d)
+    u, v = _frame(d)
+    W = float(R) + 2.0 * (float(ring) + float(r_max)) + 1.0
+    g = np.arange(-W, W + 1e-6, h)
+    A, B = np.meshgrid(g, g, indexing="ij")
+    pts = (np.asarray(Q, float)[None, None] + A[..., None] * u
+           + B[..., None] * v)
+    img = V.sample(pts.reshape(-1, 3)).reshape(A.shape)
+    nf_l, nn = ndimage.label(img >= fat)
+    if nn == 0:
+        return []
+    ks = np.unique(nf_l[img >= lo])
+    ks = ks[ks > 0]
+    border = set(np.unique(np.r_[nf_l[0, :], nf_l[-1, :], nf_l[:, 0],
+                                 nf_l[:, -1]]).tolist())
+    out = []
+    for k in ks:
+        if int(k) in border:
+            continue
+        m = nf_l == k
+        wgt = np.clip(img[m] - fat, 0.0, None)
+        if float(wgt.sum()) <= 0:
+            continue
+        ca = float((A[m] * wgt).sum() / wgt.sum())
+        cb = float((B[m] * wgt).sum() / wgt.sum())
+        if np.hypot(ca, cb) > R:
+            continue
+        if float(np.hypot(A[m] - ca, B[m] - cb).max()) > r_max + ring:
+            continue                     # not closed by fat near it
+        half = m & (img >= 0.5 * (lo + fat))
+        r = float(np.sqrt(float(half.sum()) * h * h / np.pi))
+        if r < r_min or r > r_max:
+            continue
+        c = np.asarray(Q, float) + ca * u + cb * v
+        out.append({"c": c, "r": r, "hu": float(img[m].max())})
+    out.sort(key=lambda x: float(np.linalg.norm(x["c"] - Q)))
+    return out
+
+
+def island_at(V, P, d, prm=None, near_mm=0.75):
+    """The lumen in fat (fat_islands) at *P* in the section across
+    *d* (its centre within *near_mm*), else None."""
+    prm = prm or ExtendParams()
+    isl = fat_islands(V, P, d, R=near_mm, lo=prm.island_lo_hu,
+                      fat=prm.island_fat_hu, ring=prm.island_ring_mm,
+                      r_min=prm.island_min_r_mm,
+                      r_max=prm.island_max_r_mm)
+    return isl[0] if isl else None
 
 
 def _regions(V, Q, d, thr, R=5.0, h=0.25, lo=None, cap=None, hi=None,
@@ -767,6 +841,26 @@ class _Tracer:
                  float(lumen) + self.p.calc_min_above_hu)
         return bool(val.max() >= hi)
 
+    def _island_cands(self, P, d, own):
+        """Lumens in fat (fat_islands) in the section step_mm ahead,
+        ≤ island_max_deg off the course, not on a traced line."""
+        prm = self.p
+        Q = P + prm.step_mm * d
+        out = []
+        for c in fat_islands(self.V, Q, d, R=prm.search_mm,
+                             lo=prm.island_lo_hu, fat=prm.island_fat_hu,
+                             ring=prm.island_ring_mm,
+                             r_min=prm.island_min_r_mm,
+                             r_max=prm.island_max_r_mm):
+            w = _unit(c["c"] - P)
+            ang = _angle(w, d)
+            if ang > prm.island_max_deg or self._traced(c["c"], own):
+                continue
+            out.append({**c, "w": w, "ang": ang, "s": 1.0,
+                        "how": "island"})
+        out.sort(key=lambda c: c["ang"])
+        return out
+
     def _traced(self, c, own) -> bool:
         """*c* lies on an already traced line (not this line's own last
         few mm, which the step starts from)."""
@@ -1041,6 +1135,7 @@ class _Tracer:
         length = 0.0
         stop = "length"
         step = 0
+        prev_how = ""                   # the last step's pick (island?)
         while True:
             step += 1
             if self.progress is not None:
@@ -1141,6 +1236,17 @@ class _Tracer:
                                      "hu": round(c["hu"], 1),
                                      "ang": round(c["ang"], 1),
                                      "how": c["how"]} for c in cands]
+            if not cands and not chamber and prm.fat_island:
+                # a lumen in fat (user 2026-12-14): 50 HU and more, all
+                # fat round it from 1 mm on
+                cands = self._island_cands(P, d, own)
+                if cands:
+                    rec["event"] = "lumen in fat"
+                    rec["cands"] = [{"c": _r3(c["c"]),
+                                     "r": round(c["r"], 2),
+                                     "hu": round(c["hu"], 1),
+                                     "ang": round(c["ang"], 1),
+                                     "how": "island"} for c in cands]
             if not cands:
                 br = self._bridge(P, d, thr, lumen, r, own)
                 if br is None:
@@ -1159,7 +1265,7 @@ class _Tracer:
                 cands = [br]
                 rec["event"] = "bridged a narrowing"
             if starting or rec.get("event") == "sharp bend (rays)" \
-                    or cands[0].get("how") == "peak":
+                    or cands[0].get("how") in ("peak", "island"):
                 # a branch still beside its parent / a hairpin: the region nearest the
                 # predicted point, no new branches yet
                 main = min(cands, key=lambda c: c["ang"])
@@ -1206,11 +1312,12 @@ class _Tracer:
                     seeds.append({"P": P.copy(), "w": c["w"], "r": c["r"],
                                   "Q": c["c"]})
             g = (self._refine(P, main["c"], thr, lumen)
-                 if main["how"] not in ("bridge", "peak") else None)
+                 if main["how"] not in ("bridge", "peak", "island")
+                 else None)
             C = g["c"] if g is not None else main["c"]
             rn = g["r"] if g is not None else main["r"]
             hu = g["hu"] if g is not None else main["hu"]
-            if prm.calc_recentre:
+            if prm.calc_recentre and main["how"] != "island":
                 cc = calc_centre(self.V, C, _unit(C - P), lumen, self.bg,
                                  prm, r=max(r, rn))
                 if cc is not None and cc[1]["moved"] > 0.25:
@@ -1234,7 +1341,11 @@ class _Tracer:
                 rec["limit"] = prm.aorta_radius_mm
                 self.log.append(rec)
                 break
-            if rn > prm.max_radius_mm or rn > prm.radius_jump * max(r, 0.8):
+            # (out of a lumen in fat — its faint patch is thin — into the
+            # bright vessel: no radius-jump stop for that step)
+            if rn > prm.max_radius_mm or (
+                    rn > prm.radius_jump * max(r, 0.8)
+                    and prev_how != "island"):
                 stop = "widening"
                 rec["event"] = "widens"
                 rec["rn"] = round(float(rn), 2)    # (log, 2026-12-12)
@@ -1245,6 +1356,8 @@ class _Tracer:
                 self.log.append(rec)
                 break
             if rn < (prm.peak_min_radius_mm if main["how"] == "peak"
+                     else prm.island_min_r_mm
+                     if main["how"] == "island"
                      else prm.min_radius_mm):
                 stop = "thin"
                 rec["event"] = "too thin"
@@ -1256,7 +1369,7 @@ class _Tracer:
             lim = (prm.start_ray_deg if (depth == 0 and length < 1e-6
                                          and not self.guided)
                    else prm.hairpin_deg + 5.0
-                   if main["how"] in ("ray", "peak")
+                   if main["how"] in ("ray", "peak", "island")
                    else prm.uturn_deg)
             if _angle(dn, d) > lim:
                 stop = "turn"
@@ -1291,12 +1404,14 @@ class _Tracer:
             path.append(P.copy())
             hist.append(P.copy())
             d = self._course(hist)
-            r = 0.7 * r + 0.3 * rn
+            r = (rn if prev_how == "island" and main["how"] != "island"
+                 else 0.7 * r + 0.3 * rn)
+            prev_how = main["how"]
             # a PEAK pick leaves the reference as it is: brought down to the
             # faint peak, the threshold would reach the myocardium beside it
             # (merged regions → drifting centres / false forks); the peak
             # search simply runs again at the next step
-            if main["how"] != "peak":
+            if main["how"] not in ("peak", "island"):
                 lumen = 0.85 * lumen + 0.15 * max(hu, thr)
             if self.on_step is not None and self.on_step(
                     line_id, depth, np.asarray(path), d) is False:
@@ -1421,6 +1536,12 @@ def extend_vessel(vol, dims, ctrl, prm: ExtendParams | None = None,
     log.append({"start": _r3(C[-1]), "course": _r3(d), "lumen": round(lumen, 1),
                 "bg": round(bg, 1), "r0": round(r, 2),
                 "params": asdict(prm)})
+    if lumen - bg < prm.min_contrast_hu and prm.fat_island \
+            and island_at(V, C[-1], d, prm) is not None:
+        # a lumen in fat (user 2026-12-14): traced as a 150 HU one —
+        # its next steps are found as lumens in fat again
+        lumen = bg + prm.min_contrast_hu
+        log[-1]["in_fat"] = True
     if lumen - bg < prm.min_contrast_hu:
         return ExtendResult(None, [], "contrast", log)
     T = _Tracer(V, prm, lumen, bg, cancel, progress, log, on_step)

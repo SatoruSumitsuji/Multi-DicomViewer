@@ -64,7 +64,8 @@ def run(vol, **kw):
 
 
 # the rescues switched off (the HU-peak one, 2026-11-26, follows it too)
-OFF = dict(round_rescue=False, peak_rescue=False)
+OFF = dict(round_rescue=False, peak_rescue=False,
+           fat_island=False)          # (the lumen-in-fat rescue too)
 for seed in (0, 1):
     vol = make(190.0, seed=seed)
     e0, _o0, _ = run(vol, **OFF)
