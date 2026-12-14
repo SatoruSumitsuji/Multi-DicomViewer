@@ -20,6 +20,13 @@ A direction ends:
 - at the limits: AUTOTRACK_MAX_PTS edit points per direction, the time
   limit, the LV Epi search space (when an Epi is given).
 
+Each point is first moved to its lumen centre (Center Correction, user
+2026-12-14): the click is the brightest voxel near the cursor — on a
+bright rim or a calcified spot (HU ~950) the line's first steps read
+far brighter than the lumen beyond, the vein check (below) then took
+the ordinary lumen further on for a vein and the line ended ~20 mm
+down a mid RCA; from the centre the same vessel was traced to its end.
+
 A line reaching a point that has not been grown from yet goes THROUGH it
 (the same vessel: the point is put on the line and the line continues),
 so a vessel with several points is one line, never several lines in one
@@ -28,7 +35,10 @@ skipped.
 
 A dark (vein-like) continuation ends the line (as the tree tracker: the
 lumen falls below the line's own recent lumen by dark_rel_frac of the
-contrast).
+contrast) — but a point of bg_hu + min_contrast_hu (150 HU) or more is
+ALWAYS lumen, whatever the line's lumen before it (user 2026-12-14: a
+clearly bright vessel that is not traced cannot be foreseen, so the
+points cannot be placed for it).
 
 Volumes are ``vol[z, y, x]`` with ``dims = (sx, sy, sz)`` mm, world =
 voxel · spacing (origin 0) — the convention of ``viewers/cpr_mixin.py``.
@@ -58,6 +68,10 @@ class SeedTraceParams:
     fails: int = 2                # Auto-Track runs in a row adding nothing
     dir_seconds: float = 60.0     # per direction
     max_seconds: float = 600.0    # the whole run
+    # Center Correction of each point before it is grown from: at most
+    # this far (mm), in centre_passes passes (the course re-read after each)
+    centre_move_mm: float = 2.0
+    centre_passes: int = 2
     # a lumen: ≥ bg_hu + min_contrast_hu = 150 HU (user 2026-12-11/12) —
     # the point check of the run and its Auto-Track, as 自動延長 (the same
     # since 2026-12-12); not lower: enhanced myocardium is ~100-150 HU
@@ -67,6 +81,11 @@ class SeedTraceParams:
     # the contrast for dark_steps steps → it ends before them
     dark_rel_frac: float = 0.35
     dark_steps: int = 3
+    # … unless one of the next dark_recover points is lumen again: a
+    # short dim stretch (a narrowing / motion, the line off its centre
+    # there) with lumen beyond is no vein (user 2026-12-14: a mid RCA
+    # ended at one, 240 / 214 HU with 400+ HU right after it)
+    dark_recover: int = 3
     # LV Epi search space (with an Epi): deeper than inside_mm inside the
     # Epi, more than out_mm outside it (beyond ao_free_mm of the aortic
     # root) or more than below_apex_mm below the apex → the line ends
@@ -89,6 +108,7 @@ class SeedTraceResult:
     skipped: list = field(default_factory=list)    # [(index, reason)]
     order: list = field(default_factory=list)      # the run order
     stop: str = ""                                 # "" / "cancel" / "time"
+    centred: list = field(default_factory=list)    # each point, centred
     log: list = field(default_factory=list)
 
 
@@ -149,6 +169,13 @@ def pick_lumen(vol, dims, P, n, radius_mm: float = 0.5,
     brightest is no brighter than the fixed background (*floor_hu*, fat /
     air) or outside the volume.
 
+    The depth by the tiers (user 2026-12-14): along the line of sight the
+    stretch over 250 HU (else over 150 HU) holding the brightest sample —
+    all its samples counted equal — and its MIDDLE is the point (the click
+    in the plane, at that depth): a calcification on the line no longer
+    takes the point (it moves the middle by half its width at most). Only
+    with nothing over 150 HU the highest-HU point as above.
+
     *P* is the clicked point on the shown plane, *n* its normal."""
     V = ax._Vol(vol, dims)
     P = np.asarray(P, float).reshape(3)
@@ -178,6 +205,18 @@ def pick_lumen(vol, dims, P, n, radius_mm: float = 0.5,
     if not ok.any():
         return None
     hu = V.sample(pts)
+    # the depth by the tiers (user 2026-12-14): along the line of sight
+    # (each depth: the brightest of its disc) the stretch over 250 HU
+    # (else 150) holding the brightest sample, its middle — not the
+    # brightest sample (a calcification on the line was taken)
+    from multi_dicomviewer.core.lumen_centre import depth_run_centre
+    okd = ok.reshape(len(A), len(D)).all(axis=0)
+    if okd.any():
+        prof = np.where(ok, hu, -np.inf).reshape(len(A), len(D)).max(
+            axis=0)
+        dr = depth_run_centre(np.where(okd, prof, -1e9), D)
+        if dr is not None:
+            return P + dr[0] * n
     dist = (np.hypot(A, B)[:, None] + 0.0 * D[None, :]).reshape(-1)
     dep = (0.0 * A[:, None] + np.abs(D)[None, :]).reshape(-1)
     # the highest HU; a tie (within 1 HU) → nearest the click
@@ -186,6 +225,44 @@ def pick_lumen(vol, dims, P, n, radius_mm: float = 0.5,
     if float(hu[k]) <= floor_hu:
         return None
     return pts[k].copy()
+
+
+def centre_seed(vol, dims, P, move_mm: float = 2.0, passes: int = 2,
+                bg_hu: float = 50.0, min_contrast_hu: float = 100.0):
+    """Center Correction of a Draw Point (user 2026-12-14): *P* moved to
+    the centre of its lumen (core.lumen_centre.centre_points — the
+    largest circle inside the half-maximum outline, calcium left out) in
+    the section across the vessel's course, at most *move_mm*; the
+    course is read again from the moved point and the step repeated
+    (*passes*). A point with no lumen round it, or in a lumen wider than
+    a coronary (the aorta / a chamber), stays. Returns (3,) world mm."""
+    from multi_dicomviewer.core.lumen_centre import (CAP_TIERS,
+                                                     centre_points)
+    Q = np.asarray(P, float).reshape(3).copy()
+    for _ in range(max(0, int(passes))):
+        s = seed_direction(vol, dims, Q, bg_hu, min_contrast_hu)
+        if s is None:
+            break
+        try:
+            Q2 = centre_points(vol, dims, Q[None], s[None],
+                               move_max=float(move_mm),
+                               radius_cap=True, climb=[True],
+                               cap_tiers=CAP_TIERS)[0]
+        except Exception:                                # noqa: BLE001
+            break
+        Q2 = np.asarray(Q2, float)
+        if not np.all(np.isfinite(Q2)):
+            break
+        # never farther than move_mm from the click in all
+        d = Q2 - np.asarray(P, float).reshape(3)
+        dn = float(np.linalg.norm(d))
+        if dn > move_mm:
+            Q2 = np.asarray(P, float).reshape(3) + d * (move_mm / dn)
+        done = float(np.linalg.norm(Q2 - Q)) < 0.05
+        Q = Q2
+        if done:
+            break
+    return Q
 
 
 def _stop_info(lg) -> dict:
@@ -268,6 +345,11 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
     prm = prm or SeedTraceParams()
     S = [np.asarray(p, float).reshape(3) for p in seeds]
     out = SeedTraceResult()
+    # Center Correction of every point first (also the ones a line will
+    # go through: it is put on them)
+    S = [centre_seed(vol, dims, P, prm.centre_move_mm, prm.centre_passes,
+                     prm.bg_hu, prm.min_contrast_hu) for P in S]
+    out.centred = [P.copy() for P in S]
     # the order the points were set in (user 2026-12-13)
     out.order = list(range(len(S)))
     t0 = time.monotonic()
@@ -393,6 +475,8 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
                     pass
             if dk:
                 stop = "darker"
+                c = dark.get("cut") or {}
+                info = {"event": "darker", **c}  # (log, 2026-12-14)
                 break
             if met.get("line") is not None:
                 stop = "existing"
@@ -477,7 +561,11 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
 def _cut_dark(vol, dims, added, new, prm, state):
     """*new* points cut before a run of dark_steps points whose HU falls
     below the line's recent lumen by dark_rel_frac of the contrast (a vein
-    met at a contact). (kept points, True when cut)."""
+    met at a contact) — not when one of the dark_recover points after
+    the run is lumen again (a short dim stretch: the line goes on), and
+    never at a point of bg_hu + min_contrast_hu (150 HU) or more: that
+    is lumen, always (user 2026-12-14).
+    (kept points, True when cut)."""
     if not new:
         return new, False
     V = ax._Vol(vol, dims)
@@ -487,12 +575,23 @@ def _cut_dark(vol, dims, added, new, prm, state):
         ref = float(np.median(hu_new[: max(1, min(4, len(hu_new)))]))
     keep = []
     run = []
-    for q, h in zip(new, hu_new):
-        lim = ref - prm.dark_rel_frac * max(1.0, ref - prm.bg_hu)
+    rec = max(0, int(getattr(prm, "dark_recover", 0)))
+    # 150 HU and more is lumen, always (user 2026-12-14)
+    floor = prm.bg_hu + prm.min_contrast_hu
+    for j, (q, h) in enumerate(zip(new, hu_new)):
+        lim = min(ref - prm.dark_rel_frac * max(1.0, ref - prm.bg_hu),
+                  floor)
         if h < lim:
             run.append(q)
-            if len(run) >= prm.dark_steps:
+            ahead = hu_new[j + 1:j + 1 + rec]
+            if len(run) >= prm.dark_steps and not bool(
+                    np.any(ahead >= lim)):
                 state["ref"] = ref
+                state["cut"] = {"ref": round(float(ref), 1),
+                                "lim": round(float(lim), 1),
+                                "hu": [round(float(x), 1) for x in
+                                       V.sample(np.asarray(run, float))],
+                                "kept": len(added) + len(keep)}
                 return keep, True
             continue
         keep.extend(run)

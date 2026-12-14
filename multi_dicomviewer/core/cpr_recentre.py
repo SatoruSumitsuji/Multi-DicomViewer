@@ -161,7 +161,8 @@ def recentre_points(vol, dims, ctrl, keep_start=False, on_point=None):
     from multi_dicomviewer.core.centerline import CenterLine
     from multi_dicomviewer.core.cpr_autotrack import _smooth, _tangents
     from multi_dicomviewer.core.cpr_between import unclear_stretches
-    from multi_dicomviewer.core.lumen_centre import centre_points
+    from multi_dicomviewer.core.lumen_centre import (CAP_TIERS,
+                                                     centre_points)
     C = np.asarray(ctrl, float).reshape(-1, 3)
     if len(C) < 2:
         return C.copy(), 0.0
@@ -177,10 +178,12 @@ def recentre_points(vol, dims, ctrl, keep_start=False, on_point=None):
     centre_points(volf, dims, Pd[::k5], Td[::k5], move_max=0.0, radii=rr)
     rr = np.asarray(rr, float)
     r_line = float(np.nanmedian(rr)) if np.isfinite(rr).any() else 1.5
+    # (HU over 250 — else 150 — counted as that tier: a point the user
+    # set on a calcification still finds its lumen, user 2026-12-14)
     moved = centre_points(volf, dims, C, T, move_max=MOVE_MAX_MM,
                           radius_cap=True, climb=True,
                           big_mm=min(3.0, 1.4 * r_line + 0.2),
-                          on_point=on_point)
+                          on_point=on_point, cap_tiers=CAP_TIERS)
     # not clearly seen: tested along the line through the CENTRED points
     try:
         Pm = CenterLine.from_points(moved, step_mm=STEP_MM).points

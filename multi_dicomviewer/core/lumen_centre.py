@@ -22,6 +22,49 @@ CALC_MIN_ABOVE = 150.0
 #: the blooming rim round calcium left out too (mm)
 CALC_RIM_MM = 0.5
 
+#: Center Correction of hand-set points (user 2026-12-14): HU over the
+#: first tier that is reached counts as that tier — over 250 HU all as
+#: 250, else (nothing over 250) over 150 HU all as 150 — so calcium
+#: (~900 HU) weighs no more than the lumen: it no longer sets the
+#: lumen's threshold nor is it picked as the brightest point; the
+#: lumen centre is the middle of what is over the tier.
+CAP_TIERS = (250.0, 150.0)
+
+
+def tier_cap(values, tiers=CAP_TIERS):
+    """The first tier of *tiers* that any of *values* exceeds, else
+    None (nothing over the last tier)."""
+    v = np.asarray(values, float)
+    if not v.size:
+        return None
+    mx = float(np.nanmax(v))
+    for t_ in tiers:
+        if mx > float(t_):
+            return float(t_)
+    return None
+
+
+def depth_run_centre(prof, S, tiers=CAP_TIERS):
+    """Along a line of sight (*prof*: HU at the depths *S*, mm): the
+    lumen's depth by the tiers (user 2026-12-14). The samples over the
+    first tier reached are all equal (250, else 150); of their
+    connected stretches the one holding the brightest sample (what the
+    MIP shows there) is taken — another vessel / a chamber on the same
+    line is never mixed in — and its middle (the mean depth of its
+    samples) is the lumen centre. A calcification beside the lumen is
+    one stretch with it: the centre moves by half its width only.
+    Returns (depth mm, tier) or None (nothing over the last tier)."""
+    prof = np.asarray(prof, float).reshape(-1)
+    S = np.asarray(S, float).reshape(-1)
+    cap = tier_cap(prof, tiers)
+    if cap is None or len(prof) != len(S):
+        return None
+    lab, n = ndimage.label(prof > cap)
+    k = int(lab[int(np.argmax(prof))])
+    if k <= 0:
+        return None
+    return float(S[lab == k].mean()), cap
+
 
 def calcium_mask(img, lumen, bg, h, hi=None):
     """Calcium (≥ *hi*, default from *lumen* / *bg*) and its rim."""
@@ -158,7 +201,7 @@ def _cand_circles(lab, disc, A, B, h, P0, u, v, most=8):
 
 def centre_points(vol, dims, P, T, R=3.5, h=0.1, find_mm=1.5, move_max=2.5,
                   min_contrast=45.0, radius_cap=False, big_mm=3.0,
-                  radii=None, climb=None, on_point=None):
+                  radii=None, climb=None, on_point=None, cap_tiers=None):
     """Every point of *P* (N, 3 world mm; tangents *T*) moved to the centre
     of ITS lumen in the section across *T* (user 2026-11-29: the lumen is
     outlined, the point goes to its centre — also a start / end / middle
@@ -179,6 +222,11 @@ def centre_points(vol, dims, P, T, R=3.5, h=0.1, find_mm=1.5, move_max=2.5,
     the lumen's largest inscribed circle, or None), "cands" ([(centre, r)]
     of every bright region in the section disc — the lumen candidates),
     "out" (the point after)} — the 中心点補正 live view (user 2026-11-30).
+    *cap_tiers* (e.g. CAP_TIERS, user 2026-12-14): the section's HU over
+    the first tier reached count as that tier for the lumen's peak /
+    threshold / outline (calcium no brighter than the lumen: a point
+    clicked ON a calcification still finds the lumen beside it); the
+    calcium itself is still left out of the circle.
     Returns (N, 3)."""
     from scipy.ndimage import map_coordinates
     P = np.asarray(P, float).reshape(-1, 3)
@@ -224,6 +272,14 @@ def centre_points(vol, dims, P, T, R=3.5, h=0.1, find_mm=1.5, move_max=2.5,
         pend.append((i, rec))
         near = A * A + B * B <= fm * fm
         pk = float(im[near].max())
+        if cap_tiers is not None:
+            # the peak by the tier: calcium does not set the lumen's
+            # threshold (only it would be above it) nor its HU (the
+            # calcium test below then knows the calcium again); the
+            # centre itself is found on the real image (it climbs)
+            cap = tier_cap(im[near], cap_tiers)
+            if cap is not None and cap > bg:
+                pk = min(pk, cap)
         if pk - bg < min_contrast:
             continue
         lab, _n = ndimage.label(im > 0.5 * (pk + bg))
@@ -320,7 +376,7 @@ def centre_in_search(vol, dims, P, T, R=5.0, h=0.1, near_mm=1.5,
                      move_max=2.5, big_mm=3.0, min_contrast=100.0,
                      min_r=0.3, on_point=None, depth=None, lat_mm=0.8,
                      depth_origin=None, depth_half=None, circ_r_max=2.5,
-                     circ_near_mm=1.5, circ_level=0.5):
+                     circ_near_mm=1.5, circ_level=0.5, cap_tiers=None):
     """中心点補正 of the hand-placed points (user 2026-12-01: the logic seen
     as Auto-Track's): for every point of *P* (N, 3 world mm; tangents *T*)
     the section across its tangent is searched within Auto-Track's search
@@ -354,7 +410,17 @@ def centre_in_search(vol, dims, P, T, R=5.0, h=0.1, near_mm=1.5,
     point, centred within *circ_near_mm* of it and of radius at most
     *circ_r_max* — and the point goes to that circle's centre (the lumen
     may run out of the slab width). No such circle (a chamber / calcium
-    merged with it, too wide, too far): the highest-HU point itself. *on_point(i, rec)* after each point: {"P", "R", "cands"
+    merged with it, too wide, too far): the highest-HU point itself.
+
+    *cap_tiers* (e.g. CAP_TIERS, user 2026-12-14: Center Correction put
+    a point set on the slab MIP onto a calcification): along the depth
+    line the lumen is the middle of the stretch over the first tier
+    reached (250, else 150 HU — all counted equal), the stretch holding
+    the brightest sample (depth_run_centre), not the brightest sample;
+    its circle's threshold is from that tier, not from the peak (a
+    calcification no longer leaves only itself above it). In the
+    search-circle mode the peak is capped the same way.
+    *on_point(i, rec)* after each point: {"P", "R", "cands"
     [(centre, r)], "lumen" (centre, r) of the one taken or None, "out",
     "moved" (mm)}. Returns (N, 3)."""
     from scipy.ndimage import map_coordinates
@@ -419,8 +485,19 @@ def centre_in_search(vol, dims, P, T, R=5.0, h=0.1, near_mm=1.5,
                 order=1, mode="nearest").reshape(SS.shape)
             a_i, b_j, pk = depth_peak(band, S, Lg, h, bg)
             rec["line"] = (P[i] + S[0] * dvec, P[i] + S[-1] * dvec)
+            s_tgt, l_tgt = S[a_i], Lg[b_j]
+            if cap_tiers is not None:
+                sm = ndimage.gaussian_filter(
+                    np.asarray(band, float), (0.2 / h, 0.2 / h),
+                    mode="nearest")
+                jc = int(np.argmin(np.abs(Lg)))
+                dr = depth_run_centre(sm[:, jc], S, cap_tiers)
+                if dr is not None:
+                    s_tgt, l_tgt = dr[0], 0.0
+                    pk = min(pk, dr[1])      # the circle by the tier
+                    rec["tier"] = dr[1]
             if pk - bg >= min_contrast:
-                tgt = P[i] + S[a_i] * dvec + Lg[b_j] * ev
+                tgt = P[i] + s_tgt * dvec + l_tgt * ev
                 rec["peak"] = tgt.copy()
                 def _smp(Q):
                     return map_coordinates(
@@ -447,6 +524,10 @@ def centre_in_search(vol, dims, P, T, R=5.0, h=0.1, near_mm=1.5,
                 on_point(i, rec)
             continue
         pk = float(im[near].max())
+        if cap_tiers is not None:
+            cap = tier_cap(im[near], cap_tiers)
+            if cap is not None:
+                pk = min(pk, cap)
         if pk - bg >= min_contrast:
             lab, _n = ndimage.label((im > 0.5 * (pk + bg)) & disc)
             regs = []

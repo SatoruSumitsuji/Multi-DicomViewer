@@ -4246,7 +4246,8 @@ class CPRMixin:
         saved with Save). Returns {"n", "moved", "max_mm"} or None."""
         from PyQt6.QtCore import QEventLoop, QTimer
 
-        from multi_dicomviewer.core.lumen_centre import centre_in_search
+        from multi_dicomviewer.core.lumen_centre import (CAP_TIERS,
+                                                         centre_in_search)
         c = self._cpr
         m = self._cpr_src_measure()
         vol = getattr(self, "_vol", None)
@@ -4362,11 +4363,15 @@ class CPRMixin:
             depth = d_org = d_half = None
         self._cpr_recentre_busy = True
         try:
+            # HU over 250 (else 150) all counted as that tier: the
+            # middle of the bright stretch on the slab's line, not a
+            # calcification's brightest point (user 2026-12-14)
             sub = centre_in_search(vol, tuple(float(d) for d in dims),
                                    np.array([p3[j] for j in todo]),
                                    np.array([T[j] for j in todo]),
                                    on_point=show, depth=depth,
-                                   depth_origin=d_org, depth_half=d_half)
+                                   depth_origin=d_org, depth_half=d_half,
+                                   cap_tiers=CAP_TIERS)
         except _Gone:
             return None                          # the short-axis was left
         finally:

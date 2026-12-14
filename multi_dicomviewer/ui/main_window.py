@@ -5298,6 +5298,10 @@ class MainWindow(QMainWindow):
                    "order": res.order,
                    "seeds_mm": [[round(float(c), 2) for c in
                                  np.asarray(p, float)] for p in seeds],
+                   # each point after its Center Correction (12-14)
+                   "seeds_centred_mm": [[round(float(c), 2) for c in
+                                         np.asarray(p, float)]
+                                        for p in res.centred],
                    "skipped": [[int(i), r] for i, r in res.skipped],
                    "groups": [g or "" for g in (groups or [])],
                    "lines": [{"seeds": [int(s) for s in ln.seeds],
