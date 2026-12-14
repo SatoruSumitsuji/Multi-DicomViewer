@@ -2522,5 +2522,7 @@
   "{m} を表示": "显示 {m}",
   "Graft × をすべて表示": "显示全部 Graft ×",
   "Graft × をすべて非表示": "隐藏全部 Graft ×",
-  "{n} 個の点（AoRoute / LADos / LCXos / Graft）を読み込みました。": "已读取 {n} 个点（AoRoute / LADos / LCXos / Graft）。"
+  "{n} 個の点（AoRoute / LADos / LCXos / Graft）を読み込みました。": "已读取 {n} 个点（AoRoute / LADos / LCXos / Graft）。",
+  "MV-AoV点のないデータなので最初からやり直してください": "此数据没有 MV-AoV 点，请从头重新开始。",
+  "Epi線を新しい断面の向きで作り直しました（未保存）。": "已按新的断面方向重新生成 Epi 线（未保存）。"
 }

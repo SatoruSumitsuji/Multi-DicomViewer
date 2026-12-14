@@ -1284,5 +1284,7 @@
   "{m} を表示": "Show {m}",
   "Graft × をすべて表示": "Show all Graft ×",
   "Graft × をすべて非表示": "Hide all Graft ×",
-  "{n} 個の点（AoRoute / LADos / LCXos / Graft）を読み込みました。": "Loaded {n} point(s) (AoRoute / LADos / LCXos / Graft)."
+  "{n} 個の点（AoRoute / LADos / LCXos / Graft）を読み込みました。": "Loaded {n} point(s) (AoRoute / LADos / LCXos / Graft).",
+  "MV-AoV点のないデータなので最初からやり直してください": "This data has no MV-AoV point, so please start over.",
+  "Epi線を新しい断面の向きで作り直しました（未保存）。": "The Epi border was re-made on the new plane orientation (not saved)."
 }

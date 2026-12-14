@@ -1783,9 +1783,11 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
         # line wins, but _lv_line_press yields to a measure-handle grab so border
         # points still edit. The line thickens slightly while held.
         if (e.button() == Qt.MouseButton.LeftButton
-                and self._owner._lv_sax_active()):
+                and (self._owner._lv_sax_active()
+                     or self._owner._lv_tl_active())):
             kind = self._owner._lv_line_press(
-                self._which, e.position().x(), e.position().y())
+                self._which, e.position().x(), e.position().y(),
+                alt=bool(e.modifiers() & Qt.KeyboardModifier.AltModifier))
             if kind:
                 self._owner._lv_line_drag = kind
                 # Snapshot the SAX level/meridian now → one Ctrl+Z step on release.
@@ -2002,6 +2004,12 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
             if self._owner._lv_sax_active():
                 self._owner._lv_line_set_grabbed(self._which, False)
                 return
+            # Epi trace (user 2026-12-14): the level ○ / the centreline ○
+            # thicken under the cursor too (tracing goes on elsewhere)
+            if self._owner._lv_tl_active():      # (Alt+: the line wins)
+                self._owner._lv_line_hover(
+                    self._which, x, y,
+                    alt=bool(e.modifiers() & Qt.KeyboardModifier.AltModifier))
             if (self._owner._meas_on
                     and self._owner._meas_type == "point"):
                 self._owner._measure_hover(
@@ -6172,6 +6180,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             return
         from multi_dicomviewer.core.lv_axis import LVAxis
         axis_dir, radial0 = axinfo
+        if pas == "epi":
+            radial0 = self._lv_epi_radial0(axis_dir, radial0)
         ax = LVAxis.from_frame(apex, axis_dir, radial0)
         m = lv["model"]
         if pas == "endo":
@@ -12225,6 +12235,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         if (self._lv_axis_locked() or self._lv_sax_active()) \
                 and name in _LV_LOCK_DISABLED:
             return
+        if name == "SPIN" and self._lv_current_submode() == "epi":
+            return                        # Epi: the left is set head up
         self._tool = name
         for n, b in self._tool_btns.items():
             b.setChecked(n == name)
@@ -12262,7 +12274,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         def _disabled(n):
             base = ((is2d and n in _MPR_ONLY_TOOLS)
                     or (lv_lock and n in _LV_LOCK_DISABLED)
-                    or (epi_edit and n == "THICK")
+                    or (epi_edit and n in ("THICK", "SPIN"))
                     or (bgv and n not in self._CORO_BG_TOOLS))
             if terr:
                 if vr_here:
@@ -12292,6 +12304,14 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 # distinguishable from an available one. (During measure it is
                 # run with Alt/Option; the shortcut/click still selects it.)
                 b.setStyleSheet(self._BTN_DIS)
+        # Spin= greyed while the Epi is set (user 2026-12-14): the left short
+        # axis is set head up with the right's planes — a roll would break it
+        _se = getattr(self, "_spin_eq_btn", None)
+        if _se is not None:
+            _se.setEnabled(not epi_edit)
+            _se.setStyleSheet("background:#e6e6e6;color:#a8a8a8;"
+                              "border:1px solid #d8d8d8;" if epi_edit
+                              else self._BTN_DIS)
         # CenterLine button: greyed + unclickable while the LV crosshair is
         # SUPPRESSED (apex placed → tracing); enabled in 2-D too. Re-enables automatically
         # when suppression ends (apex/Trace undo, deactivate, Exit).
@@ -16636,6 +16656,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         """Snapshot the SAX level + shown meridian (or None outside LV)."""
         if self._lv is None:
             return None
+        if self._lv_tl_wanted():                 # Epi trace: the level only
+            return {"sax": None, "plane_idx": None, "tl": self._lv.get("tl")}
         return {"sax": self._lv.get("sax"), "plane_idx": self._lv.get("plane_idx")}
 
     def _lv_scalar_restore(self, snap) -> bool:
@@ -16645,10 +16667,14 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             self._lv["sax"] = snap["sax"]
         if snap.get("plane_idx") is not None:
             self._lv["plane_idx"] = snap["plane_idx"]
+        if snap.get("tl") is not None:
+            self._lv["tl"] = snap["tl"]
         # Re-derive the SAX view: _lv_show_sax_both re-slices BOTH the long-axis
         # meridian (plane_idx) and the short-axis level (sax) pane.
         if self._lv_sax_active():
             self._lv_show_sax_both()
+        elif self._lv_tl_active():
+            self._lv_tl_reslice()
         return True
 
     def _lv_record_scalar(self, before) -> None:
@@ -19057,6 +19083,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             self._toggle_measure()
         self._set_measure_type("polyline")
         self._lv_sync_buttons()
+        self._lv_epi_recut_head()                # (12-14) θ = 0 = the head
         self._lv_show_plane()
 
     def _lv_show_plane(self) -> None:
@@ -19098,6 +19125,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         if lv.get("phase") == "ready":
             other = "A" if pane == "B" else "B"
             self._pc[other] = np.asarray(self._center, float).copy()
+        # Epi trace (user 2026-12-14): the other pane = the short axis at the
+        # yellow level line, seen apex → base, head up
+        tl_pane = self._lv_tl_set_frame()
         # Fit the view only the FIRST time; keep the user's zoom/pan when they
         # step planes (angle change) afterwards. With keep_view (Apex-set view),
         # never fit — the user's exact zoom + pan carry through.
@@ -19143,7 +19173,272 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self.pane[pane].set_overlay_visible(self._cross_overlay_on())
         self.pane[pane].set_slab_visible(False)
         self.pane[pane].render()
+        if tl_pane is not None:
+            self._lv_tl_after_show(tl_pane)
         self._lv_update_text()
+
+    # ---- Epi trace: the left short axis follows the right (user 2026-12-14)
+    # While the Epi border is traced on the right long-axis planes (apex down,
+    # the MV-AoV point up), the left pane is the short axis ⟂ the long axis at
+    # the right's yellow level line, seen from the apex toward the base, head
+    # up (Spin=) — the apex and the MV-AoV point fall on its centre. The level
+    # line moves (its ○ / ↕, the wheel) and the left follows; the left's
+    # centreline is the right's plane (◀ ▶ rotate it; its ○ dragged picks the
+    # plane). The first plane is the left's vertical line seen from the left
+    # (θ = 0 = the head direction across the axis, for a fresh trace).
+
+    def _lv_head_dir(self):
+        """The patient's head direction (world, unit) or None."""
+        try:
+            pb = np.asarray(getattr(self, "_pbasis", np.eye(3)), float)
+            h = np.linalg.solve(pb, np.array([0.0, 0.0, 1.0]))   # LPS: S = +Z
+        except Exception:                                # noqa: BLE001
+            return None
+        n = float(np.linalg.norm(h))
+        return None if n < 1e-9 else h / n
+
+    def _lv_epi_radial0(self, axis_dir, radial0):
+        """The Epi θ = 0 (its first trace plane): the head direction across the
+        long axis, so the left short axis shown head up has the first plane as
+        its vertical line. A border traced already keeps its θ = 0 (its planes
+        stay where they are); the head (nearly) along the axis → *radial0*."""
+        A = np.asarray(axis_dir, float)
+        A = A / (float(np.linalg.norm(A)) or 1.0)
+        m = self._lv["model"]
+        old = getattr(m, "epi_axis", None)
+        if m.epi_planes and old is not None:
+            r = np.asarray(old.radial0, float)
+            r = r - float(r @ A) * A
+            n = float(np.linalg.norm(r))
+            return r / n if n > 1e-6 else radial0
+        r = self._lv_head_radial(A)
+        return radial0 if r is None else r
+
+    def _lv_head_radial(self, axis_dir):
+        """The head direction across the long axis (unit), or None (the head
+        within ~10° of the axis)."""
+        A = np.asarray(axis_dir, float)
+        A = A / (float(np.linalg.norm(A)) or 1.0)
+        H = self._lv_head_dir()
+        if H is None:
+            return None
+        r = H - float(H @ A) * A
+        n = float(np.linalg.norm(r))
+        if n < 0.17:                             # head within ~10° of the axis
+            return None
+        return r / n
+
+    def _lv_epi_recut_head(self) -> None:
+        """(user 2026-12-14) An Epi traced before (loaded / resumed) whose
+        first plane is not the head direction: re-cut at once on planes whose
+        θ = 0 is (core.lv_epi_convert.recut_theta0, as Copy Ref Epi Data) —
+        the left short axis is then head up with the first plane its
+        vertical line, and a file saved so shows the same in later versions.
+        Unsaved after it. Data without the MV-AoV point → start again (a
+        message). An Endo traced too → left as it is (it may share the Epi
+        axis)."""
+        lv = self._lv
+        if lv is None or lv.get("pass") != "epi":
+            return
+        m = lv["model"]
+        if not m.epi_planes or m.epi_axis is None:
+            return
+        if not self._lv_mvaov_on():
+            if not lv.get("recut_warned"):
+                lv["recut_warned"] = True
+                from PyQt6.QtWidgets import QMessageBox
+                QMessageBox.information(
+                    self.window(), t("Epi"),
+                    t("MV-AoV点のないデータなので最初からやり直してください"))
+            return
+        if m.endo_planes:
+            return
+        ax = m.epi_axis
+        H = self._lv_head_radial(ax.axis)
+        if H is None or float(np.dot(H, ax.radial0)) > math.cos(
+                math.radians(1.0)):
+            return                               # θ = 0 the head already
+        from multi_dicomviewer.core.lv_epi_convert import recut_theta0
+        try:
+            new = recut_theta0(m, H, self._lv_mvaov_point())
+        except Exception:                                # noqa: BLE001
+            import traceback
+            traceback.print_exc()
+            new = None
+        if new is None:
+            return
+        m.epi_axis = new.epi_axis
+        m.epi_planes = new.epi_planes
+        m.epi_contours = new.epi_contours
+        m.epi_apex = new.epi_apex
+        m.epi_tent = True
+        m.epi = None
+        m.epi_sax_levels = None
+        m.epi_sax_extra = []
+        m.epi_hu_done = False
+        m.axis = m.epi_axis
+        for k in ("base_ext", "base_snapped"):
+            s = lv.get(k)
+            if isinstance(s, set):
+                lv[k] = {e for e in s
+                         if not (isinstance(e, tuple) and e and e[0] == "epi")}
+        self._lv_dirty = True
+        for fn in ("_lv_invalidate_volume", "_lv_region_reset"):
+            if hasattr(self, fn):
+                try:
+                    getattr(self, fn)()
+                except Exception:                        # noqa: BLE001
+                    pass
+        self._lv_rebuild_measures()
+        if hasattr(self, "_lv_reset_undo"):
+            self._lv_reset_undo()                # the old planes' undo: gone
+        try:
+            self.window().statusBar().showMessage(
+                t("Epi線を新しい断面の向きで作り直しました（未保存）。"), 10000)
+        except Exception:                                # noqa: BLE001
+            pass
+
+    def _lv_tl_wanted(self) -> bool:
+        lv = getattr(self, "_lv", None)
+        return bool(lv is not None and lv.get("phase") == "contour"
+                    and lv.get("sax") is None and lv.get("pass") == "epi"
+                    and lv["model"].axis is not None
+                    and not getattr(self, "_lv_view_free", False))
+
+    def _lv_tl_active(self) -> bool:
+        """The Epi trace's left short axis is up (its level movable)."""
+        return (self._lv_tl_wanted() and self._lv.get("tl") is not None
+                and self._lv.get("tl_pane") is not None)
+
+    def _lv_tl_range(self):
+        """The level span: a little past the apex and the MV-AoV point."""
+        lv = self._lv
+        ax = lv["model"].axis
+        mv = (getattr(self, "_lv_valves", {}) or {}).get("mitral") \
+            or (getattr(self, "_lvv", None) or {}).get("mitral")
+        L = 0.0
+        if mv is not None:
+            try:
+                L = float(np.dot(np.asarray(mv[0], float) - ax.apex, ax.axis))
+            except Exception:                            # noqa: BLE001
+                L = 0.0
+        if L < 10.0:
+            L = max(float(getattr(ax, "length_mm", 0.0) or 0.0), 80.0)
+        return (-0.1 * L, 1.1 * L)
+
+    def _lv_tl_set_frame(self):
+        """The other pane → the short axis at the level (apex → base, head
+        up). Returns that pane, or None (not the Epi trace)."""
+        if not self._lv_tl_wanted():
+            return None
+        lv = self._lv
+        ax = lv["model"].axis
+        la = lv["pane"]
+        sp = "A" if la == "B" else "B"
+        lv["tl_pane"] = sp
+        lo, hi = self._lv_tl_range()
+        if lv.get("tl") is None:
+            c = getattr(self, "_center", None)
+            try:
+                along = float(np.dot(np.asarray(c, float) - ax.apex, ax.axis))
+            except Exception:                            # noqa: BLE001
+                along = 0.5 * (lo + hi)
+            lv["tl"] = along
+        lv["tl"] = min(hi, max(lo, float(lv["tl"])))
+        o = ax.apex + float(lv["tl"]) * ax.axis
+        # (binormal, radial0, -axis): right-handed; seen apex → base; θ = 0
+        # (the first plane) the vertical line, the right pane looks along
+        # this pane's screen-right (from the left)
+        self._frame[sp] = (np.asarray(ax.binormal, float).copy(),
+                           np.asarray(ax.radial0, float).copy(),
+                           -np.asarray(ax.axis, float))
+        self._pc[sp] = o
+        self._cross_ang[sp] = 0.0
+        self._thick[sp] = 0.0
+        for mm in self._measures[sp]:            # no long-axis borders here
+            if mm.get("_lv") is not None:
+                mm["hidden"] = True
+        return sp
+
+    def _lv_tl_after_show(self, sp) -> None:
+        """The left camera upright (no roll: the frame is head up already),
+        centred on the axis the first time; both panes redrawn."""
+        lv = self._lv
+        try:
+            cam = self.pane[sp].ren.GetActiveCamera()
+            cam.SetViewUp(0.0, 1.0, 0.0)
+            if not lv.get("tl_fitted", False):
+                lv["tl_fitted"] = True
+                self._center_camera(sp)
+        except Exception:                                # noqa: BLE001
+            pass
+        self._view_initial = False
+        self._refresh(reset_cam=False)
+        for k in (lv["pane"], sp):
+            self.pane[k].set_overlay_visible(self._cross_overlay_on())
+            self.pane[k].set_slab_visible(False)
+            self._redraw_lv(k)
+            self.pane[k].render()
+
+    def _lv_tl_reslice(self) -> None:
+        """The level moved: the left short axis re-cut (the right untouched)."""
+        sp = self._lv_tl_set_frame()
+        if sp is None:
+            return
+        self._view_initial = False
+        self._refresh()
+        for k in (self._lv["pane"], sp):
+            self._redraw_lv(k)
+            self.pane[k].render()
+
+    def _lv_tl_step(self, delta) -> None:
+        """The level one notch (wheel): ~24 notches apex → MV-AoV point."""
+        if not self._lv_tl_active():
+            return
+        lo, hi = self._lv_tl_range()
+        before = self._lv_scalar_snap()
+        self._lv["tl"] = min(hi, max(lo, float(self._lv["tl"])
+                                     + float(delta) * (hi - lo) / 26.4))
+        self._lv_tl_reslice()
+        self._lv_record_scalar(before)
+
+    def _lv_tl_meridian_polys(self, key):
+        """The left centreline (the right's plane) + its ○, full span."""
+        lv = self._lv
+        ax = lv["model"].axis
+        angs = lv["model"].plane_angles()
+        md = ax.meridian_dir(angs[lv["plane_idx"] % len(angs)])
+        u, v, _n = self._frame[key]
+        dx, dy = float(np.dot(md, u)), float(np.dot(md, v))
+        nrm = math.hypot(dx, dy) or 1.0
+        dx, dy = dx / nrm, dy / nrm
+        X = float(getattr(self, "_half", 100.0))
+        cx, cy = self._lv_view_center(key)
+        cr = self._lv_ring_radius(key)
+        XL = max(X, 4.0 * max(self._lv_view_half(key)))
+        line = [(cx - dx * XL, cy - dy * XL), (cx + dx * XL, cy + dy * XL)]
+        rx, ry = self._lv_ring_pos(key, cx, cy, dx, dy)
+        return [line, self._circle_poly(rx, ry, cr)]
+
+    def _lv_tl_level_polys(self, key, p, along0):
+        """The right's yellow level line + its ○ + the ↕ arrows."""
+        ax = self._lv["model"].axis
+        _, y = self._world3d_to_out(key, ax.apex + along0 * ax.axis)
+        X = float(getattr(self, "_half", 100.0))
+        cr = self._lv_ring_radius(key)
+        cx, _cy = self._lv_view_center(key)
+        XL = max(X, 4.0 * max(self._lv_view_half(key)))
+        line = [(cx - XL, y), (cx + XL, y)]
+        rx, ry = self._lv_ring_pos(key, cx, y, 1.0, 0.0)
+        ps_k = p.ren.GetActiveCamera().GetParallelScale()
+        ah = 0.0384 * ps_k
+        hs = 0.019 * ps_k
+        arrows = [
+            [(cx, y - ah), (cx, y + ah)],
+            [(cx - hs, y + ah - hs), (cx, y + ah), (cx + hs, y + ah - hs)],
+            [(cx - hs, y - ah + hs), (cx, y - ah), (cx + hs, y - ah + hs)],
+        ]
+        return [line, self._circle_poly(rx, ry, cr)] + arrows
 
     def _lv_toggle_sax(self) -> None:
         """Enter/leave the short-axis DISPLAY. On: show BOTH panes — the traced
@@ -19842,7 +20137,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         ps = float(p.ren.GetActiveCamera().GetParallelScale())
         return float(px) * (2.0 * ps / max(1, p.canvas.height()))
 
-    def _lv_line_press(self, which, sx, sy):
+    def _lv_line_press(self, which, sx, sy, alt=False):
         """Hit-test the SAX lines: returns "level" if the press lands on the
         long-axis pane's level line, "meridian" if on the short-axis pane's
         centreline ○ handle, else None. The LEVEL line is grabbable anywhere
@@ -19852,19 +20147,25 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         at the view edge, clear of the border points). Yields while a trace is in
         progress or a border point is under the cursor, so tracing / editing
         always wins."""
-        if not self._lv_sax_active() or self._lv["model"].axis is None:
+        tl = self._lv_tl_active() and not self._lv_sax_active()
+        if not (self._lv_sax_active() or tl) \
+                or self._lv["model"].axis is None:
             return None
-        if self._draft is not None and self._draft.get("pane") == which:
+        if tl and not alt:
+            return None           # Epi trace: Alt+ grabs a line (12-14)
+        if not tl and self._draft is not None \
+                and self._draft.get("pane") == which:
             return None                       # mid-trace → clicks add points
-        if self._pick_handle(which, sx, sy) is not None:
+        if not tl and self._pick_handle(which, sx, sy) is not None:
             return None                       # let the border point be edited
         lv = self._lv
         ax = lv["model"].axis
         wx, wy = self._disp_to_world(which, sx, sy)
         rgrab = self._lv_px_to_mm(which, 22.0)    # radius around the ○ handle
+        along0 = float(lv["tl"] if tl else lv["sax"])
         if which == lv.get("pane"):
             _, y = self._world3d_to_out(
-                which, ax.apex + float(lv["sax"]) * ax.axis)
+                which, ax.apex + along0 * ax.axis)
             hx, hy = self._lv_ring_pos(which, 0.0, y, 1.0, 0.0)
             if math.hypot(wx - hx, wy - hy) <= rgrab:
                 return "level"
@@ -19873,7 +20174,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             # |wy - y|. Tracing / border-point edit already won above.
             if abs(wy - y) <= self._lv_px_to_mm(which, 8.0):
                 return "level"
-        elif which == lv.get("sax_pane"):
+        elif which == (lv.get("tl_pane") if tl else lv.get("sax_pane")):
             angs = lv["model"].plane_angles()
             md = ax.meridian_dir(angs[lv["plane_idx"] % len(angs)])
             u, v, _n = self._frame[which]
@@ -19896,7 +20197,26 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         lv = self._lv
         ax = lv["model"].axis
         wx, wy = self._disp_to_world(which, sx, sy)
-        if kind == "level":
+        tl = self._lv_tl_active() and not self._lv_sax_active()
+        if kind == "level" and tl:
+            along = wy + float(np.dot(self._pc[which] - ax.apex, ax.axis))
+            lo, hi = self._lv_tl_range()
+            lv["tl"] = min(hi, max(lo, along))
+            self._lv_tl_reslice()
+        elif kind == "meridian" and tl:
+            # the plane nearest the cursor's direction on the short axis
+            u, v, _n = self._frame[which]
+            d = (np.asarray(self._pc[which], float) + wx * np.asarray(u)
+                 + wy * np.asarray(v)) - ax.apex
+            th = math.degrees(math.atan2(float(d @ ax.binormal),
+                                         float(d @ ax.radial0))) % 180.0
+            angs = lv["model"].plane_angles()
+            idx = min(range(len(angs)), key=lambda i: min(
+                abs(th - angs[i]), 180.0 - abs(th - angs[i])))
+            cur = lv["plane_idx"] % len(angs)
+            if idx != cur:
+                self._lv_step_plane(idx - cur)
+        elif kind == "level":
             along = wy + float(np.dot(self._pc[which] - ax.apex, ax.axis))
             rng = self._lv_level_range()
             if rng is not None:
@@ -19941,15 +20261,15 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         a.GetProperty().SetLineWidth(3.8 if on else getattr(p, "lv_line_w", 2.4))
         p.render()
 
-    def _lv_line_hover(self, which, sx, sy) -> None:
+    def _lv_line_hover(self, which, sx, sy, alt=False) -> None:
         """Cursor moved with no button down: thicken the level/centre line while
         the cursor is inside its grab band (the whole level line, or the ○ handle
         of the meridian), so 'click here to grab' is visible; restore it
         otherwise. Only re-renders on a state change."""
         if self._lv_line_drag is not None:
             return                                # a drag owns the thickness
-        on = bool(self._lv_sax_active()
-                  and self._lv_line_press(which, sx, sy) is not None)
+        on = bool((self._lv_sax_active() or self._lv_tl_active())
+                  and self._lv_line_press(which, sx, sy, alt=alt) is not None)
         if self._lv_line_hi.get(which) == on:
             return
         self._lv_line_hi[which] = on
@@ -22001,24 +22321,34 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 # long-axis pane while correcting in SAX, as while tracing.
                 self._lv_draw_axis_guides(key, p)
             return
+        # Epi trace (user 2026-12-14): the left short axis — the Epi traced so
+        # far crossing this level (dots) + the centreline (the right's plane);
+        # the right — the yellow level line (○ and ↕ move it)
+        if self._lv_tl_active():
+            along0 = float(lv["tl"])
+            if key == lv.get("tl_pane"):
+                try:
+                    sp_ = lv["model"].short_axis_border_pts(
+                        along0, "epi", all_walls=True)
+                except Exception:                        # noqa: BLE001
+                    sp_ = None
+                if sp_ is not None and len(sp_):
+                    xy = [self._world3d_to_out(key, Q) for Q in sp_]
+                    p.lv_pts_mapper.SetInputData(
+                        _lv_pts_pd(xy, [(255, 210, 0)] * len(xy)))
+                p.lv_line_mapper.SetInputData(
+                    _polylines_pd(self._lv_tl_meridian_polys(key)))
+                return
+            if key == lv.get("pane"):
+                p.lv_line_mapper.SetInputData(_polylines_pd(
+                    self._lv_tl_level_polys(key, p, along0)))
+                self._lv_draw_axis_guides(key, p)
+                return
         if key != lv.get("pane"):
             return
-        # LONG-AXIS view: base-cut line ⟂ the axis at the most-basal common
-        # along-level (along maps to output-y, radius to output-x, so it's a
-        # horizontal line at y = base_along across the FOV).
-        rng = (lv["model"].along_range("endo")
-               or lv["model"].along_range("epi"))
-        if rng is not None and lv["model"].axis is not None:
-            # The base level as a WORLD point → output y. (Output y equals the
-            # along value only when the pane is centred on the apex; with the
-            # kept view it is not, and the line floated above the LA.)
-            _ax = lv["model"].axis
-            _, base = self._world3d_to_out(
-                key, np.asarray(_ax.apex, float)
-                + float(rng[1]) * np.asarray(_ax.axis, float))
-            X = float(getattr(self, "_half", 100.0))
-            p.lv_line_mapper.SetInputData(
-                _polylines_pd([[(-X, float(base)), (X, float(base))]]))
+        # (user 2026-12-14) the yellow line at the most-basal traced level is
+        # no longer drawn (Endo / Epi): with the MV-AoV point both basal ends
+        # run into the point, so it marked nothing
         self._lv_draw_axis_guides(key, p)
 
     def _lv_draw_axis_guides(self, key, p) -> None:
@@ -24807,6 +25137,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         """Spin= : roll the ACTIVE pane so the body's head is up and its feet
         down (the head-foot axis vertical on screen). Shift+click: both
         panes. The frame / measurements are unchanged (a camera roll)."""
+        if self._lv_current_submode() == "epi":
+            return                        # Epi: greyed (user 2026-12-14)
         from PyQt6.QtWidgets import QApplication
         if getattr(self, "_image", None) is None \
                 and getattr(self, "_vol", None) is None:
@@ -25247,6 +25579,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # LV short-axis: the wheel pages the cross-section LEVEL along the axis.
         if self._lv_sax_active():
             self._lv_step_level(1 if delta > 0 else -1)
+            return
+        if self._lv_tl_active():                 # Epi trace: the level
+            self._lv_tl_step(1 if delta > 0 else -1)
             return
         if self._mode == "2D":
             self._page2d(1 if delta > 0 else -1)   # mirrored inside (page2d)

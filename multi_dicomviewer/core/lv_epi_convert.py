@@ -156,3 +156,31 @@ def convert(data, apex, axis_dir, radial0, point, n_planes):
     out["converted_from"] = {"axis_def": data.get("axis_def", "") or "",
                              "saved_at": data.get("saved_at", "") or ""}
     return out, ""
+
+
+def recut_theta0(model, radial0, point):
+    """The Epi of *model* re-cut on long-axis planes whose θ = 0 is *radial0*
+    (user 2026-12-14: the first plane = the head direction across the axis,
+    so the Epi trace's left short axis shown head up has it as its vertical
+    line). Same axis, apex, plane count and MV-AoV *point*: the Epi surface
+    (its deepest traced extent) is cut again, each wall's points on the trace
+    guide levels, both basal ends into the point (the tent) — as Copy Ref Epi
+    Data does. Returns a new LVModel (the Epi only) or None."""
+    from .lv_epi_transfer import GUIDE_FRACS, MIN_LENGTH_MM
+    ax0 = getattr(model, "epi_axis", None)
+    if ax0 is None or not getattr(model, "epi_planes", None):
+        return None
+    surf = model._full_surface("epi")
+    if surf is None:
+        return None
+    apex = np.asarray(model.epi_apex if model.epi_apex is not None
+                      else ax0.apex, float).reshape(3)
+    point = np.asarray(point, float).reshape(3)
+    ax = LVAxis.from_frame(np.asarray(ax0.apex, float), ax0.axis, radial0)
+    L = float((point - ax.apex) @ ax.axis)
+    if L <= MIN_LENGTH_MM:
+        return None
+    rings = [np.asarray(surf.ring_world(k), float)
+             for k in range(len(surf.along))]
+    return tent_model(rings, ax, apex, point, int(model.n_planes),
+                      L - TENT_GAP_MM, levels=[f * L for f in GUIDE_FRACS])

@@ -122,7 +122,8 @@ def methods(fn, names):
 NAMES = ("_lv_pass_has_border", "_lv_drop_pass_axis",
          "_lv_long_axis_from_apex", "_lv_epi_draw",
          "_lv_apply_common_apex_to_pass", "_lv_epi_auto_draw",
-         "_lv_shift_keep_level")
+         "_lv_shift_keep_level", "_lv_epi_radial0", "_lv_head_dir",
+         "_lv_head_radial")
 
 import types  # noqa: E402
 qtw = types.ModuleType("PyQt6.QtWidgets")
@@ -263,10 +264,11 @@ for fn in ("ct_viewer.py", "ct_viewer_pygfx.py"):
 
 for fn in ("ct_viewer.py", "ct_viewer_pygfx.py"):
     src = (ROOT / "multi_dicomviewer/viewers" / fn).read_text(encoding="utf-8")
-    i = src.find("rng = (lv[\"model\"].along_range(\"endo\")")
-    seg = src[i:i + 900]
-    check(f"{fn}: base-cut line at the world base level (_world3d_to_out)",
-          i >= 0 and "_world3d_to_out(" in seg and "float(rng[1])" in seg)
+    # (user 2026-12-14) the basal yellow line is no longer drawn at all
+    # (Endo / Epi: with the MV-AoV point both basal ends run into the point)
+    check(f"{fn}: no basal yellow line (base-cut) drawn",
+          "rng = (lv[\"model\"].along_range(\"endo\")" not in src
+          and "no longer drawn (Endo / Epi)" in src)
 
 pg = (ROOT / "multi_dicomviewer/viewers/ct_viewer_pygfx.py").read_text(encoding="utf-8")
 body = ast.get_source_segment(pg, next(

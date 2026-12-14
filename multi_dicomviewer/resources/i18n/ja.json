@@ -1710,5 +1710,7 @@
   "{m} を表示": "{m} を表示",
   "Graft × をすべて表示": "Graft × をすべて表示",
   "Graft × をすべて非表示": "Graft × をすべて非表示",
-  "{n} 個の点（AoRoute / LADos / LCXos / Graft）を読み込みました。": "{n} 個の点（AoRoute / LADos / LCXos / Graft）を読み込みました。"
+  "{n} 個の点（AoRoute / LADos / LCXos / Graft）を読み込みました。": "{n} 個の点（AoRoute / LADos / LCXos / Graft）を読み込みました。",
+  "MV-AoV点のないデータなので最初からやり直してください": "MV-AoV点のないデータなので最初からやり直してください",
+  "Epi線を新しい断面の向きで作り直しました（未保存）。": "Epi線を新しい断面の向きで作り直しました（未保存）。"
 }

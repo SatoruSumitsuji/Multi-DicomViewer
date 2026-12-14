@@ -279,4 +279,5 @@ check("circle: merged with a chamber → the highest-HU point itself",
       and np.allclose(g8[0], recs[0]["peak"]), (g8[0], recs[0]))
 
 print("ALL PASS" if not fails else f"{len(fails)} FAILED: {fails}")
-sys.exit(1 if fails else 0)
+sys.stdout.flush()
+os._exit(1 if fails else 0)                 # (no Qt teardown crash)

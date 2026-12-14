@@ -102,9 +102,10 @@ gs = (ROOT / "multi_dicomviewer" / "viewers" / "ct_viewer_pygfx.py").read_text(
 check("VTK: guides drawn in the SAX long-axis branch",
       "[line, self._circle_poly(rx, ry, cr)] + arrows))\n"
       "                # The trace guides" in vs
-      and vs.count("self._lv_draw_axis_guides(key, p)") == 2)
+      # (+ the Epi trace's level-line branch, 2026-12-14)
+      and vs.count("self._lv_draw_axis_guides(key, p)") == 3)
 check("Mac: guides painted in the SAX long-axis branch",
-      gs.count("self._paint_lv_axis_guides(p, key, S)") == 2)
+      gs.count("self._paint_lv_axis_guides(p, key, S)") == 3)   # (+ 12-14)
 
 print("ALL PASS" if not fails else f"{len(fails)} FAIL: {fails}")
 sys.exit(1 if fails else 0)

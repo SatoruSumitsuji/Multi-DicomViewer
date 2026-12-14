@@ -36,6 +36,7 @@ def extract(fn, name):
 
 class Model:
     endo_axis = epi_axis = axis = None
+    epi_planes: dict = {}
 
     def set_apex_point(self, pas, p):
         self.apex_pt = p
@@ -49,9 +50,16 @@ AOV_C = np.array([25.0, 10.0, 85.0])
 for fn in ("ct_viewer.py", "ct_viewer_pygfx.py"):
     long_axis, _ = extract(fn, "_lv_long_axis_from_apex")
     apply_fn, _ = extract(fn, "_lv_apply_common_apex_to_pass")
+    radial_fn, _ = extract(fn, "_lv_epi_radial0")   # (12-14) θ = 0 = head
+    head_fn, _ = extract(fn, "_lv_head_dir")
+    headr_fn, _ = extract(fn, "_lv_head_radial")
 
     class V:
         _lv_long_axis_from_apex = long_axis
+        _lv_epi_radial0 = radial_fn
+        _lv_head_dir = head_fn
+        _lv_head_radial = headr_fn
+        _pbasis = np.eye(3)
 
         def __init__(self):
             self._lv = {"model": Model(), "phase": "align", "pass": "epi"}
