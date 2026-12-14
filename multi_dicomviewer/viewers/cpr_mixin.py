@@ -6871,6 +6871,7 @@ class CPRMixin:
         self._seed_pts = pts
         self._seed_grps = grps + [self._seed_group_cur()]
         self._seed_count_hint()
+        self._seed_show_section(which, len(pts) - 1)
         self._seed_redraw()
         return True
 
@@ -6911,6 +6912,86 @@ class CPRMixin:
                 u.pop()
             self._seed_redraw()
             self._seed_warn_no_lumen()
+            return
+        if 0 <= dr["k"] < len(pts):
+            self._seed_show_section(dr["which"], dr["k"])
+            self._seed_redraw()
+
+    #: the vessel's course from the neighbouring points is used for the
+    #: section only when it lies this much (share of its length) in the
+    #: clicked pane's plane (else the section keeps its orientation)
+    _SEED_SECT_INPLANE = 0.3
+
+    def _seed_show_section(self, which, k) -> bool:
+        """Draw Point (user 2026-12-14): the OTHER pane shows the section
+        through point *k* (set / moved on pane *which*), centred on it.
+        No other point of its group: the section keeps its orientation
+        (the lumen axis is not known yet). With others: ⟂ to the vessel's
+        course — the line to the nearest point, or, when the point lies
+        between its two nearest, the line through those two (taken in
+        *which*'s plane: the two panes stay at right angles). The clicked
+        pane keeps its plane; its crossline moves to the point. False =
+        nothing changed (the other pane a VR / no frames)."""
+        other = "A" if which == "B" else "B"
+        if (getattr(self, "_vr_on", None) or {}).get(other):
+            return False
+        fr = getattr(self, "_frame", None)
+        pcs = getattr(self, "_pc", None)
+        if not fr or not pcs or which not in fr or other not in fr:
+            return False
+        pts = self._seed_pts_get()
+        if not (0 <= k < len(pts)):
+            return False
+        P = np.asarray(pts[k], float)
+        n = np.asarray(fr[which][2], float)
+        n = n / max(1e-9, float(np.linalg.norm(n)))
+        # the crossing on the clicked plane (the point is at most half the
+        # slab off it; the other pane's plane contains n, so it is the
+        # same section)
+        C = P - float(np.dot(P - np.asarray(pcs[which], float), n)) * n
+        self._center = C
+        try:
+            self._clamp_center()
+        except Exception:                                # noqa: BLE001
+            pass
+        grps = self._seed_grps_get()
+        g = grps[k] if k < len(grps) else None
+        nb = sorted((float(np.linalg.norm(np.asarray(Q, float) - P)), j)
+                    for j, Q in enumerate(pts)
+                    if j != k and (j >= len(grps) or grps[j] == g))
+        d = None
+        if len(nb) >= 2:
+            Q1 = np.asarray(pts[nb[0][1]], float)
+            Q2 = np.asarray(pts[nb[1][1]], float)
+            d = (Q2 - Q1) if float(np.dot(Q1 - P, Q2 - P)) < 0.0 \
+                else (Q1 - P)
+        elif len(nb) == 1:
+            d = np.asarray(pts[nb[0][1]], float) - P
+        if d is not None:
+            dl = float(np.linalg.norm(d))
+            dp = d - float(np.dot(d, n)) * n
+            if dl > 1e-6 and float(np.linalg.norm(dp)) \
+                    >= self._SEED_SECT_INPLANE * dl:
+                dp = dp / float(np.linalg.norm(dp))
+                cross = np.cross(n, dp)        # the crossline: ⟂ to dp
+                try:
+                    self._couple_companion(
+                        which, cross / float(np.linalg.norm(cross)))
+                except Exception:                        # noqa: BLE001
+                    pass
+        self._pc[other] = np.asarray(self._center, float).copy()
+        self._view_initial = False
+        try:
+            if hasattr(self, "_center_camera"):
+                self._center_camera(other)       # VTK: the pane middle
+            pan = getattr(self, "_pan", None)
+            if isinstance(pan, dict) and other in pan:
+                pan[other] = np.zeros(2)         # pygfx: no pan
+            self._refresh()
+        except Exception:                                # noqa: BLE001
+            import traceback
+            traceback.print_exc()
+        return True
 
     def _seed_mark_pts(self, key) -> list:
         """[(number, (x, y))] of the Draw Point points on pane *key* (its
