@@ -7772,6 +7772,56 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 return self._lvv_epi_ml
         return None
 
+    def _lv_home_view(self) -> bool:
+        """LVモード's view (user 2026-12-14) = the Epi trace's first image:
+        RIGHT (B) the long axis Apex → MV-AoV point on the first plane (θ = 0
+        = the head direction across the axis; apex down), LEFT (A) the short
+        axis at the middle, seen apex → base, head up (Spin=), its crossline
+        vertical (the right's plane) with the ▲ pointing right (the right
+        image looks that way). Thin, unrolled, fitted. False (nothing
+        changed) without the apex / the MV-AoV point."""
+        if (getattr(self, "_lv_apex", None) is None
+                or not self._lv_mvaov_on()):
+            return False
+        P = self._lv_mvaov_point()
+        if P is None:
+            return False
+        apex = np.asarray(self._lv_apex, float).reshape(3)
+        A = np.asarray(P, float).reshape(3) - apex
+        L = float(np.linalg.norm(A))
+        if L < 10.0:
+            return False
+        A = A / L
+        r = self._lv_head_radial(A)
+        if r is None:                          # the head along the axis
+            e = np.eye(3)[int(np.argmin(np.abs(A)))]
+            r = e - float(e @ A) * A
+            r = r / (float(np.linalg.norm(r)) or 1.0)
+        b = np.cross(A, r)
+        mid = apex + 0.5 * L * A
+        self.set_side("Bi")
+        self._apex_flip = {"A": 1.0, "B": 1.0}
+        self._frame["B"] = self._ortho(r, A)   # u = θ 0, v = apex → base
+        self._frame["A"] = (b, r, -A)          # head up, seen apex → base
+        for k in ("A", "B"):
+            self._pc[k] = mid.copy()
+            self._thick[k] = 0.0
+        # the left's crossline (where the right cuts it) vertical; its ▲
+        # (mirrored on A) then points right = the right camera's look
+        self._cross_ang["A"] = 90.0
+        self._cross_ang["B"] = 0.0
+        self._center = mid.copy()
+        self._view_initial = True
+        self._refresh(reset_cam=True)
+        for k in ("A", "B"):
+            try:
+                self.pane[k].ren.GetActiveCamera().SetViewUp(0.0, 1.0, 0.0)
+            except Exception:                            # noqa: BLE001
+                pass
+            self._update_cross(k)
+            self.pane[k].render()
+        return True
+
     def _lvv_setup_axis_views(self) -> None:
         """On entering Blood/Endo, lay the panes out on the LV long axis: the
         RIGHT pane (B) shows the long-axis view (axis vertical) and the LEFT pane

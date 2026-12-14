@@ -980,6 +980,8 @@ class CTModeBarMixin:
         if key == cur:                         # already there — keep it checked
             if key == "territory":
                 self._terr_spin_left()         # every click: Spin= again
+            elif key == "lv":
+                self._ct_lv_home()             # every click: the LV view again
             self.refresh_ct_mode_bar()
             return
         # Every switch is IN PLACE (the CT is never re-opened).
@@ -1089,11 +1091,27 @@ class CTModeBarMixin:
         if hasattr(self, "_draw_coro_lm_marks"):
             self._draw_coro_lm_marks()   # LADos / LCXos / Graft
         self._ct_render()
+        if key == "lv" and not auto:
+            self._ct_lv_home()            # LVモード: the Epi trace's first view
         self._diag_b(f"switch_inplace -> {key}")   # diag (MDV_DIAG_BLOOD)
         if key == "coronary" and hasattr(self, "_coro_ao_require"):
             # CoronaryTreeモード: the Ao 基部点 must be set (user 2026-12-02)
             from PyQt6.QtCore import QTimer
             QTimer.singleShot(0, self._coro_ao_require)
+
+    def _ct_lv_home(self) -> None:
+        """LVモード entered / clicked again (user 2026-12-14): the Epi trace's
+        first view (_lv_home_view) — not while an LV step / sub-mode is being
+        edited (it has its own view), nor without the apex + MV-AoV point."""
+        if not hasattr(self, "_lv_home_view"):
+            return
+        if hasattr(self, "_lv_mode_active") and self._lv_mode_active():
+            return
+        try:
+            self._lv_home_view()
+        except Exception:                                # noqa: BLE001
+            import traceback
+            traceback.print_exc()
 
     def _ct_tree_apply(self) -> None:
         """Re-apply the tree lines from the last requested spec (hidden while
