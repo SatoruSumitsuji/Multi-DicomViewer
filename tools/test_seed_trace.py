@@ -152,9 +152,9 @@ check("Draw Point and 自動延長: the same lumen floor, 150 HU (bg 50 + 100)",
       and ax.ExtendParams().bg_hu + ax.ExtendParams().min_contrast_hu
       == 150.0)
 E = ax.ExtendParams()
-check("Auto-Track (user 2026-12-12): section disc 5 mm, jump ×1.7 (kept), "
+check("Auto-Track: section disc 5 mm, no ×1.7 jump, max r 5 mm (12-14), "
       "chamber r 5 mm / π·5², thin r 0.5 mm (peak too)",
-      E.search_mm == 5.0 and E.radius_jump == 1.7
+      E.search_mm == 5.0 and not hasattr(E, "radius_jump") and E.max_radius_mm == 5.0
       and E.chamber_radius_mm == 5.0
       and abs(E.chamber_area_mm2 - np.pi * 25) < 1e-6
       and E.min_radius_mm == 0.5 and E.peak_min_radius_mm == 0.5)

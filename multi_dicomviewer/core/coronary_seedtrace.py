@@ -398,6 +398,12 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
     # the order the points were set in (user 2026-12-13)
     out.order = list(range(len(S)))
     t0 = time.monotonic()
+    ost, blk = ax.landmarks_for(vol)            # (log, user 2026-12-14)
+    if ost or blk:
+        out.log.append({"landmarks": {
+            "ostia": {g: [round(float(x), 2) for x in O]
+                      for g, O in ost.items()},
+            "grafts": [[round(float(x), 2) for x in B] for B in blk]}})
     space = _Space(epi, prm, ao_root)
     existing = [np.asarray(L, float).reshape(-1, 3) for L in lines or []
                 if len(np.asarray(L, float).reshape(-1, 3)) >= 2]
@@ -607,6 +613,10 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
                 inf_a, inf_b = inf_b, inf_a
         if len(ctrl) < 2:
             out.skipped.append((i, "short"))
+            # why (log, user 2026-12-14): each way's stop
+            out.log.append({"seed": i, "skipped": "short",
+                            "stops": [st_b, st_a],
+                            "detail": [inf_b, inf_a]})
             continue
         grown.append(ctrl)
         out.lines.append(SeedLine(ctrl=ctrl, seeds=[i] + thr_a + thr_b,

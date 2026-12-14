@@ -146,10 +146,20 @@ data = json.load(open(p1, encoding="utf-8"))
 check("reached: its .cpr.json rewritten with the whole line, not ◯",
       len(data["ctrl"]) > 3 and np.allclose(data["ctrl"], d1.ctrl)
       and not data.get("fin_traced") and "batch_pending" not in data)
-check("occluded: stopped, left unconnected, 状況 ×",
-      d2.parent is None and not d2.fin_traced and not d2.batch_pending
-      and min(np.linalg.norm(d2.points[0] - M2), np.linalg.norm(
-          d2.points[-1] - M2)) < 6.0, (d2.points[0], d2.points[-1]))
+# (user 2026-12-14: 1.7倍 removed) bridging the occlusion is welcome but
+# not required: either it stops at the occlusion, left unconnected, or it
+# goes on through it to the LAD along the branch's real course
+_end_m2 = min(np.linalg.norm(d2.points[0] - M2),
+              np.linalg.norm(d2.points[-1] - M2)) < 6.0
+_bridged = (d2.parent == "lad"
+            and abs(tree.vessels["lad"].points[d2.junction][0] - J2[0]) < 4.0
+            and min(np.linalg.norm(d2.points[0] - J2), np.linalg.norm(
+                d2.points[-1] - J2)) < 8.0)
+check("occluded: stopped there left unconnected, or bridged to the LAD at "
+      "its own junction; 状況 ×",
+      ((d2.parent is None and _end_m2) or _bridged)
+      and not d2.fin_traced and not d2.batch_pending,
+      (d2.parent, d2.junction, d2.points[0], d2.points[-1]))
 check("… its file: not ◯",
       not json.load(open(p2, encoding="utf-8")).get("fin_traced"))
 check("the older loose line untouched",

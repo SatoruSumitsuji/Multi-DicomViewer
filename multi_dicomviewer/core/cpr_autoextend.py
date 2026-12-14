@@ -90,10 +90,13 @@ class ExtendParams:
     straight_max_deg: float = 30.0  # … and itself within this of the course
     min_radius_mm: float = 0.5     # thinner → stop (0.6 → 0.5, 2026-12-12)
     branch_min_radius_mm: float = 0.75
-    max_radius_mm: float = 3.5     # wider → a chamber / the aorta → stop
-    radius_jump: float = 1.7       # sudden widening (× running radius) → stop
-    #                                (≥ 2 tried 2026-12-12: a vessel beside
-    #                                the myocardium drifted into it)
+    # wider → a chamber / the aorta → stop (3.5 → 5 mm, user 2026-12-14:
+    # a 7 mm coronary exists; the radius measured in a wider section,
+    # wide_search_mm, round the point taken). The 1.7× "sudden
+    # widening" stop is gone (user 2026-12-14: a thick proximal RCA
+    # stopped on it when its start radius was not measured)
+    max_radius_mm: float = 5.0
+    wide_search_mm: float = 8.0
     # a region of the section counted as a CHAMBER: touching the disc edge
     # with an inscribed radius ≥ chamber_radius_mm, or larger than
     # chamber_area_mm2 (2.5 mm / π·4² → 5 mm / π·5², user 2026-12-12: a
@@ -847,7 +850,7 @@ class _Tracer:
             if prm.calc_recentre and self._through_calcium(P, c, lumen):
                 rej.append({**info, "why": "through_calcium"})
                 continue                         # the far side of a plaque
-            if g["big"] or g["r"] > prm.max_radius_mm * 1.3:
+            if g["big"] or g["r"] >= prm.chamber_radius_mm - 0.25:
                 near = bool(np.linalg.norm(c - Q) < max(2.5, 2.0 * r))
                 if near:
                     chamber = True
@@ -1127,6 +1130,20 @@ class _Tracer:
     def _cw(self, lumen) -> dict:
         """The wider centring window for _regions (ExtendParams.center_*)."""
         return _centre_window(self.bg, lumen, self.p)
+
+    def _wide_r(self, P, C, thr) -> float:
+        """The lumen radius at *C* in a wider section (wide_search_mm,
+        ⟂ P → C): the inscribed circle of the region there nearest C —
+        a chamber / the aorta wider than max_radius_mm shows."""
+        d = _unit(C - P)
+        regs = _regions(self.V, C, d, thr, self.p.wide_search_mm, 0.5,
+                        big_r=1e9, big_area=1e9)
+        if not regs:
+            return 0.0
+        g = min(regs, key=lambda x: np.linalg.norm(x["c"] - C))
+        if np.linalg.norm(g["c"] - C) > max(1.5, g["r"]):
+            return 0.0
+        return float(g["r"])
 
     def _refine(self, P, c, thr, lumen):
         """Re-take the centre in the section ⟂ the corrected course."""
@@ -1441,16 +1458,13 @@ class _Tracer:
                 break
             # (out of a lumen in fat — its faint patch is thin — into the
             # bright vessel: no radius-jump stop for that step)
-            if rn > prm.max_radius_mm or (
-                    rn > prm.radius_jump * max(r, 0.8)
-                    and prev_how != "island"):
+            rw = self._wide_r(P, C, thr)
+            if max(rn, rw) > prm.max_radius_mm:
                 stop = "widening"
                 rec["event"] = "widens"
-                rec["rn"] = round(float(rn), 2)    # (log, 2026-12-12)
-                rec["why"] = ("max radius" if rn > prm.max_radius_mm
-                              else "radius jump")
-                rec["limit"] = round(min(prm.max_radius_mm,
-                                         prm.radius_jump * max(r, 0.8)), 2)
+                rec["rn"] = round(float(max(rn, rw)), 2)
+                rec["why"] = "max radius"
+                rec["limit"] = prm.max_radius_mm
                 self.log.append(rec)
                 break
             if rn < (prm.peak_min_radius_mm if main["how"] == "peak"
@@ -1607,7 +1621,7 @@ def _lumen_stats(V, C, dir_mm=3.0, bg_hu=50.0):
     thr = bg + 0.5 * (lumen - bg)
     rs = []
     for P in pts[-4:]:
-        regs = _regions(V, P, d, thr, 4.0, 0.25)
+        regs = _regions(V, P, d, thr, 6.0, 0.25, big_r=5.0)
         if regs:
             g = min(regs, key=lambda x: np.linalg.norm(x["c"] - P))
             if np.linalg.norm(g["c"] - P) < 1.5 and not g["big"]:

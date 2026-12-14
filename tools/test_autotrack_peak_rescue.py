@@ -97,7 +97,9 @@ for dh, mh, gap in ((220.0, 125.0, 0.8), (205.0, 145.0, 0.6)):
     v = fainting(dh, mh, gap)
     _, P0, _ = run(v, CTRL, peak_rescue=False)
     res, P1, ev = run(v, CTRL)
-    dist = P1[P1[:, 2] > 50]
+    # (the last point may step past the vessel's end into the myocardium:
+    # the 1.7× widening stop is gone, user 2026-12-14 過抽出がまし)
+    dist = P1[:-1][P1[:-1, 2] > 50]
     tag = f"(lumen {dh:.0f} / myocardium {mh:.0f})"
     check(f"old rule stopped at the faint part {tag}", P0[-1][2] < 55,
           P0[-1])
