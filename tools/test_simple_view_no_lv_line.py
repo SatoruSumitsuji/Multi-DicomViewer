@@ -48,6 +48,9 @@ class _Model:
     axis = _Ax()
     epi_axis = None
     endo_contours = epi_contours = {}
+    endo_apex = epi_apex = None
+    endo_planes: dict = {}
+    epi_planes: dict = {}
     n_planes = 6
 
     def along_range(self, which):
@@ -64,18 +67,23 @@ v.load_series(s, "s")
 app.processEvents()
 v._lv_draw_apex_markers = lambda *a, **k: None
 v._lv = {"model": _Model(), "phase": "contour", "plane_idx": 0,
-         "target": None, "pane": "B", "sax": None, "pass": None}
+         "target": None, "pane": "B", "sax": None, "pass": "endo"}
+v._lv_valves["mitral"] = (np.array([17.0, 17.0, 20.0]),
+                          np.array([0.0, 0.0, 1.0]), 4.0)
 
 
 def n_line():
-    pd = v.pane["B"].lv_line_mapper.GetInput()
+    # (2026-12-14) the basal yellow line is no longer drawn at all, so the
+    # LV long-axis overlay is probed by its trace guides (white dotted)
+    pd = v.pane["B"].lv_axis_guide_mapper.GetInput()
     return 0 if pd is None else pd.GetNumberOfPoints()
 
 
 v._ct_mode_sel = "lv"
 v._ct_lv_hidden = False
 v._redraw_lv("B")
-check("LVモード: the base-cut line is drawn", n_line() >= 2, n_line())
+check("LVモード: the long-axis overlay (trace guides) is drawn",
+      n_line() >= 2, n_line())
 
 v._ct_show_lv(False)                     # what Simple View does
 check("Simple View: the base-cut line is gone at once", n_line() == 0, n_line())
@@ -85,7 +93,7 @@ app.processEvents()
 check("… and stays gone on later redraws", n_line() == 0, n_line())
 
 v._ct_show_lv(True)                      # back to LVモード
-check("LVモード again: the line is back", n_line() >= 2, n_line())
+check("LVモード again: the overlay is back", n_line() >= 2, n_line())
 
 # 壁厚3D / 壁厚短軸 heat map shown in LVモード → gone in Simple View, back after
 v._lvv_thick_ready = lambda: True
