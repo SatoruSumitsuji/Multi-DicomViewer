@@ -53,6 +53,9 @@ class Cam:
     def SetParallelScale(self, s):
         self.ps = s
 
+    def SetViewUp(self, *a):
+        self.up = a
+
 
 class Pane:
     def __init__(self):
@@ -72,6 +75,7 @@ class Base:
         self.pane = {"A": Pane(), "B": Pane()}
         self._pan = {"A": np.array([3.0, 4.0]), "B": np.array([-25.0, 18.0])}
         self._ps = {"A": 1.0, "B": 1.0}
+        self._roll = {"A": 17.0, "B": 0.0}
         self.cfg = []
 
     def _lv_sax_short_scale(self, ax, along):
@@ -94,8 +98,10 @@ cam = v.pane["B"].cam
 check("VTK: long-axis camera centred on the level point (output 0,0)",
       cam.focal[:2] == (0.0, 0.0) and cam.pos[:2] == (0.0, 0.0), str(cam.focal))
 check("VTK: default scale kept (0.75 x MV-apex length)", cam.ps == 60.0)
-check("VTK: the short-axis pane camera not moved",
-      v.pane["A"].cam.focal[:2] == (12.0, -30.0))
+# (user 2026-12-14) the short axis too: unrolled + centred on the axis
+check("VTK: the short-axis pane centred on the axis, not rolled",
+      v.pane["A"].cam.focal[:2] == (0.0, 0.0)
+      and getattr(v.pane["A"].cam, "up", None) == (0.0, 1.0, 0.0))
 
 # --- pygfx
 G = type("G", (Base,), {
@@ -106,7 +112,8 @@ g._lv_sax_apply_default_scale()
 check("pygfx: long-axis pan cleared → level line at the pane centre",
       np.allclose(g._pan["B"], 0) and ("B" in [c[0] for c in g.cfg]))
 check("pygfx: default scale kept", g._ps["B"] == 60.0)
-check("pygfx: the short-axis pane pan untouched", np.allclose(g._pan["A"], [3, 4]))
+check("pygfx: the short-axis pane centred on the axis, not rolled",
+      np.allclose(g._pan["A"], 0) and g._roll["A"] == 0.0)
 
 print("ALL PASS" if not fails else f"FAILED: {fails}")
 sys.exit(1 if fails else 0)
