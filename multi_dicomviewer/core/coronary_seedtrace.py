@@ -216,7 +216,35 @@ def pick_lumen(vol, dims, P, n, radius_mm: float = 0.5,
             axis=0)
         dr = depth_run_centre(np.where(okd, prof, -1e9), D)
         if dr is not None:
-            return P + dr[0] * n
+            # … and in the plane likewise: at that depth the samples over
+            # the tier (within 1.5 mm), the patch holding the brightest of
+            # the click's disc, its middle — the click itself may be on
+            # the vessel's edge (a thin vessel; user 2026-12-14 「HU 300
+            # なのに Track しない」: the point was put at the click's own
+            # spot, 70–160 HU, and nothing was traced from it)
+            j = int(np.argmin(np.abs(D - dr[0])))
+            hd = np.where(ok.reshape(len(A), len(D))[:, j],
+                          hu.reshape(len(A), len(D))[:, j], -np.inf)
+            m0 = inpl[int(np.argmax(hd))]
+            Pd = P + dr[0] * n
+            r2 = np.arange(-1.5, 1.5 + 1e-6, st)
+            A2, B2 = np.meshgrid(r2, r2, indexing="ij")
+            q2 = (Pd[None, None] + A2[..., None] * u + B2[..., None] * w)
+            ins = np.array([V.inside(q) for q in q2.reshape(-1, 3)]
+                           ).reshape(A2.shape)
+            h2 = np.where(ins, V.sample(q2.reshape(-1, 3)).reshape(
+                A2.shape), -np.inf)
+            from scipy import ndimage as _ndi
+            lab, _nl = _ndi.label((h2 > dr[1])
+                                  & (np.hypot(A2, B2) <= 1.5 + 1e-6))
+            i0 = int(np.argmin(np.hypot(A2 - float(np.dot(m0, u)),
+                                        B2 - float(np.dot(m0, w)))))
+            k0 = int(lab.reshape(-1)[i0])
+            if k0 > 0:
+                sel = lab == k0
+                return Pd + float(A2[sel].mean()) * u \
+                    + float(B2[sel].mean()) * w
+            return Pd + m0
     dist = (np.hypot(A, B)[:, None] + 0.0 * D[None, :]).reshape(-1)
     dep = (0.0 * A[:, None] + np.abs(D)[None, :]).reshape(-1)
     # the highest HU; a tie (within 1 HU) → nearest the click

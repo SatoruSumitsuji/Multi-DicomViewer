@@ -99,6 +99,24 @@ check("… calcification in front of it: the lumen's middle too",
       Q2 is not None and off(Q2) < 0.9,
       None if Q2 is None else round(off(Q2), 2))
 
+# a thin vessel (r 0.7 mm, ~300 HU) clicked 0.4 mm off its centre in the
+# plane (user 2026-12-14 「HU 300 なのに Track しない」: the point was put
+# at the click's own spot, the vessel's edge, 70–160 HU)
+thin = (yy - Y0) ** 2 + (zz - (Z0 + 4.0)) ** 2 <= 0.7 ** 2
+vt = ndimage.gaussian_filter(np.where(thin, 420.0, 40.0).astype(
+    np.float32), 0.3 / H).astype(np.float32)
+from multi_dicomviewer.core import cpr_autoextend as _ax  # noqa: E402
+Vt = _ax._Vol(vt, dims)
+Pc = np.array([X0, Y0 + 1.0, Z0 + 4.0 + 0.4])
+Qt = st.pick_lumen(vt, dims, Pc, n_y, radius_mm=0.5, depth_mm=2.5)
+hc = float(Vt.sample(np.array([[X0, Y0, Z0 + 4.0]]))[0])
+check("Draw Point click off a thin vessel's centre: the point on its "
+      "lumen (not the click's own spot on its edge)",
+      Qt is not None and float(Vt.sample(Qt[None])[0]) > 0.8 * hc
+      and float(np.hypot(Qt[1] - Y0, Qt[2] - Z0 - 4.0)) < 0.3,
+      None if Qt is None else (round(float(Vt.sample(Qt[None])[0])),
+                               round(hc), Qt.round(2).tolist()))
+
 # ---- Center Correction along the slab's line (depth mode) -------------------
 T = np.array([[1.0, 0.0, 0.0]])
 P_on_calc = np.array([[X0, Y0 + 2.0, Z0]])            # ON the calcification
