@@ -4,8 +4,9 @@ synthetic CT: a curved trunk (r 1.6 mm) leaving a big 'aorta' ball, a
 branch off it, contrast 400 HU on 0 HU.
 
 - points are run in the order they were set (user 2026-12-13)
-- two points on the trunk → ONE line (it goes through the second point,
-  which is not grown from again)
+- two points on the trunk → TWO lines joined at the second point (user
+  2026-12-15): the first point's line stops ON it, the second grows its
+  own line on from there (away from the first), never two in one lumen
 - the branch point's line ends ON the trunk (never a 2nd line in its lumen)
 - the trunk's proximal end stops at the aorta, not inside it
 - a point already on a line is skipped; a point with no lumen is refused
@@ -79,11 +80,31 @@ print(f"{dt:.1f} s; order {res.order}; lines "
       f"skipped {res.skipped}")
 check("run order = the order the points were set", res.order == [0, 1, 2],
       str(res.order))
-check("two lines: the trunk (through both of its points) + the branch",
-      len(res.lines) == 2, str([L.seeds for L in res.lines]))
-tr = next((L for L in res.lines if 2 in L.seeds), None)
-check("the trunk line went through its 2nd point (one line, not two)",
-      tr is not None and sorted(tr.seeds) == [0, 2], str(tr and tr.seeds))
+check("three lines: the trunk in two (joined at its 2nd point) + the "
+      "branch", len(res.lines) == 3, str([L.seeds for L in res.lines]))
+ta = next((L for L in res.lines if L.seeds == [0]), None)
+tb = next((L for L in res.lines if L.seeds == [2]), None)
+P2 = res.centred[2]
+check("the 1st point's line stopped ON the 2nd point (stop 'point')",
+      ta is not None and "point" in ta.stops
+      and min(np.linalg.norm(ta.ctrl[0] - P2),
+              np.linalg.norm(ta.ctrl[-1] - P2)) < 0.01,
+      str(ta and ta.stops))
+check("the 2nd point's own line starts ON it, one way only ('joined')",
+      tb is not None and "joined" in tb.stops
+      and min(np.linalg.norm(tb.ctrl[0] - P2),
+              np.linalg.norm(tb.ctrl[-1] - P2)) < 0.01,
+      str(tb and tb.stops))
+if ta is not None and tb is not None:
+    # not two lines in one lumen: tb's points (but the joint) off ta
+    dup = [q for q in tb.ctrl if np.linalg.norm(q - P2) > 1.0
+           and float(np.linalg.norm(ta.ctrl - q, axis=1).min()) < 1.0]
+    check("… the two do not overlap (only the joint shared)", not dup,
+          str(len(dup)))
+tr = None
+if ta is not None and tb is not None:
+    tr = type(ta)(ctrl=np.vstack([tb.ctrl, ta.ctrl[1:]]), seeds=[2, 0],
+                  stops=(tb.stops[0], ta.stops[1]))
 
 
 def dist_to(P, L):

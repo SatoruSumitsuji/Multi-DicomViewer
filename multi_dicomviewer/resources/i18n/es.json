@@ -2560,5 +2560,6 @@
   "今回の線": "una línea de esta ejecución",
   "点 {k}：既存の線「{n}」から {d} mm（{lim} mm 以内の点は既存の線の上とみなし、計算しません）": "Punto {k}: a {d} mm de la línea existente «{n}» (un punto a menos de {lim} mm se considera sobre esa línea y no se calcula)",
   "点 {k}：内腔が見つかりません（{hu} HU）": "Punto {k}: no se encontró luz ({hu} HU)",
-  "点 {k}：どちらの方向にも伸びませんでした（{s}）": "Punto {k}: la línea no creció en ninguna dirección ({s})"
+  "点 {k}：どちらの方向にも伸びませんでした（{s}）": "Punto {k}: la línea no creció en ninguna dirección ({s})",
+  "この点は既存の線「{n}」の上です（{d} mm。{lim} mm 以内の点は計算されません）。点は設定しませんでした。この線を延長・修正する場合は、線を削除してから点を設定してください。": "Este punto está sobre la línea existente «{n}» ({d} mm; los puntos a menos de {lim} mm no se trazan). El punto no se ha colocado. Para prolongar o corregir esta línea, elimínela primero y después coloque el punto."
 }

@@ -5239,6 +5239,18 @@ class MainWindow(QMainWindow):
             uid = (viewer._lv_series_meta() or {}).get("series_uid", "") or ""
         return bool(uid) and bool(w.has_role_for_series(uid, role))
 
+    def coronary_line_near(self, viewer, P):
+        """The CoronaryTree line of *viewer*'s CT nearest *P* (Draw Point
+        refuses a point on one, user 2026-12-15): (mm, name) or None."""
+        w = getattr(self, "_corotree_win", None)
+        if w is None or not hasattr(w, "line_near_for_series"):
+            return None
+        pane = self._pane_of_viewer(viewer)
+        uid = (pane.shown_series_uid() or "") if pane is not None else ""
+        if not uid and hasattr(viewer, "_lv_series_meta"):
+            uid = (viewer._lv_series_meta() or {}).get("series_uid", "") or ""
+        return w.line_near_for_series(uid, P) if uid else None
+
     def coronary_seed_trace(self, viewer, seeds, groups=None):
         """Draw Point (user 2026-12-11) on *viewer*: a centreline grown from
         each point both ways (core.coronary_seedtrace — in the order the

@@ -2938,6 +2938,29 @@ class CoronaryTreeWindow(SnapDock):
         return tr is not None and any(
             getattr(v, "role", "") == role for v in tr.vessels.values())
 
+    def line_near_for_series(self, series_uid: str, P):
+        """The line of *series_uid*'s tree nearest the point *P* (world
+        mm) — the same lines Draw Point skips a point on (user
+        2026-12-15: refused when set) — as (distance mm, name), or None."""
+        u = self.uid_for_series(series_uid) or (
+            series_uid if series_uid in self._by_uid else "")
+        b = self._by_uid.get(u) if u else None
+        if not b or "tree" in self._unloaded(b):
+            return None
+        tr = b.get("tree")
+        if tr is None:
+            return None
+        Q = np.asarray(P, float).reshape(3)
+        best = None
+        for vid, v in tr.vessels.items():
+            L = np.asarray(v.points, float)
+            if L.ndim != 2 or len(L) < 2:
+                continue
+            d = float(np.linalg.norm(L - Q, axis=1).min())
+            if best is None or d < best[0]:
+                best = (d, str(v.name or vid))
+        return best
+
     @staticmethod
     def _stop_lines_of(tr, skip_vid: str = "") -> list:
         """stop_lines_for_series on the tree *tr* (see there)."""

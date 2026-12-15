@@ -405,8 +405,9 @@ check("after the run every line is drawn at once (ツリー表示 on, the "
       and len(w.overlay_spec()) == (res or {}).get("lines", -1),
       (w._overlay_on, len(w.overlay_spec())))
 names = [vv.name for vv in w._tree.vessels.values()]
-check("coronary_seed_trace: ONE line (both points on one vessel) in the "
-      "vessel list, unconnected", res is not None and res["lines"] == 1
+check("coronary_seed_trace: ONE line in the vessel list, unconnected (the "
+      "1st point's stopped ON the 2nd, which is beside the aorta: its own "
+      "line adds nothing, 12-15)", res is not None and res["lines"] == 1
       and len(w._tree.vessels) == 1
       and all(vv.parent is None for vv in w._tree.vessels.values()),
       (res, names))
@@ -449,6 +450,39 @@ check("… that run logged too: on-line, the line, the distance, the "
       and sk[0]["dist_mm"] <= 2.5 and lg.get("ao_root_mm") is not None
       and lg.get("existing_lines") == [nm0], (logs[-1:], sk, lg.get(
           "ao_root_mm"), lg.get("existing_lines")))
+
+# ---- a point ON a line of the tree: refused when set (user 2026-12-15) -------
+v._ct_mode_shell = lambda: SimpleNamespace(
+    coronary_line_near=lambda _v, P: m.coronary_line_near(fake, P))
+if not v._seed_on():
+    v._cpr_pt_btn.click()
+    app.processEvents()
+if v._seed_group_cur() is None:
+    v._seed_grp_btns["LAD"].click()
+    app.processEvents()
+n_before = len(v._seed_pts_get())
+Pon = trunk[30]
+v.sync_center_on(Pon)
+app.processEvents()
+ASK["warn"].clear()
+v._seed_press("B", *scr(Pon))
+app.processEvents()
+msg_on = t("この点は既存の線「{n}」の上です（{d} mm。{lim} mm 以内の点は"
+           "計算されません）。点は設定しませんでした。この線を延長・修正"
+           "する場合は、線を削除してから点を設定してください。",
+           n=nm0, d="§", lim="2.5").split("§")[0]
+check("a click on a line already in the tree: not set, told which line",
+      len(v._seed_pts_get()) == n_before and ASK["warn"]
+      and msg_on in ASK["warn"][-1], (len(v._seed_pts_get()), ASK["warn"]))
+Poff = trunk[5]                                  # 4–5 mm before its end
+v.sync_center_on(Poff)
+app.processEvents()
+ASK["warn"].clear()
+v._seed_press("B", *scr(Poff))
+app.processEvents()
+check("… a click on the vessel beyond the line's end (> 2.5 mm): set",
+      len(v._seed_pts_get()) == n_before + 1 and not ASK["warn"],
+      (len(v._seed_pts_get()), ASK["warn"]))
 
 v.close()
 m.hide()

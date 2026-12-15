@@ -7680,6 +7680,43 @@ class CPRMixin:
         finally:
             self._seed_warn_box = None
 
+    def _seed_on_line(self, P):
+        """(mm, name, limit mm) when *P* lies on a CPR line already in the
+        tree — within the distance Draw Point skips a point at (user
+        2026-12-15: refused when set, not after the run), else None."""
+        from multi_dicomviewer.core.coronary_seedtrace import (
+            ON_LINE_MM, SeedTraceParams)
+        shell = (self._ct_mode_shell() if hasattr(self, "_ct_mode_shell")
+                 else None)
+        if P is None or shell is None \
+                or not hasattr(shell, "coronary_line_near"):
+            return None
+        try:
+            hit = shell.coronary_line_near(self, P)
+        except Exception:                                # noqa: BLE001
+            return None
+        lim = max(ON_LINE_MM, SeedTraceParams().meet_mm)
+        if not hit or hit[0] is None or float(hit[0]) > lim:
+            return None
+        return float(hit[0]), str(hit[1]), float(lim)
+
+    def _seed_warn_on_line(self, hit) -> None:
+        """The point is on an existing line: not set (user 2026-12-15)."""
+        from PyQt6.QtWidgets import QMessageBox
+        d, name, lim = hit
+        box = QMessageBox(
+            QMessageBox.Icon.Warning, t("Draw Point"),
+            t("この点は既存の線「{n}」の上です（{d} mm。{lim} mm 以内の点は"
+              "計算されません）。点は設定しませんでした。この線を延長・修正"
+              "する場合は、線を削除してから点を設定してください。",
+              n=name, d=f"{d:.1f}", lim=f"{lim:g}"),
+            QMessageBox.StandardButton.Ok, self.window())
+        self._seed_warn_box = box
+        try:
+            box.exec()
+        finally:
+            self._seed_warn_box = None
+
     def _seed_press(self, which, sx, sy) -> bool:
         """A left press while Draw Point is on: on a point → drag it, else a
         new point (refused, with the warning, where there is no lumen).
@@ -7697,6 +7734,10 @@ class CPRMixin:
             if P is None:
                 self._seed_warn_no_lumen()
                 return True
+            hit = self._seed_on_line(P)
+            if hit is not None:                  # on a line: not set
+                self._seed_warn_on_line(hit)
+                return True
             self._seed_pending = (np.asarray(P, float), which)
             # … asked in a window (user 2026-12-13: nothing happened, no
             # word why); after the press, so the mouse is not held
@@ -7712,6 +7753,10 @@ class CPRMixin:
         P = self._seed_pick(which, sx, sy)
         if P is None:                            # no lumen there
             self._seed_warn_no_lumen()
+            return True
+        hit = self._seed_on_line(P)
+        if hit is not None:                      # on a line: not set
+            self._seed_warn_on_line(hit)
             return True
         self._seed_add_point(P, which)
         return True
@@ -7758,14 +7803,19 @@ class CPRMixin:
         if dr is None or not dr["moved"]:
             return
         pts = self._seed_pts_get()
-        if 0 <= dr["k"] < len(pts) and dr.get("bad"):
+        hit = (self._seed_on_line(pts[dr["k"]])
+               if 0 <= dr["k"] < len(pts) and not dr.get("bad") else None)
+        if 0 <= dr["k"] < len(pts) and (dr.get("bad") or hit is not None):
             pts[dr["k"]] = dr["orig"]            # back where it was
             self._seed_pts = pts
             u = self._seed_hist("_seed_undo")
             if u:
                 u.pop()
             self._seed_redraw()
-            self._seed_warn_no_lumen()
+            if hit is not None:                  # dropped on a line
+                self._seed_warn_on_line(hit)
+            else:
+                self._seed_warn_no_lumen()
             return
         if 0 <= dr["k"] < len(pts):
             self._seed_show_section(dr["which"], dr["k"])

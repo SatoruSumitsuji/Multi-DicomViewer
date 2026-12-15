@@ -27,11 +27,12 @@ far brighter than the lumen beyond, the vein check (below) then took
 the ordinary lumen further on for a vein and the line ended ~20 mm
 down a mid RCA; from the centre the same vessel was traced to its end.
 
-A line reaching a point that has not been grown from yet goes THROUGH it
-(the same vessel: the point is put on the line and the line continues),
-so a vessel with several points is one line, never several lines in one
-lumen; that point is not grown from again. A point already on a line is
-skipped.
+A line reaching a point that has not been grown from yet STOPS on it
+(user 2026-12-15: at that point's section, its end put on the point);
+the point then grows its own line, only away from that line's end — two
+lines joined at the point, each with its own point's group, never two
+lines in one lumen. A point already on a line (of an earlier run, or of
+this run other than the one that stopped on it) is skipped.
 
 A dark (vein-like) continuation ends the line (as the tree tracker: the
 lumen falls below the line's own recent lumen by dark_rel_frac of the
@@ -64,7 +65,9 @@ class SeedTraceParams:
     max_pts: int = ax.AUTOTRACK_MAX_PTS   # edit points per direction
     ctrl_mm: float = 3.0
     meet_mm: float = 2.5          # reach of "an existing centreline"
-    seed_reach_mm: float = 3.0    # a not-yet-grown point this near → through
+    # a not-yet-grown point this near: the line stops ON it, the point
+    # grows its own line on from there (user 2026-12-15)
+    seed_reach_mm: float = 3.0
     fails: int = 2                # Auto-Track runs in a row adding nothing
     dir_seconds: float = 60.0     # per direction
     max_seconds: float = 600.0    # the whole run
@@ -434,8 +437,15 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
                 best, k = d, j
         return (best, k) if which else best
 
-    def grow(i, P, s, other_half):
-        """Edit points from *P* along *s* (P itself not included)."""
+    # a point a line of this run stopped on → that line's index in *grown*
+    # (user 2026-12-15: the line stops at the point's section, the point
+    # grows its own line on from there, the two joined at it)
+    met_by: dict = {}
+
+    def grow(i, P, s, other_half, skip=None):
+        """Edit points from *P* along *s* (P itself not included).
+        *skip*: the index in *grown* of a line left out of the stops (the
+        one that ended on *P* — *other_half* holds it then)."""
         added: list = []
         through: list = []
         fails = 0
@@ -453,7 +463,9 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
             if left <= 0:
                 stop = "points"
                 break
-            pool = [(L, False, False) for L in existing + grown]
+            pool = [(L, False, False) for k_, L in
+                    enumerate(existing + grown)
+                    if skip is None or k_ != len(existing) + skip]
             if len(other_half) >= 2:
                 pool.append((np.asarray(other_half, float), True, False))
             cur = np.asarray(base + added, float)
@@ -469,9 +481,14 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
                         progress(i, len(S), None)
                     except Exception:                    # noqa: BLE001
                         pass
-                q = np.asarray(path, float)[-1]
+                pa = np.asarray(path, float).reshape(-1, 3)
+                q = pa[-1]
+                q0 = pa[-2] if len(pa) >= 2 else q
                 for j in _p:
-                    if float(np.linalg.norm(S[j] - q)) <= prm.seed_reach_mm:
+                    # the step's segment, not only its end: a step longer
+                    # than the reach passed a point unseen (then skipped
+                    # as on the line — user 2026-12-15: it stops there)
+                    if _seg_dist(S[j], q0, q) <= prm.seed_reach_mm:
                         met["seed"] = j
                         return False
                 h = _st.hit(q)
@@ -540,7 +557,18 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
                 new = list(ax.end_on_line(new, met["line"]))
             if met.get("seed") is not None:
                 j = met["seed"]
-                new = list(ax.end_on_line(new, S[j], near_mm=1.5))
+                # a step that went past the point: back to it first
+                C_ = [np.asarray(c, float) for c in new]
+                while C_:
+                    pv = (C_[-2] if len(C_) >= 2
+                          else (added[-1] if added else P))
+                    if float((C_[-1] - S[j]) @ (C_[-1] - pv)) > 0.0 and \
+                            float(np.linalg.norm(C_[-1] - S[j])) \
+                            <= prm.seed_reach_mm + 6.0:
+                        C_.pop()
+                    else:
+                        break
+                new = list(ax.end_on_line(C_, S[j], near_mm=1.5))
             added.extend(new[:max(0, prm.max_pts - len(added))])
             if progress is not None:
                 try:
@@ -559,12 +587,11 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
                 stop = met["space"]
                 break
             if met.get("seed") is not None:
-                j = met["seed"]          # the same vessel: on through it
-                used.add(j)
-                through.append(j)
-                fails = 0
-                guided_q = None
-                continue
+                # another point: the line stops ON it, the point grows its
+                # own line on from there (user 2026-12-15)
+                through.append(int(met["seed"]))
+                stop = "point"
+                break
             st = res.stop if res is not None else "error"
             info = _stop_info(lg)                # (log, user 2026-12-12)
             if st == "cancel" and (time.monotonic() - t_dir) \
@@ -597,7 +624,10 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
         if i in used:
             continue
         P = S[i]
-        d0, k0 = near_line(P, existing + grown, which=True)
+        mk = met_by.get(i)
+        pool_i = [L for k_, L in enumerate(existing + grown)
+                  if mk is None or k_ != len(existing) + mk]
+        d0, k0 = near_line(P, pool_i, which=True)
         if d0 is not None and d0 <= max(ON_LINE_MM, prm.meet_mm):
             out.skipped.append((i, "on-line"))
             used.add(i)
@@ -610,6 +640,19 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
                             "limit_mm": max(ON_LINE_MM, prm.meet_mm)})
             continue
         s = seed_direction(vol, dims, P, prm.bg_hu, prm.min_contrast_hu)
+        tail = None
+        if mk is not None:
+            # the line that stopped on it: its end at P; on AWAY from it
+            Lm = np.asarray(grown[mk], float)
+            tail = (Lm[::-1] if np.linalg.norm(Lm[-1] - P)
+                    <= np.linalg.norm(Lm[0] - P) else Lm).copy()
+            d_in = tail[0] - tail[min(1, len(tail) - 1)]
+            nd = float(np.linalg.norm(d_in))
+            d_in = d_in / nd if nd > 1e-6 else None
+            if s is None and d_in is not None:
+                s = d_in
+            if s is not None and d_in is not None and float(s @ d_in) < 0:
+                s = -s
         if s is None:
             out.skipped.append((i, "no-lumen"))
             used.add(i)
@@ -623,9 +666,15 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
             continue
         used.add(i)
         infos: list = []
-        a, thr_a, st_a = grow(i, P, s, [])
-        half = [P] + a
-        b, thr_b, st_b = grow(i, P, -s, half)
+        if tail is not None:
+            # one way only: the other is the line that stopped on it
+            a, thr_a, st_a = grow(i, P, s, tail, skip=mk)
+            b, thr_b, st_b = [], [], "joined"
+            infos.append({})
+        else:
+            a, thr_a, st_a = grow(i, P, s, [])
+            half = [P] + a
+            b, thr_b, st_b = grow(i, P, -s, half)
         inf_a, inf_b = (infos + [{}, {}])[:2]
         ctrl = np.asarray(list(reversed(b)) + [P] + a, float)
         if ao_root is not None and len(ctrl) >= 2:
@@ -642,13 +691,27 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
                             "detail": [inf_b, inf_a]})
             continue
         grown.append(ctrl)
-        out.lines.append(SeedLine(ctrl=ctrl, seeds=[i] + thr_a + thr_b,
+        for j in thr_a + thr_b:                  # it stopped ON these
+            met_by.setdefault(j, len(grown) - 1)
+        out.lines.append(SeedLine(ctrl=ctrl, seeds=[i],
                                   stops=(st_b, st_a)))
-        out.log.append({"seed": i, "pts": int(len(ctrl)),
-                        "mm": round(_arc(ctrl), 1), "stops": [st_b, st_a],
-                        "through": thr_a + thr_b,
-                        "detail": [inf_b, inf_a]})
+        rec = {"seed": i, "pts": int(len(ctrl)),
+               "mm": round(_arc(ctrl), 1), "stops": [st_b, st_a],
+               "met": thr_a + thr_b,
+               "detail": [inf_b, inf_a]}
+        if mk is not None:
+            rec["from_line"] = "run"              # on from a line's end
+        out.log.append(rec)
     return out
+
+
+def _seg_dist(P, a, b) -> float:
+    """Distance from *P* to the segment *a*–*b* (mm)."""
+    P, a, b = (np.asarray(x, float) for x in (P, a, b))
+    ab = b - a
+    L2 = float(ab @ ab)
+    t_ = 0.0 if L2 < 1e-12 else min(1.0, max(0.0, float((P - a) @ ab) / L2))
+    return float(np.linalg.norm(P - (a + t_ * ab)))
 
 
 def _cut_dark(vol, dims, added, new, prm, state):
