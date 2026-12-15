@@ -4437,8 +4437,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._cpr_draw_btn = FitButton(t("Draw Line"))
         self._cpr_draw_btn.setCheckable(True)
         self._cpr_draw_btn.setHelpToolTip(t(
-            "Draw Line：始点・（任意の中点）・終点をクリックして右クリックで確定"
-            "すると、クリックした点を通るなめらかな線のまま SaveEdit と同じく保存"
+            "Draw Line：始点・（任意の中点）・終点をクリックして"
+            "右クリックで確定すると、クリックした点を通るなめらかな線のまま "
+            "SaveEdit と同じく保存"
             "して Coronary Tree に登録し、その線を編集状態（短軸を表示）にします。"
             "Center Correction がオンなら、クリックした点は内腔の中心へ寄せて"
             "置かれます。最初の点が始点、最後の点が終点（点の右クリックで変更"

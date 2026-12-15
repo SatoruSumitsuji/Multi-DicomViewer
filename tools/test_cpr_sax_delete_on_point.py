@@ -96,6 +96,9 @@ class _Menu:
         self.acts.append(a)
         return a
 
+    def addSeparator(self):
+        return None
+
     def exec(self, *a):
         return None
 
