@@ -2461,7 +2461,6 @@
   "幹（LM / LAD / LCX / RCA）と各枝の親を設定してください。": "Defina los troncos (LM / LAD / LCX / RCA) y el padre de cada rama.",
   "（{k} 点は既存の線の上・内腔なしのため使いませんでした）": "({k} puntos no se usaron: sobre una línea existente o sin luz)",
   "Draw Point を停止しました（線は登録していません。点はそのまま残っています）。": "Draw Point detenido (no se registró ninguna línea; los puntos se conservan).",
-  "Draw Point：線を作れませんでした（点が既存の線の上にある、または内腔がありません）。": "Draw Point: no se pudo crear ninguna línea (los puntos están sobre líneas existentes o no hay luz).",
   "（時間の上限に達したため、残りの点は計算していません）": "(Se alcanzó el límite de tiempo; los puntos restantes no se procesaron.)",
   "Draw Point でエラーが発生しました: {e}": "Se produjo un error en Draw Point: {e}",
   "まず AoRoute点を設定してください（センターライン交点を大動脈基部に合わせて、赤い「AortaRoute」を押します）。設定すると{n}を続けます。": "Defina primero el punto AoRoute (coloque el cruce de las líneas centrales en la raíz aórtica y pulse el botón rojo \"AortaRoute\"). Después continúa {n}.",
@@ -2477,7 +2476,6 @@
   "Draw Point：{n} 点（終わったら Draw Point をもう一度押してください）": "Draw Point: {n} puntos (pulse Draw Point de nuevo al terminar)",
   "Draw Point：冠動脈の上をクリックして点を置いてください（ドラッグで移動・Ctrl+Z で取り消し）。置き終わったら Draw Point をもう一度押します。": "Draw Point: haga clic sobre las coronarias para colocar puntos (arrastre para mover, Ctrl+Z para deshacer). Al terminar, pulse Draw Point de nuevo.",
   "Cancelを進めると全ての点が消去されますがいいですか？": "Al cancelar se borrarán todos los puntos. ¿Continuar?",
-  "AoRoute点が設定されました。Draw Line（線を描く）または Draw Point（点を置く）で Coronary Tree の線を設定できます。AoRoute点を設定し直すときは、AortaRouteボタンを押して赤にし、センターライン交点を合わせてもう一度押してください。": "El punto AoRoute está definido. Ahora puede crear las líneas del Coronary Tree con Draw Line (dibujar una línea) o Draw Point (colocar puntos). Para volver a definir el punto AoRoute, pulse el botón AortaRoute (se vuelve rojo), coloque el cruce de las líneas centrales y púlselo de nuevo.",
   "先に AoRoute点を設定してください。": "Defina primero el punto AoRoute.",
   "短軸で線を開いています。Save&Exit / Exit で閉じてから Draw Point を押してください。": "Hay una línea abierta en el eje corto. Ciérrela con Save&Exit / Exit y luego pulse Draw Point.",
   "Draw Point の点をすべて消去しました。": "Se borraron todos los puntos de Draw Point.",
@@ -2541,7 +2539,7 @@
   "LM の終点（LMend＝LAD と LCX の分岐部）を設定します。押して赤にし、センターライン交点を分岐部に合わせて、もう一度押します（設定し直すと移動）。設定すると、LMend から AoRoute点へ向かって Auto-Track で LM を描き、大動脈で止めて役割「LM」で登録します。Draw Point の LAD・LCX の線はこの点で止まり、役割 LAD・LCX で登録されます。LM がない場合は、ボタンの右クリックで「No-LM」を選びます。画像上の点の右クリックで削除。": "Define el final del LM (LMend = la bifurcación de la DA y la Cx). Púlselo (rojo), sitúe el cruce de las líneas centrales en la bifurcación y vuelva a pulsarlo (definirlo de nuevo = moverlo). Una vez definido, el LM se traza desde el LMend hacia el punto AoRoute con Auto-Track, se detiene en la aorta y se registra con el rol «LM». Las líneas LAD / LCX de Draw Point se detienen en este punto y se registran con los roles LAD / LCX. Sin LM: clic derecho en el botón y elija «No-LM». Clic derecho en el punto de la imagen para eliminarlo.",
   "LMend：センターライン交点を LM の分岐部（LAD と LCX の分かれる所）に合わせて、赤い「LMend」ボタンをもう一度押してください。": "LMend: sitúe el cruce de las líneas centrales en la bifurcación del LM (donde se separan la DA y la Cx) y vuelva a pulsar el botón rojo «LMend».",
   "LMend点": "Punto LMend",
-  "LMがある場合はLMend点を設定してください。LMがない場合にはNo-LMを選択してください": "Si hay LM, defina el punto LMend. Si no hay LM, elija No-LM",
+  "LMがある場合はLMend点を設定してください。LMがない場合にはNo-LMを選択してください。画像を見てLMがないことに気づいた場合はこのボタンの右クリックでNo-LMを選択してください": "Si hay LM, defina el punto LMend. Si no hay LM, elija No-LM. Si al ver las imágenes nota que no hay LM, haga clic derecho en este botón y elija No-LM",
   "LMend設定": "Definir LMend",
   "No-LM": "No-LM",
   "No-LM（LM なし）にしました。Draw Point を使えます。": "Se definió No-LM (sin LM). Ya puede usar Draw Point.",
@@ -2557,5 +2555,10 @@
   "No-LM（LM なし）にする": "Definir No-LM (sin LM)",
   "LMend": "LMend",
   "Draw Line：始点・（任意の中点）・終点をクリックして右クリックで確定すると、クリックした点を通るなめらかな線のまま SaveEdit と同じく保存して Coronary Tree に登録し、その線を編集状態（短軸を表示）にします。Center Correction がオンなら、クリックした点は内腔の中心へ寄せて置かれます。最初の点が始点、最後の点が終点（点の右クリックで変更可）。短軸を開いているときは側枝候補（短軸で側枝の点をクリック）になります。Alt/Option を押しながらドラッグで選択中の表示ツールを使えます": "Draw Line: haga clic en el inicio, (puntos intermedios opcionales) y el final, y confirme con clic derecho: la línea queda como una línea suave por los puntos pulsados, se guarda como con SaveEdit, se registra en el Coronary Tree y se abre para editar (se muestra el eje corto). Con Center Correction activado, cada punto pulsado se coloca en el centro de su luz. El primer punto es el inicio y el último el final (cámbielo con clic derecho en un punto). Con un eje corto abierto pasa a ser candidato de rama lateral (haga clic en el punto de la rama en el eje corto). Mantenga Alt/Option y arrastre para usar la herramienta de vista seleccionada",
-  "自動トレース：オンのとき、トレース再開で描き足した線を確定すると、点と点の間を造影された血管の中心に沿って自動でつなぎます（Draw Line で新しく引いた線には使いません）": "Trazado automático: activado, al confirmar una línea ampliada con Resume trace une sus puntos por el centro del vaso con contraste (no se usa para una nueva Draw Line)"
+  "自動トレース：オンのとき、トレース再開で描き足した線を確定すると、点と点の間を造影された血管の中心に沿って自動でつなぎます（Draw Line で新しく引いた線には使いません）": "Trazado automático: activado, al confirmar una línea ampliada con Resume trace une sus puntos por el centro del vaso con contraste (no se usa para una nueva Draw Line)",
+  "Draw Point：線を作れませんでした。": "Draw Point: no se pudo crear ninguna línea.",
+  "今回の線": "una línea de esta ejecución",
+  "点 {k}：既存の線「{n}」から {d} mm（{lim} mm 以内の点は既存の線の上とみなし、計算しません）": "Punto {k}: a {d} mm de la línea existente «{n}» (un punto a menos de {lim} mm se considera sobre esa línea y no se calcula)",
+  "点 {k}：内腔が見つかりません（{hu} HU）": "Punto {k}: no se encontró luz ({hu} HU)",
+  "点 {k}：どちらの方向にも伸びませんでした（{s}）": "Punto {k}: la línea no creció en ninguna dirección ({s})"
 }

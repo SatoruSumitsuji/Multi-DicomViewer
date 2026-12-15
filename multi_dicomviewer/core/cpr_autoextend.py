@@ -204,6 +204,9 @@ class ExtendParams:
     aorta_radius_mm: float = 10.0
     aorta_check_mm: float = 24.0   # ball radius round the centre (check)
     aorta_near_mm: float = 60.0    # checked only this near the Ao 基部点
+    # the wide lumen joined to the Ao 基部点 (this share of the straight
+    # way above the threshold) — else it is a chamber, not the aorta
+    aorta_join_frac: float = 0.9
     # 点数の上限 (user 2026-12-03): the trunk stops once it is long enough
     # for this many edit points (ctrl_mm apart; 0 = no limit) → "points"
     max_pts: int = 0
@@ -525,26 +528,32 @@ def _regions(V, Q, d, thr, R=5.0, h=0.25, lo=None, cap=None, hi=None,
 
 
 def lumen_inscribed_radius(V, C, thr, R=24.0, h=1.0,
-                           near_mm=1.5) -> float:
+                           near_mm=1.5, where: bool = False):
     """Radius (mm) of the largest SPHERE inside the lumen region (above
     *thr*) at centre *C*, within the ball of radius *R* round it (3-D: a
     section ⟂ the course cuts the aorta tangentially at the ostium). The
-    region is the one at (within *near_mm* of) *C*; none → 0."""
+    region is the one at (within *near_mm* of) *C*; none → 0. *where*:
+    (radius, the sphere's centre in mm or None)."""
     g = np.arange(-R, R + 1e-6, h)
     A, B, Cz = np.meshgrid(g, g, g, indexing="ij")
     img = V.sample(np.asarray(C, float)
                    + np.stack([A, B, Cz], axis=-1))
     rr = np.sqrt(A * A + B * B + Cz * Cz)
     lab, n = ndimage.label((img > thr) & (rr <= R))
+    none = (0.0, None) if where else 0.0
     if n == 0:
-        return 0.0
+        return none
     near = lab[(rr <= near_mm) & (lab > 0)]
     if near.size == 0:
-        return 0.0
+        return none
     comp = lab == int(np.bincount(near).argmax())
     edt = ndimage.distance_transform_edt(
         np.pad(comp, 1))[1:-1, 1:-1, 1:-1] * h
-    return float(edt.max())
+    if not where:
+        return float(edt.max())
+    k = np.unravel_index(int(np.argmax(edt)), edt.shape)
+    ctr = np.asarray(C, float) + np.array([A[k], B[k], Cz[k]], float)
+    return float(edt[k]), ctr
 
 
 def _wide_centre(img, A, B, rr, R, ij, e, lo, cap, hi):
@@ -884,10 +893,33 @@ class _Tracer:
             return None                  # not heading for the aorta
         if dC > prm.aorta_near_mm:
             return None                  # far from the aortic root
-        rad = lumen_inscribed_radius(self.V, C, thr,
-                                     R=max(prm.aorta_check_mm,
-                                           prm.aorta_radius_mm + 2.0))
-        return rad if rad >= prm.aorta_radius_mm else None
+        rad, ctr = lumen_inscribed_radius(self.V, C, thr,
+                                          R=max(prm.aorta_check_mm,
+                                                prm.aorta_radius_mm + 2.0),
+                                          where=True)
+        if rad < prm.aorta_radius_mm:
+            return None
+        # (user 2026-12-15) the wide lumen must BE the aorta: lumen all the
+        # way from its widest spot to the Ao 基部点 — the left atrium / a
+        # ventricle beside the LCX / RCA (within aorta_near_mm of the root,
+        # touching the vessel) is walled off from it
+        if ctr is not None and not self._joined_to_root(ctr, A, thr):
+            self.n_not_aorta = getattr(self, "n_not_aorta", 0) + 1
+            return None
+        return rad
+
+    def _joined_to_root(self, Q, A, thr) -> bool:
+        """The straight way *Q* → the Ao 基部点 *A* stays in the lumen
+        (≥ aorta_join_frac of its samples above *thr*: a valve leaflet /
+        noise may cut it for a moment, a chamber wall does not)."""
+        Q = np.asarray(Q, float)
+        L = float(np.linalg.norm(A - Q))
+        if L < 1e-6:
+            return True
+        n = max(4, int(L / 0.5))
+        t_ = np.linspace(0.0, 1.0, n + 1)
+        val = self.V.sample(Q[None] + t_[:, None] * (A - Q)[None])
+        return float(np.mean(val > thr)) >= self.p.aorta_join_frac
 
     def _through_calcium(self, P, c, lumen) -> bool:
         """The straight way P → c crosses a calcification (its blooming

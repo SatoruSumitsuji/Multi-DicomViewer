@@ -5,7 +5,7 @@
 * Blood/Endo: its first image gets Spin= on the left pane;
 * the Epi row: Draw, Save, Load, Exit first; Fit MV hidden;
 * 壁厚短軸 stands LEFT of 壁厚3D wherever both are shown;
-* the first AoRoute点: a message on how to go on / set it again.
+* the AoRoute点 set: no note — the LMend / No-LM window next (12-15).
 Fake HOME, no dialogs.
 
     python tools/test_ui_bits_1204.py
@@ -122,7 +122,7 @@ for nm, src in (("ct_viewer", VSRC), ("ct_viewer_pygfx", MSRC)):
         b = src.find(f"addWidget(self._{pre}_thick3d_btn)")
         check(f"{nm}: {pre}: 壁厚短軸 LEFT of 壁厚3D", 0 < a < b, (a, b))
 
-# ---- 5. the first AoRoute点: a message ----------------------------------------
+# ---- 5. the AoRoute点 set: no note, the LMend window asked (12-15) -----------
 
 
 class AoStub(CPRMixin):
@@ -150,14 +150,21 @@ class AoStub(CPRMixin):
 
 
 a = AoStub()
+asked = []
+a._coro_lmend_require = lambda: asked.append(1)
 infos.clear()
 a._coro_ao_set((1.0, 2.0, 3.0))
-check("first AoRoute点: the message shown",
-      len(infos) == 1 and "AoRoute" in str(infos[0][2]), infos)
-a._root = np.array([1.0, 2.0, 3.0])
-infos.clear()
+for _ in range(3):
+    QApplication.processEvents()
+check("first AoRoute点: no 「AoRoute点が設定されました」 note",
+      infos == [], infos)
+check("… the LMend / No-LM window asked next (once)", asked == [1], asked)
+a._coro_ao_then = a._coro_lmend_require          # (the CPR線設定 entry)
+asked.clear()
 a._coro_ao_set((4.0, 5.0, 6.0))
-check("set again: no message", infos == [], infos)
+for _ in range(3):
+    QApplication.processEvents()
+check("entry waiting with it: asked once, not twice", asked == [1], asked)
 
 # ---- 6. CPR line setting: a right-pane Rotate / Paging drag redraws the
 #         left pane only on release ------------------------------------------

@@ -6414,20 +6414,15 @@ class CPRMixin:
             self._refresh()
         except Exception:                                # noqa: BLE001
             pass
-        if first:
-            try:
-                from PyQt6.QtWidgets import QMessageBox
-                QMessageBox.information(
-                    self.window(), t("AoRoute点"),
-                    t("AoRoute点が設定されました。Draw Line（線を描く）または "
-                      "Draw Point（点を置く）で Coronary Tree の線を設定できます。"
-                      "AoRoute点を設定し直すときは、AortaRouteボタンを押して赤に"
-                      "し、センターライン交点を合わせてもう一度押してください。"))
-            except Exception:                            # noqa: BLE001
-                pass
+        # (user 2026-12-15) no 「AoRoute点が設定されました…」 note: the next
+        # step is asked at once — the LMend / No-LM window (only while
+        # neither is set; _coro_lmend_require returns quietly otherwise)
+        from PyQt6.QtCore import QTimer
+        ask = getattr(self, "_coro_lmend_require", None)
         then = self.__dict__.pop("_coro_ao_then", None)
+        if callable(ask) and then != ask:
+            QTimer.singleShot(0, ask)
         if callable(then):                       # 自動延長 waiting (12-03)
-            from PyQt6.QtCore import QTimer
             QTimer.singleShot(0, then)
 
     def _settle_after_layout(self) -> None:
@@ -6771,7 +6766,9 @@ class CPRMixin:
         from PyQt6.QtWidgets import QMessageBox
         box = QMessageBox(QMessageBox.Icon.Question, t("LMend点"),
                           t("LMがある場合はLMend点を設定してください。LMが"
-                            "ない場合にはNo-LMを選択してください"),
+                            "ない場合にはNo-LMを選択してください。画像を"
+                            "見てLMがないことに気づいた場合はこのボタンの"
+                            "右クリックでNo-LMを選択してください"),
                           QMessageBox.StandardButton.NoButton, self.window())
         b_set = box.addButton(t("LMend設定"),
                               QMessageBox.ButtonRole.AcceptRole)

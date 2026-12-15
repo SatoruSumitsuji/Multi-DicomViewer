@@ -425,11 +425,30 @@ check("… the line runs along the vessel (proximal end near the aorta)",
                           np.linalg.norm(np.asarray(vs.points[-1])
                                          - trunk[-1])))
 res2 = m.coronary_seed_trace(fake, [trunk[30]])
-check("a point on a line already there: nothing new (told)",
+nm0 = str(vs.name or "") if vs is not None else ""
+check("a point on a line already there: nothing new, told which line and "
+      "how near (12-15)",
       res2 is None and len(w._tree.vessels) == 1
-      and any(t("Draw Point：線を作れませんでした（点が既存の線の上にある、"
-                "または内腔がありません）。") in s for s in ASK["log"]),
+      and any(t("Draw Point：線を作れませんでした。") in s
+              and t("点 {k}：既存の線「{n}」から {d} mm（{lim} mm 以内の"
+                    "点は既存の線の上とみなし、計算しません）", k=1, n=nm0,
+                    d="§", lim=2.5).split("§")[0] in s
+              for s in ASK["log"]),
       ASK["log"][-2:])
+import glob  # noqa: E402
+import json  # noqa: E402
+
+logs = sorted(glob.glob(os.path.join(os.path.dirname(os.path.dirname(
+    res["paths"][0])), "DrawPoint_*", "drawpoint_log.json")),
+    key=os.path.getmtime)
+lg = json.load(open(logs[-1], encoding="utf-8")) if logs else {}
+sk = [e for e in lg.get("log", []) if e.get("skipped") == "on-line"]
+check("… that run logged too: on-line, the line, the distance, the "
+      "AoRoute点",
+      lg.get("lines") == [] and len(sk) == 1 and sk[0]["line"] == 0
+      and sk[0]["dist_mm"] <= 2.5 and lg.get("ao_root_mm") is not None
+      and lg.get("existing_lines") == [nm0], (logs[-1:], sk, lg.get(
+          "ao_root_mm"), lg.get("existing_lines")))
 
 v.close()
 m.hide()

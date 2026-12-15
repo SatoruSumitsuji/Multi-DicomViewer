@@ -15558,6 +15558,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 # → _refresh) BEFORE the Epi mask / 全域HU tint were set, so the
                 # first image showed stale tints until the centreline was moved.
                 self._refresh()
+                # Spin= on the left NOW, before the modal note below: the
+                # image behind it already the first image (user 2026-12-15)
+                self._lvv_spin_left()
                 self._lvv_prompt(
                     t("Epi border loaded. Move the crosshair onto the LV apex "
                       "(left double-click recentres), then press Apex. (This "

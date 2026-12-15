@@ -7152,6 +7152,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 self._lvv_mask_btn.setChecked(False)
                 self._lvv_sync()
                 self._lvv_update_highlight()
+                # Spin= on the left NOW, before the modal note below: the
+                # image behind it already the first image (user 2026-12-15)
+                self._lvv_spin_left()
                 self._lvv_prompt(
                     t("Epi loaded; the apex defaults to the Epi apex. Adjust the "
                       "blood HU range (下限/上限) with 全域HU表示, then press "
@@ -7897,6 +7900,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         for k in ("A", "B"):
             self._fit_pane(k)
         self._lvv_enlarge_default_zoom()
+        # the fit set ViewUp back: Spin= on the left again (its first image,
+        # also behind the entry note — user 2026-12-15)
+        self._lvv_spin_left()
         for k in ("A", "B"):
             self.pane[k].render()
 

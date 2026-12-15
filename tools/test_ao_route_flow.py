@@ -40,6 +40,7 @@ assert str(settings.SETTINGS_DIR).startswith(HOME), settings.SETTINGS_DIR
 infos = []
 QMessageBox.information = staticmethod(lambda *a, **k: infos.append(a))
 QMessageBox.warning = staticmethod(lambda *a, **k: None)
+QMessageBox.exec = lambda self, *a, **k: 0   # no real window (LMend 12-15)
 tips = []
 QToolTip.showText = staticmethod(lambda *a, **k: tips.append(a[1]))
 import multi_dicomviewer.core.bg_precompute as BG  # noqa: E402

@@ -5273,6 +5273,12 @@ class MainWindow(QMainWindow):
         w._use_uid(u or series.get("series_uid", "") or uid,
                    ct_dir=src_dir, series=series)
         lines = [P for P, _a, _b in w._stop_lines_of(w._tree)]
+        # their names, in the same order (_stop_lines_of: ≥ 2 points)
+        line_names = [str(v.name or vid) for vid, v in w._tree.vessels.items()
+                      if np.asarray(v.points, float).ndim == 2
+                      and len(np.asarray(v.points, float)) >= 2]
+        if len(line_names) != len(lines):
+            line_names = [""] * len(lines)
         ao = viewer._coro_ao_root() if hasattr(viewer, "_coro_ao_root") \
             else None
         epi = None
@@ -5321,9 +5327,15 @@ class MainWindow(QMainWindow):
             show_result(self, t("Draw Point を停止しました（線は登録していません。"
                                 "点はそのまま残っています）。"), ok=False)
             return None
+        rec = self._drawpoint_log_rec(res, seeds, groups, w, ao, line_names)
         if not res.lines:
-            show_result(self, t("Draw Point：線を作れませんでした（点が既存の線の"
-                                "上にある、または内腔がありません）。"), ok=False)
+            # (user 2026-12-15) logged too, and each point's reason told
+            self._drawpoint_log_write(folder, rec)
+            txt = t("Draw Point：線を作れませんでした。")
+            why = self._drawpoint_skip_text(res, line_names)
+            if why:
+                txt += "\n" + why
+            show_result(self, txt, ok=False)
             return None
         lm_end = None
         try:
@@ -5334,31 +5346,8 @@ class MainWindow(QMainWindow):
         out = w.install_seed_lines(res.lines, folder, series=series,
                                    src_dir=src_dir, groups=groups,
                                    lm_end=lm_end)
-        try:
-            import json
-            rec = {"format": "MDV-DrawPoint-log", "stop": res.stop,
-                   "order": res.order,
-                   "seeds_mm": [[round(float(c), 2) for c in
-                                 np.asarray(p, float)] for p in seeds],
-                   # each point after its Center Correction (12-14)
-                   "seeds_centred_mm": [[round(float(c), 2) for c in
-                                         np.asarray(p, float)]
-                                        for p in res.centred],
-                   "skipped": [[int(i), r] for i, r in res.skipped],
-                   "groups": [g or "" for g in (groups or [])],
-                   "lines": [{"seeds": [int(s) for s in ln.seeds],
-                              # all its points of one group, else なし
-                              "group": w.seed_line_group(ln, groups),
-                              "stops": list(ln.stops),
-                              "pts": int(len(ln.ctrl))} for ln in res.lines],
-                   "log": res.log}
-            with open(os.path.join(folder, "drawpoint_log.json"), "w",
-                      encoding="utf-8") as f:
-                json.dump(rec, f, ensure_ascii=False, indent=1,
-                          default=lambda o: o.tolist() if hasattr(o, "tolist")
-                          else str(o))
-        except Exception:                                # noqa: BLE001
-            traceback.print_exc()
+        self._drawpoint_log_write(folder, rec)
+        txt_skip = self._drawpoint_skip_text(res, line_names)
         self.coronary_overlay_refresh()
         self.refresh_ct_mode_bars()
         try:
@@ -5367,10 +5356,79 @@ class MainWindow(QMainWindow):
         except Exception:                                # noqa: BLE001
             pass
         txt = w.seed_lines_text(out, skipped=len(res.skipped))
+        if txt_skip:
+            txt += "\n" + txt_skip
         if res.stop == "time":
             txt += "\n" + t("（時間の上限に達したため、残りの点は計算していません）")
         show_result(self, txt)
         return out
+
+    @staticmethod
+    def _drawpoint_log_rec(res, seeds, groups, w, ao, line_names) -> dict:
+        """drawpoint_log.json's record (no patient data)."""
+        import numpy as np
+
+        def r3(p):
+            return [round(float(c), 2) for c in np.asarray(p, float)]
+        return {"format": "MDV-DrawPoint-log", "stop": res.stop,
+                "order": res.order,
+                "seeds_mm": [r3(p) for p in seeds],
+                # each point after its Center Correction (12-14)
+                "seeds_centred_mm": [r3(p) for p in res.centred],
+                "skipped": [[int(i), r] for i, r in res.skipped],
+                "groups": [g or "" for g in (groups or [])],
+                # the AoRoute点 and the lines already there (12-15)
+                "ao_root_mm": None if ao is None else r3(ao),
+                "existing_lines": list(line_names),
+                "lines": [{"seeds": [int(s) for s in ln.seeds],
+                           # all its points of one group, else なし
+                           "group": w.seed_line_group(ln, groups),
+                           "stops": list(ln.stops),
+                           "pts": int(len(ln.ctrl))} for ln in res.lines],
+                "log": res.log}
+
+    @staticmethod
+    def _drawpoint_log_write(folder, rec) -> None:
+        """drawpoint_log.json into *folder* (made when missing: a run
+        without a line is logged too, user 2026-12-15)."""
+        import json
+        import os
+        try:
+            os.makedirs(folder, exist_ok=True)
+            with open(os.path.join(folder, "drawpoint_log.json"), "w",
+                      encoding="utf-8") as f:
+                json.dump(rec, f, ensure_ascii=False, indent=1,
+                          default=lambda o: o.tolist() if hasattr(o, "tolist")
+                          else str(o))
+        except Exception:                                # noqa: BLE001
+            traceback.print_exc()
+
+    @staticmethod
+    def _drawpoint_skip_text(res, line_names) -> str:
+        """Each point not traced, and why (user 2026-12-15)."""
+        info = {e["seed"]: e for e in res.log
+                if isinstance(e, dict) and e.get("skipped")}
+        out = []
+        for i, why in res.skipped:
+            e = info.get(i, {})
+            k = int(i) + 1
+            if why == "on-line":
+                j = e.get("line")
+                nm = (line_names[j] if isinstance(j, int)
+                      and 0 <= j < len(line_names) and line_names[j]
+                      else t("今回の線"))
+                out.append(t("点 {k}：既存の線「{n}」から {d} mm（{lim} mm 以内の"
+                             "点は既存の線の上とみなし、計算しません）",
+                             k=k, n=nm, d=e.get("dist_mm", "?"),
+                             lim=e.get("limit_mm", 2.5)))
+            elif why == "no-lumen":
+                out.append(t("点 {k}：内腔が見つかりません（{hu} HU）", k=k,
+                             hu=e.get("hu", "?")))
+            elif why == "short":
+                st = " / ".join(str(s) for s in e.get("stops") or [])
+                out.append(t("点 {k}：どちらの方向にも伸びませんでした（{s}）",
+                             k=k, s=st))
+        return "\n".join(out)
 
     def coronary_lm_trace(self, viewer, lm_end):
         """The LMend set (user 2026-12-15): the LM traced from it toward the

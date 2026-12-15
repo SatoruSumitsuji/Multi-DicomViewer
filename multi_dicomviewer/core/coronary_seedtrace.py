@@ -426,13 +426,13 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
             return True
         return False
 
-    def near_line(P, pool):
-        best = None
-        for L in pool:
+    def near_line(P, pool, which=False):
+        best, k = None, -1
+        for j, L in enumerate(pool):
             d = float(np.linalg.norm(L - P, axis=1).min())
             if best is None or d < best:
-                best = d
-        return best
+                best, k = d, j
+        return (best, k) if which else best
 
     def grow(i, P, s, other_half):
         """Edit points from *P* along *s* (P itself not included)."""
@@ -597,15 +597,29 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
         if i in used:
             continue
         P = S[i]
-        d0 = near_line(P, existing + grown)
+        d0, k0 = near_line(P, existing + grown, which=True)
         if d0 is not None and d0 <= max(ON_LINE_MM, prm.meet_mm):
             out.skipped.append((i, "on-line"))
             used.add(i)
+            # which line, how near (log, user 2026-12-15): a line already
+            # there (its index in *lines*) or one of this run
+            out.log.append({"seed": i, "skipped": "on-line",
+                            "dist_mm": round(float(d0), 2),
+                            "line": (int(k0) if k0 < len(existing)
+                                     else "run"),
+                            "limit_mm": max(ON_LINE_MM, prm.meet_mm)})
             continue
         s = seed_direction(vol, dims, P, prm.bg_hu, prm.min_contrast_hu)
         if s is None:
             out.skipped.append((i, "no-lumen"))
             used.add(i)
+            try:
+                hu = float(ax._Vol(vol, dims).sample(
+                    np.asarray(P, float)[None])[0])
+            except Exception:                            # noqa: BLE001
+                hu = None
+            out.log.append({"seed": i, "skipped": "no-lumen",
+                            "hu": None if hu is None else round(hu, 1)})
             continue
         used.add(i)
         infos: list = []

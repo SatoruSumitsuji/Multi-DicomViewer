@@ -34,6 +34,7 @@ from PyQt6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
 boxes = []
+QMessageBox.exec = lambda self, *a, **k: 0   # no real window (LMend 12-15)
 QMessageBox.information = staticmethod(
     lambda *a, **k: boxes.append(a[1] if len(a) > 1 else "")
     or QMessageBox.StandardButton.Ok)

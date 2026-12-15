@@ -41,6 +41,7 @@ from multi_dicomviewer.core import settings  # noqa: E402
 
 assert str(settings.SETTINGS_DIR).startswith(HOME), settings.SETTINGS_DIR
 QMessageBox.warning = staticmethod(lambda *a, **k: None)
+QMessageBox.exec = lambda self, *a, **k: 0   # no real window (LMend 12-15)
 QMessageBox.information = staticmethod(lambda *a, **k: None)
 QMessageBox.question = staticmethod(
     lambda *a, **k: QMessageBox.StandardButton.No)

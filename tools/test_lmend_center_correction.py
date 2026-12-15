@@ -334,7 +334,8 @@ for _ in range(5):
 check("AoRoute set → the LMend window (text, 2 buttons)",
       LOG["boxes"] and LOG["boxes"][-1] == t(
           "LMがある場合はLMend点を設定してください。LMがない場合にはNo-LMを"
-          "選択してください"), LOG["boxes"])
+          "選択してください。画像を見てLMがないことに気づいた場合はこのボタンの"
+          "右クリックでNo-LMを選択してください"), LOG["boxes"])
 check("「LMend設定」 → the LMend button waits (red)",
       v._coro_lm_pick == "LM" and LB[0].isChecked())
 v._center = np.array([45.0, 30.6, 20.5])          # 0.8 mm off the centre
