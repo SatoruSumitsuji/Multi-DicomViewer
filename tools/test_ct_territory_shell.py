@@ -133,6 +133,13 @@ class Shell:
     def ct_tree_show(self, v, on, raise_tab=False):
         self.tree_shown.append(on)
 
+    # the CT in ONE pane here (two panes: test_ct_two_panes_modes)
+    def _viewer_series_uid(self, v):
+        return self.pane.shown_series_uid()
+
+    def _ct_other_in_territory(self, v, uid):
+        return False
+
 
 for n in NAMES:
     f = ns[n]

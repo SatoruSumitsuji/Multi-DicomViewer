@@ -3036,7 +3036,12 @@ class MainWindow(QMainWindow):
         if not series_uid:
             return False
         base = series_uid.split("#", 1)[0]
-        for p in self._shown_panes():
+        # the same CT in two panes (different modes side by side, user
+        # 2026-12-15): the ACTIVE one stays the one worked on
+        shown_now = self._shown_panes()
+        order = ([self._active] if self._active in shown_now else []) + [
+            p for p in shown_now if p is not self._active]
+        for p in order:
             try:
                 su = p.shown_series_uid() or ""
                 if su == series_uid or su.split("#", 1)[0] == base:
@@ -3302,6 +3307,8 @@ class MainWindow(QMainWindow):
                     su = ""
                 if not (su == ct_uid or su.split("#", 1)[0] == base):
                     m = None
+                elif not self._ct_split_terr_ok(v, ct_uid):
+                    m = None             # the same CT in another mode here
             try:
                 v.set_territory_mask(m, colors)
             except TypeError:                            # older viewer (no colors)
@@ -3335,6 +3342,8 @@ class MainWindow(QMainWindow):
                     su = ""
                 if not (su == ct_uid or su.split("#", 1)[0] == base):
                     continue
+                if not self._ct_split_terr_ok(v, ct_uid):
+                    continue             # the same CT in another mode here
             try:
                 v.set_lv_border_visible(bool(on))
             except Exception:                            # noqa: BLE001
@@ -3666,7 +3675,7 @@ class MainWindow(QMainWindow):
     def coronary_territory_summary(self, text: str) -> None:
         """Overlay the per-system territory summary (myocardium + LM/LAD/LCX/RCA)
         on the source CT's VR pane (bottom-right)."""
-        for v in self._coronary_source_viewers():
+        for v in self._coronary_source_viewers(territory=True):
             if hasattr(v, "set_territory_summary"):
                 try:
                     v.set_territory_summary(text or "")
@@ -3676,7 +3685,7 @@ class MainWindow(QMainWindow):
     def coronary_target_summary(self, text: str) -> None:
         """Overlay the per-target list (Target-1, Target-2, …) on the source CT's
         VR pane (bottom-left)."""
-        for v in self._coronary_source_viewers():
+        for v in self._coronary_source_viewers(territory=True):
             if hasattr(v, "set_target_summary"):
                 try:
                     v.set_target_summary(text or "")
@@ -3735,21 +3744,57 @@ class MainWindow(QMainWindow):
                 pass
 
     def _viewer_for_series(self, uid: str):
-        """The CT viewer currently showing series *uid* (base-UID match), or None."""
-        if not uid:
+        """The CT viewer currently showing series *uid* (base-UID match), or None.
+        The same CT in two panes (user 2026-12-15): the active pane's, else
+        one NOT in the Territory review (the lines are edited on the MPR),
+        else the first."""
+        pv = self._ct_viewers_of(uid)
+        if not pv:
             return None
+        for p, v in pv:
+            if p is self._active:
+                return v
+        for _p, v in pv:
+            if not getattr(v, "_territory_display", False):
+                return v
+        return pv[0][1]
+
+    # ---- the same CT in two panes, each its own mode (user 2026-12-15) -------
+    def _ct_viewers_of(self, uid: str) -> list:
+        """[(pane, viewer)] of every pane showing the CT *uid* (base-UID
+        match), in pane order."""
+        if not uid:
+            return []
         base = uid.split("#", 1)[0]
+        out = []
         for p in self._panes:
             try:
                 su = p.shown_series_uid() or ""
             except Exception:                            # noqa: BLE001
                 su = ""
-            if su == uid or su.split("#", 1)[0] == base:
+            if su and (su == uid or su.split("#", 1)[0] == base):
                 try:
-                    return p.current_viewer()
+                    v = p.current_viewer()
                 except Exception:                        # noqa: BLE001
-                    return None
-        return None
+                    v = None
+                if v is not None:
+                    out.append((p, v))
+        return out
+
+    def _ct_split_terr_ok(self, viewer, uid: str) -> bool:
+        """Territory / VR / 領域色 pushes for *viewer* (showing *uid*): with
+        the CT in ONE pane always; in two or more only the panes in the
+        Territory review — the others keep their own mode (CoronaryTree /
+        LV / 標準) untouched."""
+        pv = self._ct_viewers_of(uid)
+        if len(pv) < 2:
+            return True
+        return bool(getattr(viewer, "_territory_display", False))
+
+    def _ct_other_in_territory(self, viewer, uid: str) -> bool:
+        """Another pane shows the same CT in the Territory review."""
+        return any(v is not viewer and getattr(v, "_territory_display", False)
+                   for _p, v in self._ct_viewers_of(uid))
 
     def coronary_resume_edit(self, vid: str, state=None) -> None:
         """Right-click a saved CPR overlay line ▸ 編集(Resume): rebuild that vessel's
@@ -3872,13 +3917,18 @@ class MainWindow(QMainWindow):
                 pass
         self.coronary_overlay_refresh()
 
-    def _coronary_source_viewers(self):
+    def _coronary_source_viewers(self, territory: bool = False):
         """The CT viewer(s) showing the Coronary Tree's SOURCE volume (the ones
         the VR / overlays belong to). Falls back to every CT viewer when the source
-        UID is unknown (older files)."""
+        UID is unknown (older files). *territory*: for the VR / Territory
+        pushes — the same CT in two panes → only the ones in the review
+        (user 2026-12-15)."""
         w = getattr(self, "_corotree_win", None)
         ct_uid = getattr(w, "_ct_uid", "") if w is not None else ""
         base = ct_uid.split("#", 1)[0] if ct_uid else ""
+        if territory and ct_uid:
+            return [v for _p, v in self._ct_viewers_of(ct_uid)
+                    if self._ct_split_terr_ok(v, ct_uid)]
         out = []
         for p in self._panes:
             try:
@@ -3944,7 +3994,7 @@ class MainWindow(QMainWindow):
         hides ONLY the rendered volume while staying in VR mode and keeping the
         coronary tree drawn. Viewers without it (Windows/VTK) fall back to the
         full set_vr_on toggle."""
-        for v in self._coronary_source_viewers():
+        for v in self._coronary_source_viewers(territory=True):
             try:
                 if hasattr(v, "set_vr_image_visible"):
                     v.set_vr_image_visible(bool(on))
@@ -3964,7 +4014,7 @@ class MainWindow(QMainWindow):
     def coronary_vr_shown(self):
         """Coronary Tree ▸ Territory VR: True/False = whether its VR image is on
         screen on the source CT now; None = no source CT viewer."""
-        vs = [v for v in self._coronary_source_viewers()
+        vs = [v for v in self._coronary_source_viewers(territory=True)
               if hasattr(v, "territory_vr_shown")]
         if not vs:
             return None
@@ -3975,7 +4025,7 @@ class MainWindow(QMainWindow):
 
     def coronary_vr_shell(self, shell: bool) -> None:
         """Coronary Tree ▸ VR ▸ 内腔VR/シェルVR — switch the VR crop mode."""
-        for v in self._coronary_source_viewers():
+        for v in self._coronary_source_viewers(territory=True):
             if hasattr(v, "set_vr_shell"):
                 try:
                     v.set_vr_shell(bool(shell))
@@ -3984,7 +4034,7 @@ class MainWindow(QMainWindow):
 
     def coronary_vr_shell_mm(self, mm: float) -> None:
         """Coronary Tree ▸ VR ▸ シェルVR範囲 — outward shell thickness (mm)."""
-        for v in self._coronary_source_viewers():
+        for v in self._coronary_source_viewers(territory=True):
             if hasattr(v, "set_vr_shell_mm"):
                 try:
                     v.set_vr_shell_mm(float(mm))
@@ -4673,6 +4723,12 @@ class MainWindow(QMainWindow):
         """標準 / LV / CoronaryTreeモード: the 領域色 (territory tint) is hidden —
         the computed Territory itself is kept (Territoryモード shows it again)."""
         w = getattr(self, "_corotree_win", None)
+        if self._ct_other_in_territory(viewer,
+                                       self._viewer_series_uid(viewer)):
+            # the same CT in the review in another pane (user 2026-12-15):
+            # its 領域色 stays; only this pane's tint goes
+            self._ct_clear_own_tint(viewer)
+            return
         if w is not None and getattr(w, "_territory_on", False)                 and hasattr(w, "set_territory_color"):
             try:
                 w.set_territory_color(False)
@@ -4685,7 +4741,10 @@ class MainWindow(QMainWindow):
         FullLv only (apply_full_lv carries no apex), put the apex back so the LV
         stays editable."""
         w = getattr(self, "_corotree_win", None)
-        if w is not None and hasattr(w, "set_territory_color"):
+        if self._ct_other_in_territory(viewer,
+                                       self._viewer_series_uid(viewer)):
+            self._ct_clear_own_tint(viewer)      # the other pane keeps its
+        elif w is not None and hasattr(w, "set_territory_color"):
             try:
                 w.set_territory_color(False)
             except Exception:                            # noqa: BLE001
@@ -4700,6 +4759,15 @@ class MainWindow(QMainWindow):
                     viewer._lv_apply_apex_data(apex)
                 except Exception:                        # noqa: BLE001
                     pass
+
+    @staticmethod
+    def _ct_clear_own_tint(viewer) -> None:
+        """*viewer*'s own territory tint off (the dock's 領域色 kept)."""
+        if hasattr(viewer, "set_territory_mask"):
+            try:
+                viewer.set_territory_mask(None)
+            except Exception:                            # noqa: BLE001
+                pass
 
     # ---- Ao 基部点 (user 2026-12-02): kept with the CT's tree --------------
     def _viewer_series_uid(self, viewer) -> str:
@@ -6877,6 +6945,11 @@ class MainWindow(QMainWindow):
             return
         if getattr(v, "_territory_display", False):
             return                                       # already in a review
+        # the same CT already in another pane (user 2026-12-15: two panes,
+        # each its own mode — both went to the VR): this one opens plain
+        if any(p is not pane for p, _v in self._ct_viewers_of(
+                getattr(series, "series_uid", "") or "")):
+            return
         # A .FullLv DROP / mode-switch that is in flight for this CT wants the
         # EDITABLE LV screen, NOT the VR review — its own _poll_full_lv_edit handles
         # the overlays. Skip the VR resume here. Do NOT consume the mark: on Mac the
