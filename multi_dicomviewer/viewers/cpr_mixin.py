@@ -944,6 +944,9 @@ class CPRMixin:
             gp = self._cpr_gap_pts_left(m, ctrl)
             if gp:
                 out["gap_pts"] = gp
+            mp = self._cpr_man_pts_left(m, ctrl)
+            if mp:
+                out["manual_pts"] = mp           # 手動補正 (12-15)
             if m.get("_cpr_excl"):
                 out["territory_excluded"] = True
         for key in ("detail_name", "fix_name"):
@@ -998,6 +1001,9 @@ class CPRMixin:
             m["_cpr_manual"] = [list(map(float, q)) for q in data["ctrl_manual"]]
         if data.get("gap_pts"):
             m["_cpr_gap_pts"] = [list(map(float, q)) for q in data["gap_pts"]]
+        if data.get("manual_pts"):
+            m["_cpr_man_pts"] = [list(map(float, q))
+                                 for q in data["manual_pts"]]
         if data.get("territory_excluded"):
             m["_cpr_excl"] = True
         names = {k: data[k] for k in ("detail_name", "fix_name")
@@ -2049,6 +2055,12 @@ class CPRMixin:
                         or self._cpr_is_cpr_line(m))):
             return acts
         last = len(m["pts"]) - 1
+        if 0 <= vi < len(p3):                    # 手動補正 (user 2026-12-15)
+            man = vi in self._cpr_man_idx(m)
+            acts["_vi"] = int(vi)
+            acts["manual"] = menu.addAction(
+                t("手動補正を解除（Center Correction の対象に戻す）") if man
+                else t("手動補正（この点は Center Correction で補正しない）"))
         if vi not in (0, last):
             return acts
         a_s = menu.addAction(t("始点（現在）") if vi == 0 else t("始点にする"))
@@ -2059,7 +2071,13 @@ class CPRMixin:
         acts["start"], acts["end"] = a_s, a_e
         return acts
 
-    def _cpr_se_menu_run(self, chosen, acts, which, mi) -> bool:
+    def _cpr_se_menu_run(self, chosen, acts, which, mi, vi=None) -> bool:
+        if chosen is not None and acts and chosen is acts.get("manual"):
+            m = self._measures[which][mi]
+            k = acts.get("_vi") if vi is None else vi
+            if k is not None:
+                self._cpr_man_toggle(m, int(k), which)
+            return True
         if chosen is None or not acts or chosen not in (acts.get("start"),
                                                         acts.get("end")):
             return False
@@ -4132,6 +4150,231 @@ class CPRMixin:
             return None
         return shell.coronary_batch_extend(self)
 
+    # ---- Center Correction (user 2026-12-15) ------------------------------
+    # The 「中心点補正」 (Center Correction) button is an on / off switch
+    # (green = on, the default; remembered): on → every point set by hand
+    # — a Draw Line click, a Draw Point, the LMend — is put on its lumen
+    # centre when it is set (core.coronary_seedtrace.centre_click / the
+    # Draw Point run's centre_seed); off → as clicked. A point the user
+    # moves (dragged on the MPR or the short axis) or marks 「手動補正」 (its
+    # right-click) is a MANUAL point: never corrected afterwards, drawn
+    # with a cyan diamond (◇), kept in the .cpr.json ("manual_pts") —
+    # e.g. a big attenuation plaque whose middle is the true centre. The
+    # button's right-click still corrects the open line's points now (as
+    # the button did before; manual points stay).
+
+    _CC_STATE_KEY = "center_correction"
+    _CPR_MAN_RGB = (0, 225, 255)
+
+    def _cc_on(self) -> bool:
+        v = getattr(self, "_cc_state", None)
+        if v is None:
+            try:
+                from multi_dicomviewer.core import settings
+                v = bool(settings.load_ui_state(self._CC_STATE_KEY, True))
+            except Exception:                            # noqa: BLE001
+                v = True
+            self._cc_state = v
+        return bool(v)
+
+    def _cc_set(self, on: bool) -> None:
+        self._cc_state = bool(on)
+        try:
+            from multi_dicomviewer.core import settings
+            settings.save_ui_state(self._CC_STATE_KEY, bool(on))
+        except Exception:                                # noqa: BLE001
+            pass
+        self._cc_sync_btn()
+        try:
+            self._cpr_autotrack_hint(
+                t("Center Correction：オン（手で置く点を内腔の中心へ寄せます）")
+                if on else
+                t("Center Correction：オフ（クリックした位置のまま置きます）"))
+        except Exception:                                # noqa: BLE001
+            pass
+
+    def _cc_sync_btn(self) -> None:
+        b = getattr(self, "_cpr_recentre_btn", None)
+        if b is None:
+            return
+        try:
+            b.blockSignals(True)
+            b.setChecked(self._cc_on())
+            b.blockSignals(False)
+        except RuntimeError:
+            pass
+
+    def _cc_btn_setup(self, b) -> None:
+        """The 「中心点補正」 button as the Center Correction switch."""
+        from PyQt6.QtCore import Qt
+        b.setCheckable(True)
+        b.setChecked(self._cc_on())
+        b.setStyleSheet("QPushButton:checked{background:#2e8b57;color:white;}")
+        b.setHelpToolTip(t(
+            "Center Correction（中心点補正）：オン（緑）の間、手で置く点"
+            "（Draw Line のクリック・Draw Point・LMend）を置いたときに内腔の"
+            "中心へ寄せます。視線上で 250 HU（なければ 150 HU）を超える最も"
+            "長い区間の真ん中をとり、さらにその断面の内腔の中心へ寄せます"
+            "（最大 2 mm）。オフではクリックした位置のまま置きます。ドラッグで"
+            "動かした点・右クリックで「手動補正」にした点は手動補正点（水色の"
+            "ひし形）になり、以後補正しません。ボタンの右クリックで、短軸で"
+            "開いている線の点を今すぐ補正できます（手動補正点はそのまま）"))
+        b.toggled.connect(lambda on: self._cc_set(bool(on)))
+        try:
+            b.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            b.customContextMenuRequested.connect(
+                lambda pos, bb=b: self._cc_btn_menu(bb.mapToGlobal(pos)))
+        except Exception:                                # noqa: BLE001
+            pass
+
+    def _cc_btn_menu(self, gpos=None) -> None:
+        from PyQt6.QtWidgets import QMenu
+        menu = QMenu(self)
+        a1 = menu.addAction(t("開いている線の未補正点を今すぐ補正"))
+        a2 = menu.addAction(t("開いている線の全点を今すぐ補正"))
+        if gpos is None:
+            from PyQt6.QtGui import QCursor
+            gpos = QCursor.pos()
+        hit = menu.exec(gpos)
+        if hit is a1:
+            self._coro_recentre(all_pts=False)
+        elif hit is a2:
+            self._coro_recentre(all_pts=True)
+
+    def _cc_draw_line_on(self) -> bool:
+        """A Draw Line click is Center-Corrected now: the switch on and
+        Draw Line armed (CoronaryTree's CPR trace, not a plain polyline)."""
+        return (self._cc_on()
+                and bool(getattr(self, "_coronary_mpr_pending", False)))
+
+    def _cc_point(self, P, which=None):
+        """*P* (world mm) Center-Corrected when the switch is on (a click
+        on pane *which*: along its line of sight within its slab first),
+        else as it is."""
+        P = np.asarray(P, float).reshape(3)
+        if not self._cc_on():
+            return P
+        vol = getattr(self, "_vol", None)
+        dims = getattr(self, "_dims", None)
+        if vol is None or dims is None:
+            return P
+        n = None
+        depth = 0.5
+        if which in ("A", "B"):
+            try:
+                n = np.asarray(self._axes_for(which)[2], float)
+                th = float((getattr(self, "_thick", None) or {}).get(
+                    which, 0.0) or 0.0)
+                depth = max(0.5, 0.5 * th)
+            except Exception:                            # noqa: BLE001
+                n = None
+        try:
+            from multi_dicomviewer.core.coronary_seedtrace import (
+                centre_click)
+            return np.asarray(centre_click(
+                vol, tuple(float(d) for d in dims), P, n, depth), float)
+        except Exception:                                # noqa: BLE001
+            return P
+
+    # manual points: m["_cpr_man_pts"] = their positions (a point still
+    # there is manual; as the gap points)
+    @staticmethod
+    def _cpr_man_idx(m, p3=None, tol_mm: float = 0.05) -> list:
+        mp = (m or {}).get("_cpr_man_pts") or []
+        p3 = (m or {}).get("pts3d") if p3 is None else p3
+        if not mp or p3 is None or len(p3) == 0:
+            return []
+        try:
+            G = np.asarray(mp, float).reshape(-1, 3)
+            P = np.asarray(p3, float).reshape(-1, 3)
+        except (TypeError, ValueError):
+            return []
+        d = np.abs(P[:, None, :] - G[None, :, :]).max(axis=2)
+        return [int(k) for k in np.nonzero((d <= tol_mm).any(axis=1))[0]]
+
+    def _cpr_man_pts_left(self, m, ctrl=None) -> list:
+        """The manual points still on the line (for the .cpr.json)."""
+        p3 = ctrl if ctrl is not None else (m or {}).get("pts3d")
+        idx = self._cpr_man_idx(m, p3)
+        return [list(map(float, np.asarray(p3[k], float))) for k in idx]
+
+    def _cpr_man_set(self, m, P, on: bool = True, old=None) -> None:
+        """Point *P* of line *m* manual (on) / not; *old*: where it was
+        (its mark dropped)."""
+        if not isinstance(m, dict) or P is None:
+            return
+        P = [float(x) for x in np.asarray(P, float).reshape(3)]
+        keep = []
+        for q in m.get("_cpr_man_pts") or []:
+            try:
+                Q = np.asarray(q, float).reshape(3)
+            except (TypeError, ValueError):
+                continue
+            if float(np.abs(Q - np.asarray(P)).max()) <= 0.05:
+                continue
+            if old is not None and float(np.abs(
+                    Q - np.asarray(old, float).reshape(3)).max()) <= 0.05:
+                continue
+            keep.append([float(x) for x in Q])
+        if on:
+            keep.append(P)
+        m["_cpr_man_pts"] = keep
+
+    def _cpr_man_world_pts(self, key):
+        """Output-plane positions of the manual edit points on the CPR map
+        pane (drawn with a diamond)."""
+        c = self._cpr
+        if c is None or key != c.get("src"):
+            return []
+        m = self._cpr_src_measure()
+        if m is None:
+            return []
+        pts = m.get("pts") or []
+        return [pts[k] for k in self._cpr_man_idx(m) if k < len(pts)]
+
+    def _cpr_at_manual(self) -> bool:
+        """The short-axis sits on a manual edit point."""
+        if self._cpr is None:
+            return False
+        k = self._cpr_at_ctrl()
+        m = self._cpr_src_measure()
+        return k is not None and m is not None and k in self._cpr_man_idx(m)
+
+    def _cpr_man_menu_add(self, menu, k):
+        """The short-axis right-click on edit point *k*: 「手動補正」 /
+        「手動補正を解除」 (None between edit points)."""
+        if k is None:
+            return None
+        m = self._cpr_src_measure()
+        if m is None:
+            return None
+        menu.addSeparator()
+        man = int(k) in self._cpr_man_idx(m)
+        return menu.addAction(
+            t("手動補正を解除（Center Correction の対象に戻す）") if man
+            else t("手動補正（この点は Center Correction で補正しない）"))
+
+    def _cpr_man_toggle(self, m, vi, which=None) -> None:
+        """Right-click 「手動補正」 / 「手動補正を解除」 on edit point *vi*."""
+        p3 = (m or {}).get("pts3d") or []
+        if not (0 <= vi < len(p3)):
+            return
+        on = vi not in self._cpr_man_idx(m)
+        self._cpr_man_set(m, p3[vi], on)
+        try:
+            self._cpr_autotrack_hint(
+                t("この点を手動補正点にしました（以後 Center Correction で"
+                  "補正しません）。") if on else
+                t("この点の手動補正を解除しました。"))
+        except Exception:                                # noqa: BLE001
+            pass
+        try:
+            if which in ("A", "B"):
+                self._redraw_meas(which)
+            self._refresh()
+        except Exception:                                # noqa: BLE001
+            pass
+
     def _coro_recentre(self, all_pts=None):
         """「中心点補正」 (user 2026-12-01): the line open in the short-axis
         (a Draw confirmed with a right-click, not saved yet — or a line
@@ -4259,8 +4502,9 @@ class CPRMixin:
             return None
         # only the points not corrected yet (user 2026-12-05); Shift: all
         done = self._cpr_rc_flags(m)
-        todo = (list(range(len(p3))) if all_pts
-                else [k for k in range(len(p3)) if not done[k]])
+        man = set(self._cpr_man_idx(m))          # 手動補正: never (12-15)
+        todo = [k for k in range(len(p3))
+                if k not in man and (all_pts or not done[k])]
         skipped = len(p3) - len(todo)
         if not todo:
             self._cpr_autotrack_hint(t(
@@ -4630,7 +4874,7 @@ class CPRMixin:
                                else tuple(map(float, _a)))
                     except Exception:            # noqa: BLE001
                         _ao = None
-                    self._coro_lm_register()     # LADos / LCXos / Graft
+                    self._coro_lm_register()     # LMend / Graft
                     res = extend_vessel(self._vol, self._dims, p3,
                                         prm=manual_params(ctrl_mm=_sp,
                                                           ao_root=_ao,
@@ -6267,7 +6511,7 @@ class CPRMixin:
         btns = list(getattr(self, "_coro_ao_btns", []) or [])
         btns.append(b)
         self._coro_ao_btns = btns
-        # LADos / LCXos / Graft right of it (user 2026-12-14)
+        # LMend / Graft right of it (user 2026-12-14; LMend 12-15)
         b.lm_btns = self._coro_lm_make_btns(row)
         return b
 
@@ -6292,24 +6536,28 @@ class CPRMixin:
             b.setText(t("AortaRoute"))
             b.setStyleSheet(self._AO_BTN_SET if have else self._AO_BTN_PICK)
 
-    # ---- LADos / LCXos / Graft (user 2026-12-14) -------------------------
-    # Right of 「AortaRoute」: 「LADos」「LCXos」 (the LAD / LCX ostium, one
-    # point each; set again = moved) and 「Graft」 (a red ×, several): like
-    # AortaRoute — pressed (red), the centreline crossing put on the place,
-    # pressed again. Every Auto-Track stops on an ostium (its own group's:
-    # the line ends ON it) and never enters the graft side of an
-    # anastomosis near a × (core.cpr_autoextend.set_landmarks). Right-click
-    # on a mark → delete; Ctrl+Z undoes a Graft ×. Kept with the
-    # .corotree.json. Draw Point needs both ostia.
+    # ---- LMend / Graft (user 2026-12-14; LMend 12-15) --------------------
+    # Right of 「AortaRoute」: 「LMend」 (the LM's end = its bifurcation, one
+    # point; set again = moved; until 12-15 「LADos」「LCXos」, two points)
+    # and 「Graft」 (a red ×, several): like AortaRoute — pressed (red), the
+    # centreline crossing put on the place, pressed again. Set → the LM is
+    # traced from it toward the AoRoute点 and registered as 「LM」. 「No-LM」
+    # (no LM: LAD / LCX leave the aorta apart) instead of an LMend. Every
+    # Auto-Track of an LAD / LCX line stops ON the LMend (an RCA line just
+    # before it) and never enters the graft side of an anastomosis near a
+    # × (core.cpr_autoextend.set_landmarks). Right-click on a mark →
+    # delete; Ctrl+Z undoes a Graft ×. Kept with the .corotree.json and a
+    # Landmarks file each. Draw Point needs the LMend or No-LM.
 
-    _LM_KINDS = ("LAD", "LCX", "Graft")
-    _LM_LABEL = {"LAD": "LADos", "LCX": "LCXos", "Graft": "Graft"}
-    _LM_OS_RGB = {"LAD": (111, 168, 220), "LCX": (191, 144, 0)}
+    _LM_KINDS = ("LM", "Graft")
+    _LM_LABEL = {"LM": "LMend", "Graft": "Graft"}
+    _LM_OS_RGB = {"LM": (229, 57, 53)}
     _LM_GRAFT_RGB = (235, 40, 40)
     _LM_HIT_PX = 10.0
 
     def _coro_lm_get(self) -> dict:
-        """{"ostia": {"LAD": xyz, "LCX": xyz}, "grafts": [xyz]} of this CT."""
+        """{"ostia": {"LM": xyz}, "grafts": [xyz], "no_lm": bool} of this
+        CT (an old LADos / LCXos pair read as one LMend at its middle)."""
         shell = (self._ct_mode_shell() if hasattr(self, "_ct_mode_shell")
                  else None)
         d = None
@@ -6320,21 +6568,30 @@ class CPRMixin:
                 d = None
         if d is None:
             d = getattr(self, "_coro_lm_local", None) or {}
-        return {"ostia": {k: np.asarray(v, float).reshape(3).copy()
-                          for k, v in (d.get("ostia") or {}).items()},
+        from multi_dicomviewer.core.coronary_landmark_files import (
+            normalize_ostia)
+        ostia = normalize_ostia(d.get("ostia") or {})
+        return {"ostia": ostia,
                 "grafts": [np.asarray(p, float).reshape(3).copy()
-                           for p in d.get("grafts") or []]}
+                           for p in d.get("grafts") or []],
+                "no_lm": bool(d.get("no_lm")) and "LM" not in ostia}
 
-    def _coro_lm_put(self, ostia, grafts) -> None:
-        ostia = {k: np.asarray(v, float).reshape(3).copy()
-                 for k, v in (ostia or {}).items()}
+    def _coro_lm_put(self, ostia, grafts, no_lm=None) -> None:
+        from multi_dicomviewer.core.coronary_landmark_files import (
+            normalize_ostia)
+        ostia = normalize_ostia(ostia)
         grafts = [np.asarray(p, float).reshape(3).copy() for p in grafts or []]
-        self._coro_lm_local = {"ostia": ostia, "grafts": grafts}
+        if no_lm is None:                        # unchanged
+            no_lm = self._coro_lm_get().get("no_lm", False)
+        no_lm = bool(no_lm) and "LM" not in ostia
+        self._coro_lm_local = {"ostia": ostia, "grafts": grafts,
+                               "no_lm": no_lm}
         shell = (self._ct_mode_shell() if hasattr(self, "_ct_mode_shell")
                  else None)
         if shell is not None and hasattr(shell, "coronary_set_landmarks"):
             try:
-                shell.coronary_set_landmarks(self, ostia, grafts)
+                shell.coronary_set_landmarks(self, ostia, grafts,
+                                             no_lm=no_lm)
             except Exception:                            # noqa: BLE001
                 import traceback
                 traceback.print_exc()
@@ -6360,8 +6617,9 @@ class CPRMixin:
             pass
 
     def _coro_lm_ostia_ok(self) -> bool:
-        o = self._coro_lm_get()["ostia"]
-        return "LAD" in o and "LCX" in o
+        """The LMend set, or 「No-LM」 chosen."""
+        d = self._coro_lm_get()
+        return "LM" in d["ostia"] or bool(d.get("no_lm"))
 
     def _coro_lm_redraw(self) -> None:
         try:
@@ -6375,16 +6633,14 @@ class CPRMixin:
     def _coro_lm_make_btns(self, row) -> list:
         from multi_dicomviewer.ui.study_browser import FitButton
         tips = {
-            "LAD": t("LAD 入口部（LADos）を設定します。押して赤にし、センター"
-                     "ライン交点を LAD の入口部に合わせて、もう一度押します"
-                     "（設定し直すと移動）。Auto-Track（Draw Point・自動延長・"
-                     "Auto）は LAD の線をこの点で止め、他の線もここで止まります。"
-                     "右クリックで削除。"),
-            "LCX": t("LCX 入口部（LCXos）を設定します。押して赤にし、センター"
-                     "ライン交点を LCX の入口部に合わせて、もう一度押します"
-                     "（設定し直すと移動）。Auto-Track（Draw Point・自動延長・"
-                     "Auto）は LCX の線をこの点で止め、他の線もここで止まります。"
-                     "右クリックで削除。"),
+            "LM": t("LM の終点（LMend＝LAD と LCX の分岐部）を設定します。押して"
+                    "赤にし、センターライン交点を分岐部に合わせて、もう一度"
+                    "押します（設定し直すと移動）。設定すると、LMend から "
+                    "AoRoute点へ向かって Auto-Track で LM を描き、大動脈で"
+                    "止めて役割「LM」で登録します。Draw Point の LAD・LCX の"
+                    "線はこの点で止まり、役割 LAD・LCX で登録されます。LM が"
+                    "ない場合は、ボタンの右クリックで「No-LM」を選びます。"
+                    "画像上の点の右クリックで削除。"),
             "Graft": t("バイパス吻合部のグラフト側に赤い × を置きます（複数可）。"
                        "押して赤にし、センターライン交点をグラフト側に合わせて、"
                        "もう一度押します。Auto-Track は × の近く（2 mm）へ進まず、"
@@ -6400,8 +6656,11 @@ class CPRMixin:
             b.clicked.connect(lambda _=False, kk=k: self._coro_lm_btn_clicked(kk))
             self._coro_lm_btn_ctx(b, k)          # right-click: 非表示 / 表示
             from PyQt6.QtGui import QFontMetrics
-            b.setMinimumWidth(QFontMetrics(b.font()).horizontalAdvance(
-                t(self._LM_LABEL[k])) + 18)      # never elided (Mac)
+            fm = QFontMetrics(b.font())
+            labs = [t(self._LM_LABEL[k])] + ([t("No-LM")] if k == "LM"
+                                             else [])
+            b.setMinimumWidth(max(fm.horizontalAdvance(s) for s in labs)
+                              + 18)              # never elided (Mac)
             row.addWidget(b)
             out.append(b)
         allb = list(getattr(self, "_coro_lm_btns", []) or [])
@@ -6428,9 +6687,9 @@ class CPRMixin:
             msg = t("Graft：センターライン交点を吻合部のグラフト側に合わせて、"
                     "赤い「Graft」ボタンをもう一度押してください。")
         else:
-            msg = t("{os}：センターライン交点を {g} の入口部に合わせて、赤い"
-                    "「{os}」ボタンをもう一度押してください。",
-                    os=self._LM_LABEL[kind], g=kind)
+            msg = t("LMend：センターライン交点を LM の分岐部（LAD と LCX の"
+                    "分かれる所）に合わせて、赤い「LMend」ボタンをもう一度"
+                    "押してください。")
         try:
             self._cpr_autotrack_hint(msg)
         except Exception:                                # noqa: BLE001
@@ -6456,16 +6715,103 @@ class CPRMixin:
             msg = t("Graft × を設定しました（{n} 個）。Auto-Track は × の近くへ"
                     "進みません。", n=len(d["grafts"]))
         else:
+            P = self._cc_point(P)                # Center Correction (on)
             d["ostia"][kind] = P.copy()
             self._coro_lm_hidden_set().discard(kind)    # set = shown
-            self._coro_lm_put(d["ostia"], d["grafts"])
+            self._coro_lm_put(d["ostia"], d["grafts"], no_lm=False)
             self._coro_lm_save_file(kind, P)     # red → green: its file
             msg = t("{os} を設定しました。", os=self._LM_LABEL[kind])
         try:
             self._cpr_autotrack_hint(msg)
         except Exception:                                # noqa: BLE001
             pass
+        if kind == "LM":
+            from PyQt6.QtCore import QTimer
+            QTimer.singleShot(0, self._coro_lm_trace_lm)   # the LM line
         return True
+
+    def _coro_lm_trace_lm(self):
+        """The LMend just set: the LM traced from it toward the AoRoute点
+        (MainWindow.coronary_lm_trace) and registered as 「LM」."""
+        shell = (self._ct_mode_shell() if hasattr(self, "_ct_mode_shell")
+                 else None)
+        if shell is None or not hasattr(shell, "coronary_lm_trace"):
+            return None
+        P = self._coro_lm_get()["ostia"].get("LM")
+        if P is None:
+            return None
+        try:
+            return shell.coronary_lm_trace(self, P)
+        except Exception:                                # noqa: BLE001
+            import traceback
+            traceback.print_exc()
+            return None
+
+    # ---- CPR線設定 entry: AoRoute点 → LMend / No-LM (user 2026-12-15) ------
+    def _coro_entry_landmarks(self) -> None:
+        """CPR線設定 entered: the AoRoute点 first (as before), then the
+        LMend / No-LM question — each only when not set yet."""
+        if self._coro_ao_require():
+            self._coro_lmend_require()
+            return
+        if getattr(self, "_coro_ao_pick", False):
+            self._coro_ao_then = self._coro_lmend_require   # after AoRoute
+
+    def _coro_lmend_require(self) -> bool:
+        """The LMend or 「No-LM」 for this CT — when neither is set, a
+        window asks: 「LMend設定」 → the LMend button waits (red) for the
+        centreline crossing; 「No-LM」 → kept as No-LM (nothing waits).
+        True when one of them is set already."""
+        if getattr(self, "_mode", "3D") != "3D":
+            return self._coro_lm_ostia_ok()
+        if self._coro_lm_ostia_ok():
+            return True
+        if getattr(self, "_coro_lm_pick", None) == "LM":
+            return False                         # waiting already
+        from PyQt6.QtWidgets import QMessageBox
+        box = QMessageBox(QMessageBox.Icon.Question, t("LMend点"),
+                          t("LMがある場合はLMend点を設定してください。LMが"
+                            "ない場合にはNo-LMを選択してください"),
+                          QMessageBox.StandardButton.NoButton, self.window())
+        b_set = box.addButton(t("LMend設定"),
+                              QMessageBox.ButtonRole.AcceptRole)
+        b_no = box.addButton(t("No-LM"), QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(b_set)
+        self._coro_lm_box = box
+        try:
+            box.exec()
+        finally:
+            self._coro_lm_box = None
+        hit = box.clickedButton()
+        if hit is b_set:
+            self._coro_lm_btn_clicked("LM")      # red: waits for the place
+        elif hit is b_no:
+            self._coro_lm_set_no_lm(True)
+        return False
+
+    def _coro_lm_set_no_lm(self, on: bool) -> None:
+        """「No-LM」 on (the LMend removed, its file to _deleted; a NoLM
+        file written) / off."""
+        d = self._coro_lm_get()
+        if on:
+            had = d["ostia"].pop("LM", None) is not None
+            self._coro_lm_put(d["ostia"], d["grafts"], no_lm=True)
+            self._coro_lm_save_file("NoLM", None)
+            if had:
+                self._coro_lm_delete_file("LM")
+            msg = t("No-LM（LM なし）にしました。Draw Point を使えます。")
+        else:
+            self._coro_lm_put(d["ostia"], d["grafts"], no_lm=False)
+            self._coro_lm_delete_file("NoLM")
+            msg = t("No-LM を解除しました。")
+        try:
+            self._coronary_sync_ui()
+        except Exception:                                # noqa: BLE001
+            pass
+        try:
+            self._cpr_autotrack_hint(msg)
+        except Exception:                                # noqa: BLE001
+            pass
 
     def _coro_lm_undo_rec(self, op, P, idx) -> None:
         """A Graft × added / deleted → the viewer's Ctrl+Z / Ctrl+Y."""
@@ -6507,6 +6853,13 @@ class CPRMixin:
             k = self._LM_KINDS[i % len(self._LM_KINDS)]
             have = (bool(d["grafts"]) if k == "Graft"
                     else k in d["ostia"])
+            if k == "LM":                        # No-LM: green, so named
+                nolm = bool(d.get("no_lm")) and pick != "LM"
+                have = have or nolm
+                try:
+                    b.setText(t("No-LM") if nolm else t("LMend"))
+                except RuntimeError:
+                    pass
             try:
                 b.blockSignals(True)
                 b.setChecked(pick == k)
@@ -6541,7 +6894,7 @@ class CPRMixin:
         hs = self._coro_lm_hidden_set()
         hg = list(getattr(self, "_coro_lm_hidden_g", None) or [])
         out = []
-        for k in ("LAD", "LCX"):
+        for k in ("LM",):
             P = d["ostia"].get(k)
             if P is None or pick == k:           # 赤 = waiting: hidden
                 continue
@@ -6625,11 +6978,11 @@ class CPRMixin:
 
     # ---- 非表示 / one JSON file per point (user 2026-12-14) ---------------
     # Right-click on a mark → 「非表示」 (that one); right-click on the
-    # AortaRoute / LADos / LCXos / Graft button → all of that kind 非表示 /
+    # AortaRoute / LMend / Graft button → all of that kind 非表示 /
     # 表示. Only the drawing: every Auto-Track still uses them. A point set
     # again is shown. Each point is also kept as its own JSON file in
     # 「Landmarks」 beside the CT's CPR lines (core.coronary_landmark_files):
-    # AoRoute / LADos / LCXos when the button turns green, a Graft × when
+    # AoRoute / LMend (NoLM) when the button turns green, a Graft × when
     # placed; deleted → the file to _deleted. Dropped → the points back.
 
     def _coro_lm_hidden_set(self) -> set:
@@ -6663,8 +7016,8 @@ class CPRMixin:
             pass
 
     def _coro_lm_btn_menu(self, kind, gpos=None) -> None:
-        """Right-click on the AortaRoute / LADos / LCXos / Graft button:
-        that kind 非表示 / 表示 (the Graft ×s all at once)."""
+        """Right-click on the AortaRoute / LMend / Graft button: that kind
+        非表示 / 表示 (the Graft ×s all at once); on LMend also No-LM."""
         from PyQt6.QtWidgets import QMenu
         hidden = self._coro_lm_is_hidden(kind)
         if kind == "Graft":
@@ -6676,11 +7029,20 @@ class CPRMixin:
                    else t("{m} を非表示", m=nm))
         menu = QMenu(self)
         act = menu.addAction(txt)
+        a_nolm = None
+        if kind == "LM":                         # LMend ↔ No-LM (12-15)
+            nolm = bool(self._coro_lm_get().get("no_lm"))
+            a_nolm = menu.addAction(t("No-LM を解除") if nolm
+                                    else t("No-LM（LM なし）にする"))
+            a_nolm.setData(not nolm)
         if gpos is None:
             from PyQt6.QtGui import QCursor
             gpos = QCursor.pos()
-        if menu.exec(gpos) is act:
+        hit = menu.exec(gpos)
+        if hit is act:
             self._coro_lm_set_hidden(kind, not hidden)
+        elif a_nolm is not None and hit is a_nolm:
+            self._coro_lm_set_no_lm(bool(a_nolm.data()))
 
     def _coro_lm_set_hidden(self, kind, hide: bool) -> None:
         hs = self._coro_lm_hidden_set()
@@ -6957,16 +7319,14 @@ class CPRMixin:
             "ください）", g=g, n=n[g], a=n["LAD"], b=n["LCX"], c=n["RCA"]))
 
     def _seed_lm_ok(self) -> bool:
-        """Draw Point starts once LADos and LCXos are set (user 2026-12-14;
-        was: an LM line / 「No-LM Coronary」) — else a note says so."""
-        o = self._coro_lm_get()["ostia"]
-        miss = [self._LM_LABEL[k] for k in ("LAD", "LCX") if k not in o]
-        if not miss:
+        """Draw Point starts once the LMend is set or 「No-LM」 chosen (user
+        2026-12-15; 12-14: LADos and LCXos) — else a note says so."""
+        if self._coro_lm_ostia_ok():
             return True
-        msg = t("Draw Point を始める前に LADos と LCXos を設定してください"
-                "（未設定：{m}）。「LADos」「LCXos」ボタンを押して赤にし、"
-                "センターライン交点を入口部に合わせて、もう一度押します。",
-                m=" / ".join(miss))
+        msg = t("Draw Point を始める前に LMend を設定するか、No-LM を選んで"
+                "ください。「LMend」ボタンを押して赤にし、センターライン交点を"
+                "LM の分岐部に合わせて、もう一度押します（LM がない場合は"
+                "ボタンの右クリックで「No-LM」）。")
         try:
             self._seed_hint(msg)
         except Exception:                                # noqa: BLE001
@@ -6982,14 +7342,17 @@ class CPRMixin:
         b.setCheckable(True)
         b.setHelpToolTip(t(
             "Draw Point：右の LAD / LCX / RCA でグループを選び、冠動脈の上を"
-            "クリックして点を置きます（5 mm SlabMIP の視線上で最も HU 値が高い"
-            "点）。選んでいないグループの点は表示しません。始める前に LADos と "
-            "LCXos を設定します。"
+            "クリックして点を置きます。Center Correction がオンなら、点は"
+            "SlabMIP の視線上で 250 / 150 HU を超える最も長い区間の真ん中に"
+            "置かれ、内腔の中心へ寄せてから延ばします。置いた点にセンター"
+            "ライン交点が移り、画像の中央に表示されます。選んでいないグループ"
+            "の点は表示しません。始める前に LMend を設定（または No-LM）します。"
             "点はドラッグで移動、右クリックでグループ変更・削除、Ctrl+Z で"
             "取り消しです。置き終わったらもう一度押すと確認が出て、Yes で各点から内腔"
             "中心線を両方向に延ばします（置いた順に。既存の"
-            "中心線・大動脈・急に太くなる所で停止）。できた線は Coronary Tree "
-            "タブの血管リストに入るので、幹と親を設定してください"))
+            "中心線・大動脈・急に太くなる所・LMend で停止）。LMend で止まった "
+            "LAD・LCX の線は役割 LAD・LCX で登録されます。それ以外は Coronary "
+            "Tree タブの血管リストで幹と親を設定してください"))
         b.clicked.connect(lambda _=False: self._seed_btn_clicked())
         row.addWidget(b)
         self._cpr_pt_btn = b
@@ -7115,7 +7478,7 @@ class CPRMixin:
                                   "閉じてから Draw Point を押してください。"))
                 self._seed_sync()
                 return
-            if not self._seed_lm_ok():           # LADos + LCXos (12-14)
+            if not self._seed_lm_ok():           # LMend / No-LM (12-15)
                 return
             self._seed_state = "placing"
             self._seed_grps = self._seed_grps_get()  # (kept from before)
@@ -7274,6 +7637,10 @@ class CPRMixin:
         dims = getattr(self, "_dims", None)
         if P is None or vol is None or dims is None:
             return None
+        if not self._cc_on():
+            # Center Correction off (user 2026-12-15): the click as it is
+            # (still refused where there is no lumen)
+            return np.asarray(P, float) if self._seed_lumen_ok(P) else None
         try:
             _u, _v, n = self._axes_for(which)
             try:
@@ -7477,11 +7844,34 @@ class CPRMixin:
             pan = getattr(self, "_pan", None)
             if isinstance(pan, dict) and other in pan:
                 pan[other] = np.zeros(2)         # pygfx: no pan
+            # the clicked pane too: the point (= the new crossing) in its
+            # middle (user 2026-12-15) — its plane kept, the view panned
+            self._pan_pane_to(which, self._center)
             self._refresh()
         except Exception:                                # noqa: BLE001
             import traceback
             traceback.print_exc()
         return True
+
+    def _pan_pane_to(self, which, P) -> None:
+        """Pan pane *which* so world *P* (on its plane) is in its middle —
+        the plane and the zoom kept (VTK: the camera; pygfx: _pan)."""
+        try:
+            x, y = self._world3d_to_out(which, np.asarray(P, float))
+        except Exception:                                # noqa: BLE001
+            return
+        pan = getattr(self, "_pan", None)
+        if isinstance(pan, dict) and which in pan:
+            pan[which] = np.array([float(x), float(y)])  # pygfx
+            return
+        try:
+            cam = self.pane[which].ren.GetActiveCamera()     # VTK
+            _fx, _fy, fz = cam.GetFocalPoint()
+            _px, _py, pz = cam.GetPosition()
+            cam.SetFocalPoint(float(x), float(y), fz)
+            cam.SetPosition(float(x), float(y), pz)
+        except Exception:                                # noqa: BLE001
+            pass
 
     def _seed_mark_pts(self, key) -> list:
         """[(number, (x, y))] of the Draw Point points on pane *key* (its
@@ -8107,6 +8497,13 @@ class CPRMixin:
             return
         ci = self._cpr_drag
         self._cpr_drag = None
+        try:                                     # moved by hand → manual
+            m_ = self._cpr_src_measure()
+            p3_ = (m_ or {}).get("pts3d") or []
+            if m_ is not None and 0 <= ci < len(p3_):
+                self._cpr_man_set(m_, p3_[ci], True)
+        except Exception:                                # noqa: BLE001
+            pass
         self._cpr_rebuild()
         idxs = self._cpr_ctrl_indices()
         if 0 <= ci < len(idxs):

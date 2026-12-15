@@ -4730,16 +4730,17 @@ class MainWindow(QMainWindow):
         return w.set_ao_root(uid, P, ct_dir=meta.get("src_dir") or None,
                              series=meta or None)
 
-    # ---- LADos / LCXos / Graft (user 2026-12-14): kept with the tree -----
+    # ---- LMend / Graft (user 2026-12-14; LMend 12-15): kept with the tree
     def coronary_landmarks(self, viewer):
-        """{"ostia", "grafts"} of *viewer*'s CT, or None."""
+        """{"ostia", "grafts", "no_lm"} of *viewer*'s CT, or None."""
         w = getattr(self, "_corotree_win", None)
         uid = self._viewer_series_uid(viewer)
         if w is None or not uid or not hasattr(w, "landmarks_for_series"):
             return None
         return w.landmarks_for_series(uid)
 
-    def coronary_set_landmarks(self, viewer, ostia, grafts) -> bool:
+    def coronary_set_landmarks(self, viewer, ostia, grafts,
+                               no_lm=None) -> bool:
         """Keep *viewer*'s CT's ostia / Graft points with its tree (the
         Coronary Tree panel opened if needed)."""
         uid = self._viewer_series_uid(viewer)
@@ -4753,7 +4754,7 @@ class MainWindow(QMainWindow):
         meta = self.coronary_series_meta(uid) or {}
         w.set_landmarks(uid, ostia, grafts,
                         ct_dir=meta.get("src_dir") or None,
-                        series=meta or None)
+                        series=meta or None, no_lm=no_lm)
         return True
 
     def ct_tree_overlay_on(self, viewer):
@@ -5301,9 +5302,14 @@ class MainWindow(QMainWindow):
                         k=int(i) + 1, n=n) + (
                         "" if mm is None else f" {float(mm):.0f} mm"))
                 if hasattr(viewer, "_coro_lm_register"):
-                    viewer._coro_lm_register()   # LADos / LCXos / Graft
+                    viewer._coro_lm_register()   # LMend / Graft
+                from multi_dicomviewer.core.coronary_seedtrace import (
+                    SeedTraceParams)
+                cc = (bool(viewer._cc_on()) if hasattr(viewer, "_cc_on")
+                      else True)                 # Center Correction (12-15)
                 res = trace_from_seeds(vol, dims, seeds, ao_root=ao,
                                        lines=lines, epi=epi,
+                                       prm=SeedTraceParams(centre=cc),
                                        progress=prog, cancel=pg.cancelled,
                                        groups=groups)
         except Exception as exc:                         # noqa: BLE001
@@ -5319,8 +5325,15 @@ class MainWindow(QMainWindow):
             show_result(self, t("Draw Point：線を作れませんでした（点が既存の線の"
                                 "上にある、または内腔がありません）。"), ok=False)
             return None
+        lm_end = None
+        try:
+            if hasattr(viewer, "_coro_lm_get"):
+                lm_end = viewer._coro_lm_get()["ostia"].get("LM")
+        except Exception:                                # noqa: BLE001
+            lm_end = None
         out = w.install_seed_lines(res.lines, folder, series=series,
-                                   src_dir=src_dir, groups=groups)
+                                   src_dir=src_dir, groups=groups,
+                                   lm_end=lm_end)
         try:
             import json
             rec = {"format": "MDV-DrawPoint-log", "stop": res.stop,
@@ -5357,6 +5370,85 @@ class MainWindow(QMainWindow):
         if res.stop == "time":
             txt += "\n" + t("（時間の上限に達したため、残りの点は計算していません）")
         show_result(self, txt)
+        return out
+
+    def coronary_lm_trace(self, viewer, lm_end):
+        """The LMend set (user 2026-12-15): the LM traced from it toward the
+        AoRoute点 (core.coronary_seedtrace.trace_lm — stops at the aorta,
+        then on to the ostium) and registered in the tree as the role
+        「LM」 (CoronaryTreeWindow.install_lm_line). The result dict, or
+        None (no line: a note says to draw it with Draw Line; the LMend
+        stays)."""
+        import numpy as np
+
+        from multi_dicomviewer.core.coronary_seedtrace import trace_lm
+        from multi_dicomviewer.ui.autotrack_progress import (
+            AutoTrackProgress, show_result)
+        vol = getattr(viewer, "_vol", None)
+        dims = getattr(viewer, "_dims", None)
+        ao = viewer._coro_ao_root() if hasattr(viewer, "_coro_ao_root") \
+            else None
+        if vol is None or dims is None or lm_end is None or ao is None:
+            return None
+        w = self._open_coronary_tree()
+        if w is None:
+            return None
+        pane = self._pane_of_viewer(viewer)
+        uid = (pane.shown_series_uid() or "") if pane is not None else ""
+        series = (viewer._lv_series_meta()
+                  if hasattr(viewer, "_lv_series_meta") else {}) or {}
+        src_dir = (viewer._lv_series_dir()
+                   if hasattr(viewer, "_lv_series_dir") else "") or ""
+        u = w.uid_for_series(uid) if (uid and hasattr(w, "uid_for_series")) \
+            else ""
+        w._use_uid(u or series.get("series_uid", "") or uid,
+                   ct_dir=src_dir, series=series)
+        base = self._viewer_next_dir(viewer)
+        if not base and hasattr(viewer, "_cpr_next_pick_dir"):
+            base = viewer._cpr_next_pick_dir()
+        if not base:
+            return None
+        if hasattr(viewer, "_coro_lm_register"):
+            viewer._coro_lm_register()           # the LMend for the tracer
+        try:
+            panes = getattr(viewer, "pane", None) or {}
+            anchor = ([panes[k].canvas for k in ("A", "B") if k in panes]
+                      or viewer)
+            with AutoTrackProgress(self, name=t("LM"), anchor=anchor) as pg:
+                res = trace_lm(vol, dims, np.asarray(lm_end, float),
+                               np.asarray(ao, float), cancel=pg.cancelled)
+        except Exception as exc:                         # noqa: BLE001
+            traceback.print_exc()
+            show_result(self, t("LM の自動作成でエラーが発生しました: {e}",
+                                e=f"{type(exc).__name__}: {exc}"), ok=False)
+            return None
+        if res.ctrl is None:
+            show_result(self, t("LM を自動で作れませんでした（LMend から大動脈"
+                                "まで内腔を追えませんでした）。LM は Draw Line で"
+                                "引いてください（LMend はそのままです）。"),
+                        ok=False)
+            return None
+        out = w.install_lm_line(res.ctrl, base, series=series,
+                                src_dir=src_dir)
+        self.coronary_overlay_refresh()
+        self.refresh_ct_mode_bars()
+        L = float(np.sum(np.linalg.norm(np.diff(res.ctrl, axis=0), axis=1)))
+        msg = t("LM を作成し、役割「LM」で登録しました（{mm:.1f} mm）。",
+                mm=L)
+        if out.get("demoted"):
+            msg += " " + t("以前の LM 線は役割を「枝」に戻しました（不要なら"
+                           "削除してください）。")
+        if res.stop != "aorta":
+            msg += " " + t("大動脈の手前で止まりました。LM の近位を確認して"
+                           "ください。")
+        try:
+            viewer._cpr_autotrack_hint(msg)
+        except Exception:                                # noqa: BLE001
+            pass
+        try:
+            self.statusBar().showMessage(msg, 8000)
+        except Exception:                                # noqa: BLE001
+            pass
         return out
 
     def coronary_batch_extend(self, viewer, mode: str = "one"):
@@ -6746,7 +6838,7 @@ class MainWindow(QMainWindow):
             data.get("format") == "MDV-CPR" or data.get("type") == "cpr")
 
     def _open_landmark_files(self, paths: list) -> int:
-        """AoRoute / LADos / LCXos / Graft point files (user 2026-12-14) →
+        """AoRoute / LMend / NoLM / Graft point files (user 2026-12-14) →
         each point back on the CT of its series UID (kept with its tree;
         a CT shown now draws them at once). The number of points read."""
         from multi_dicomviewer.core import coronary_landmark_files as lmf
@@ -6769,12 +6861,13 @@ class MainWindow(QMainWindow):
                    if hasattr(w, "landmarks_for_series") else None) or {}
             ao, ostia, grafts = lmf.merge(rs, cur.get("ostia"),
                                           cur.get("grafts"))
+            no_lm = lmf.no_lm_of(rs, cur.get("no_lm", False))
             kw = dict(ct_dir=meta.get("src_dir") or None,
                       series=meta or None)
             if ao is not None and hasattr(w, "set_ao_root"):
                 w.set_ao_root(uid, ao, **kw)
             if hasattr(w, "set_landmarks"):
-                w.set_landmarks(uid, ostia, grafts, **kw)
+                w.set_landmarks(uid, ostia, grafts, no_lm=no_lm, **kw)
             n += len(rs)
         for p in self._panes:                    # the CT shown: drawn now
             try:
@@ -6792,7 +6885,7 @@ class MainWindow(QMainWindow):
             pass
         try:
             self.statusBar().showMessage(t(
-                "{n} 個の点（AoRoute / LADos / LCXos / Graft）を読み込みました。",
+                "{n} 個の点（AoRoute / LMend / Graft）を読み込みました。",
                 n=n), 6000)
         except Exception:                                # noqa: BLE001
             pass
@@ -9781,7 +9874,7 @@ class MainWindow(QMainWindow):
         if cpr_files:
             self._open_cpr_files(cpr_files)
         paths = [p for p in paths if p not in cpr_files]
-        # Peel off AoRoute / LADos / LCXos / Graft point files (user
+        # Peel off AoRoute / LMend / Graft point files (user
         # 2026-12-14) → the points back on their CT (by series UID).
         from multi_dicomviewer.core.coronary_landmark_files import (
             is_landmark_json)

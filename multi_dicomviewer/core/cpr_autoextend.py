@@ -220,10 +220,12 @@ class ExtendParams:
     island_min_r_mm: float = 0.3
     island_max_r_mm: float = 2.0
     island_max_deg: float = 60.0
-    # LANDMARKS (user 2026-12-14; set with the LADos / LCXos / Graft
-    # buttons, registered per CT volume — set_landmarks): an ostium a
-    # step comes within ostium_mm of ends the line ("ostium") — ON it
-    # when it is the line's own *group*'s (or the group is not known),
+    # LANDMARKS (user 2026-12-14; set with the LMend / Graft buttons
+    # (LADos / LCXos until 12-15), registered per CT volume —
+    # set_landmarks): an ostium a step comes within ostium_mm of ends
+    # the line ("ostium") — ON it when it is the line's own *group*'s
+    # (the LMend: LAD / LCX / LM; coronary_landmark_files.ostium_owned;
+    # or the group is not known),
     # just before it when another group's; not one within
     # ostium_skip_mm behind where the trace starts; a Graft
     # point: the trace never goes within block_mm of it (the graft side
@@ -331,7 +333,7 @@ _LANDMARKS: dict = {}
 
 
 def set_landmarks(vol, ostia=None, blocks=()) -> None:
-    """The ostia ({"LAD": xyz, "LCX": xyz}, world mm) and the Graft
+    """The ostia ({"LM": xyz} = the LMend, world mm) and the Graft
     block points
     of the CT *vol* (the viewer's volume array): every Auto-Track on it
     (Draw Point, 自動延長, the tree's Auto) stops at an ostium and never
@@ -1438,7 +1440,9 @@ class _Tracer:
                     rec["event"] = "ostium"
                     rec["ostium"] = [g_] + [float(x) for x in O]
                     self.log.append(rec)
-                    if prm.group and g_ != prm.group:
+                    from multi_dicomviewer.core.coronary_landmark_files \
+                        import ostium_owned
+                    if prm.group and not ostium_owned(g_, prm.group):
                         break                    # another's: before it
                     seg = float(np.linalg.norm(O - P))
                     length += seg

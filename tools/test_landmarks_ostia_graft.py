@@ -137,19 +137,25 @@ check("× on the graft limb: the native limb is followed",
 
 # ---- the tree keeps them -----------------------------------------------------
 tr = CoronaryTree()
-tr.ostia = {"LAD": np.array([1.0, 2, 3]), "LCX": np.array([4.0, 5, 6])}
+tr.ostia = {"LM": np.array([4.0, 5, 6])}         # the LMend (12-15)
 tr.grafts = [np.array([7.0, 8, 9])]
 d = tr.to_json()
 t2 = CoronaryTree.from_json(d)
-check("corotree JSON: ostia / graft_blocks round-trip",
-      set(t2.ostia) == {"LAD", "LCX"}
-      and np.allclose(t2.ostia["LCX"], [4, 5, 6])
+check("corotree JSON: ostia (LMend) / graft_blocks round-trip",
+      set(t2.ostia) == {"LM"}
+      and np.allclose(t2.ostia["LM"], [4, 5, 6])
       and len(t2.grafts) == 1 and np.allclose(t2.grafts[0], [7, 8, 9]),
       d.get("ostia"))
+d_old = dict(d)
+d_old["ostia"] = {"LAD": [1.0, 2, 3], "LCX": [5.0, 6, 7]}
+t_old = CoronaryTree.from_json(d_old)
+check("… an older file's LADos / LCXos → one LMend at their middle",
+      set(t_old.ostia) == {"LM"}
+      and np.allclose(t_old.ostia["LM"], [3, 4, 5]), t_old.ostia)
 t3 = CoronaryTree()
 t3.carry_marks(tr)
 check("carry_marks: kept on a new tree",
-      "LAD" in t3.ostia and len(t3.grafts) == 1)
+      "LM" in t3.ostia and len(t3.grafts) == 1)
 check("no marks: not written", "ostia" not in CoronaryTree().to_json()
       and "graft_blocks" not in CoronaryTree().to_json())
 

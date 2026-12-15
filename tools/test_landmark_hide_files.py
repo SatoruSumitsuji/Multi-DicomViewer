@@ -1,15 +1,16 @@
-"""AoRoute / LADos / LCXos / Graft (user 2026-12-14): 非表示 and one JSON file
-per point.
+"""AoRoute / LMend / Graft (user 2026-12-14; LMend 12-15, was LADos /
+LCXos): 非表示 and one JSON file per point.
 
 * right-click on a mark → 「削除」「非表示」 (that one); right-click on the
-  AortaRoute / LADos / LCXos / Graft button → that kind 非表示 / 表示 (the
-  Graft ×s all at once); only the drawing — Auto-Track still uses them;
-  a point set again is shown
+  AortaRoute / LMend / Graft button → that kind 非表示 / 表示 (the
+  Graft ×s all at once; on LMend also No-LM); only the drawing —
+  Auto-Track still uses them; a point set again is shown
 * each point its own JSON file in 「Landmarks」 beside the CT's CPR lines:
-  AoRoute / LADos / LCXos when the button turns green (set again → the old
+  AoRoute / LMend when the button turns green (set again → the old
   file to _deleted), a Graft × each time it is placed; deleted / undone →
   _deleted, redone → written again
-* the files (or the folder) dropped → the points back on their CT
+* the files (or the folder) dropped → the points back on their CT; old
+  LADos / LCXos files → one LMend at their middle
 
 Synthetic CT, fake HOME, no real dialogs / menus. VTK, else pygfx.
 
@@ -83,19 +84,19 @@ def names(d):
 F = os.path.join(HOME, "core", lmf.FOLDER_NAME)
 SER = {"series_uid": "lm-uid", "series_number": "3", "date": "20260101",
        "patient": "NOT-KEPT"}
-p1 = lmf.save_point(F, "LADos", [1, 2, 3], SER)
+p1 = lmf.save_point(F, "LMend", [1, 2, 3], SER)
 r1 = lmf.read_file(p1)
-check("core: LADos.json written (format, kind, point, series UID)",
-      os.path.basename(p1) == "LADos.json" and r1 is not None
-      and r1["kind"] == "LADos" and np.allclose(r1["point_mm"], [1, 2, 3])
+check("core: LMend.json written (format, kind, point, series UID)",
+      os.path.basename(p1) == "LMend.json" and r1 is not None
+      and r1["kind"] == "LMend" and np.allclose(r1["point_mm"], [1, 2, 3])
       and r1["series"]["series_uid"] == "lm-uid")
 check("… no patient name in it",
       "NOT-KEPT" not in open(p1, encoding="utf-8").read())
-p2 = lmf.save_point(F, "LADos", [4, 5, 6], SER)
+p2 = lmf.save_point(F, "LMend", [4, 5, 6], SER)
 D = os.path.join(F, lmf.DELETED_DIR_NAME)
-check("core: set again → one LADos.json (the new point), the old in _deleted",
+check("core: set again → one LMend.json (the new point), the old in _deleted",
       p2 == p1 and np.allclose(lmf.read_file(p1)["point_mm"], [4, 5, 6])
-      and len(names(D)) == 1 and names(D)[0].startswith("LADos_"))
+      and len(names(D)) == 1 and names(D)[0].startswith("LMend_"))
 g1 = lmf.save_point(F, "Graft", [7, 7, 7], SER)
 g2 = lmf.save_point(F, "Graft", [8, 8, 8], SER)
 check("core: each Graft × its own file", g1 != g2 and os.path.isfile(g1)
@@ -105,11 +106,11 @@ check("core: a Graft deleted → only its file to _deleted",
       len(mv) == 1 and not os.path.exists(g2) and os.path.isfile(g1))
 check("core: the folder read (not _deleted)",
       sorted(os.path.basename(p) for p in lmf.folder_files(F))
-      == sorted(["LADos.json", os.path.basename(g1)]))
+      == sorted(["LMend.json", os.path.basename(g1)]))
 ao, os_, gr = lmf.merge([lmf.read_file(p) for p in lmf.folder_files(F)],
                         grafts=[np.array([7.0, 7.0, 7.0])])
 check("core: merged — the ostium, the Graft not doubled",
-      ao is None and np.allclose(os_["LAD"], [4, 5, 6]) and len(gr) == 1)
+      ao is None and np.allclose(os_["LM"], [4, 5, 6]) and len(gr) == 1)
 
 # ---- a CT viewer -----------------------------------------------------------
 H = 0.5
@@ -130,6 +131,7 @@ v._ct_current_mode = lambda: "coronary"
 v._ct_mode_shell = lambda: SimpleNamespace()     # points kept locally
 v._coronary_mode = True
 v._coronary_sync_ui()
+v._cc_set(False)            # Center Correction off: points as set here
 CPR = os.path.join(HOME, "cpr")
 os.makedirs(CPR, exist_ok=True)
 v._cpr_next_dirs = {v._cpr_series_uid(): CPR}
@@ -137,12 +139,12 @@ LM = os.path.join(CPR, lmf.FOLDER_NAME)
 check("the Landmarks folder: in the CPR lines' folder",
       v._coro_lm_file_dir() == LM, v._coro_lm_file_dir())
 ao_b = v._coro_ao_btn2
-lad_b, lcx_b, gr_b = ao_b.lm_btns
+lm_b, gr_b = ao_b.lm_btns
 from PyQt6.QtCore import Qt  # noqa: E402
 
-check("the 4 buttons take a right-click (their own menu)",
+check("the 3 buttons take a right-click (their own menu)",
       all(b.contextMenuPolicy() == Qt.ContextMenuPolicy.CustomContextMenu
-          for b in (ao_b, lad_b, lcx_b, gr_b)))
+          for b in (ao_b, lm_b, gr_b)))
 
 A, B, C1, C2 = (np.array(p, float) for p in
                 ([20, 20, 15], [17, 18, 15], [22, 18, 15], [19, 22, 15]))
@@ -153,22 +155,19 @@ check("AoRoute set (red → green): AoRoute.json written",
       and np.allclose(lmf.read_file(os.path.join(LM, "AoRoute.json"))
                       ["point_mm"], A))
 v._center = B.copy()
-lad_b.click()
-lad_b.click()                                    # red → set → green
-check("LADos set: LADos.json written",
-      np.allclose(lmf.read_file(os.path.join(LM, "LADos.json"))
+lm_b.click()
+lm_b.click()                                     # red → set → green
+check("LMend set: LMend.json written",
+      np.allclose(lmf.read_file(os.path.join(LM, "LMend.json"))
                   ["point_mm"], B))
 v._center = B + 1.0
-lad_b.click()
-lad_b.click()
-check("LADos set again: the new point, the old file in _deleted",
-      np.allclose(lmf.read_file(os.path.join(LM, "LADos.json"))
+lm_b.click()
+lm_b.click()
+check("LMend set again: the new point, the old file in _deleted",
+      np.allclose(lmf.read_file(os.path.join(LM, "LMend.json"))
                   ["point_mm"], B + 1.0)
-      and any(n.startswith("LADos_")
+      and any(n.startswith("LMend_")
               for n in names(os.path.join(LM, "_deleted"))))
-v._center = B - 1.0
-lcx_b.click()
-lcx_b.click()
 for P in (C1, C2):
     v._center = P.copy()
     gr_b.click()
@@ -182,8 +181,8 @@ def kinds(key="B"):
 
 
 k0 = kinds()
-check("marks drawn: LADos, LCXos, 2 Graft ×",
-      k0 == [("Graft", 0), ("Graft", 1), ("LAD", 0), ("LCX", 0)], k0)
+check("marks drawn: LMend, 2 Graft ×",
+      k0 == [("Graft", 0), ("Graft", 1), ("LM", 0)], k0)
 
 # ---- 非表示 ------------------------------------------------------------------
 MENU["pick"] = 1                                 # 「非表示」
@@ -192,7 +191,7 @@ check("mark menu: 「削除」「非表示」",
       MENU["texts"] == [t("{m} を削除", m=t("Graft ×")),
                         t("{m} を非表示", m=t("Graft ×"))], MENU["texts"])
 check("… 非表示 on a Graft ×: that one hidden, the other drawn",
-      kinds() == [("Graft", 1), ("LAD", 0), ("LCX", 0)], kinds())
+      kinds() == [("Graft", 1), ("LM", 0)], kinds())
 from multi_dicomviewer.core.cpr_autoextend import landmarks_for  # noqa: E402
 
 v._coro_lm_register()
@@ -200,13 +199,14 @@ _os_now, _bl_now = landmarks_for(v._vol)
 check("… still used by Auto-Track (both × registered)",
       len(_bl_now) == 2, _bl_now)
 MENU["pick"] = 1
-v._coro_lm_menu("B", ("LAD", 0), 10, 10)
-check("… 非表示 on LADos: hidden", ("LAD", 0) not in kinds())
+v._coro_lm_menu("B", ("LM", 0), 10, 10)
+check("… 非表示 on LMend: hidden", ("LM", 0) not in kinds())
 MENU["pick"] = 0
-v._coro_lm_btn_menu("LAD")
-check("LADos button right-click: 「LADos を表示」 → shown",
-      MENU["texts"] == [t("{m} を表示", m="LADos")]
-      and ("LAD", 0) in kinds(), MENU["texts"])
+v._coro_lm_btn_menu("LM")
+check("LMend button right-click: 「LMend を表示」(+ No-LM) → shown",
+      MENU["texts"] == [t("{m} を表示", m="LMend"),
+                        t("No-LM（LM なし）にする")]
+      and ("LM", 0) in kinds(), MENU["texts"])
 v._coro_lm_btn_menu("Graft")
 check("Graft button right-click: 「Graft × をすべて非表示」 → all hidden",
       MENU["texts"] == [t("Graft × をすべて非表示")]
@@ -216,12 +216,12 @@ check("… again: 「Graft × をすべて表示」 → all shown (the single on
       MENU["texts"] == [t("Graft × をすべて表示")]
       and [x for x in kinds() if x[0] == "Graft"]
       == [("Graft", 0), ("Graft", 1)], MENU["texts"])
-v._coro_lm_btn_menu("LCX")
-check("LCXos button right-click → hidden", ("LCX", 0) not in kinds())
+v._coro_lm_btn_menu("LM")
+check("LMend button right-click → hidden", ("LM", 0) not in kinds())
 v._center = B - 2.0
-lcx_b.click()
-lcx_b.click()
-check("… set again: shown", ("LCX", 0) in kinds())
+lm_b.click()
+lm_b.click()
+check("… set again: shown", ("LM", 0) in kinds())
 check("AoRoute + drawn", v._coro_ao_mark_pt("B") is not None)
 v._coro_lm_btn_menu("AoRoute")
 check("AortaRoute button right-click: 「AoRoute を非表示」 → the + hidden",
@@ -250,9 +250,9 @@ if undo is not None and redo is not None:
     gfiles = [n for n in names(LM) if n.startswith("Graft_")]
     check("Ctrl+Y: to _deleted again (1)", len(gfiles) == 1, gfiles)
 MENU["pick"] = 0
-v._coro_lm_menu("B", ("LAD", 0), 10, 10)
-check("LADos deleted: LADos.json to _deleted",
-      not os.path.exists(os.path.join(LM, "LADos.json")))
+v._coro_lm_menu("B", ("LM", 0), 10, 10)
+check("LMend deleted: LMend.json to _deleted",
+      not os.path.exists(os.path.join(LM, "LMend.json")))
 
 # ---- dropped back -----------------------------------------------------------
 from multi_dicomviewer.ui.main_window import MainWindow  # noqa: E402
@@ -271,19 +271,30 @@ lmf.delete_point(SRC, "Graft", [36, 35, 30])     # in _deleted: not read
 n = m._open_landmark_files([pa, pl, pc, pg])
 w = m._corotree_win
 got = w.landmarks_for_series("drop-uid") if w is not None else None
-check("the files dropped: the points back (AoRoute, LADos, LCXos, Graft)",
-      n == 4 and got is not None
-      and np.allclose(got["ostia"]["LAD"], [31, 30, 30])
-      and np.allclose(got["ostia"]["LCX"], [29, 30, 30])
+check("the files dropped: the points back (AoRoute, Graft; old LADos + "
+      "LCXos → one LMend at their middle)",
+      n == 4 and got is not None and set(got["ostia"]) == {"LM"}
+      and np.allclose(got["ostia"]["LM"], [30, 30, 30])
       and len(got["grafts"]) == 1
       and np.allclose(w.ao_root_for_series("drop-uid"), [30, 30, 30]),
       (n, got))
 m._open_landmark_files([pg])
 got = w.landmarks_for_series("drop-uid")
 check("… dropped again: the Graft × not doubled", len(got["grafts"]) == 1)
+pn = lmf.save_point(SRC, "NoLM", None, SER2)
+m._open_landmark_files([pn])
+got = w.landmarks_for_series("drop-uid")
+check("a NoLM file dropped: No-LM, no LMend",
+      got["no_lm"] and "LM" not in got["ostia"], got)
+pe = lmf.save_point(SRC, "LMend", [32, 30, 30], SER2)
+m._open_landmark_files([pe])
+got = w.landmarks_for_series("drop-uid")
+check("an LMend file dropped: the LMend, No-LM off",
+      not got["no_lm"] and np.allclose(got["ostia"]["LM"], [32, 30, 30]),
+      got)
 SER3 = {"series_uid": "folder-uid"}
 FD = os.path.join(HOME, "case", lmf.FOLDER_NAME)
-lmf.save_point(FD, "LADos", [11, 12, 13], SER3)
+lmf.save_point(FD, "LMend", [11, 12, 13], SER3)
 lmf.save_point(FD, "Graft", [14, 15, 16], SER3)
 lmf.save_point(FD, "Graft", [17, 15, 16], SER3)
 lmf.delete_point(FD, "Graft", [17, 15, 16])
@@ -292,7 +303,7 @@ m._start_import = lambda *a, **k: called.append(a)   # (no DICOM scan)
 m._load_paths([FD])
 got = w.landmarks_for_series("folder-uid")
 check("the Landmarks folder dropped: its points back (_deleted not read)",
-      got is not None and np.allclose(got["ostia"]["LAD"], [11, 12, 13])
+      got is not None and np.allclose(got["ostia"]["LM"], [11, 12, 13])
       and len(got["grafts"]) == 1, got)
 src = (ROOT / "multi_dicomviewer/ui/main_window.py").read_text("utf-8")
 check("a folder of point files only is not DICOM-scanned",

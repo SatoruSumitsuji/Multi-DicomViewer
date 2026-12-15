@@ -84,9 +84,11 @@ v._coronary_sync_ui()
 tip = v._cpr_recentre_btn.toolTip() + (
     getattr(v._cpr_recentre_btn, "_help_tip", "") or "")
 src_txt = (ROOT / "multi_dicomviewer/viewers/ct_viewer.py").read_text("utf-8")
-check("tooltip: クリックで未補正点を補正、Shift+クリックで…全点補正",
-      "クリックで未補正点を補正、Shift+クリックで補正済み点も含め全点補正"
-      in src_txt and "Shift" in (tip or "Shift"))
+mix_txt = (ROOT / "multi_dicomviewer/viewers/cpr_mixin.py").read_text("utf-8")
+check("right-click menu (12-15): 未補正点 / 全点 を今すぐ補正",
+      "開いている線の未補正点を今すぐ補正" in mix_txt
+      and "開いている線の全点を今すぐ補正" in mix_txt
+      and "self._coro_recentre(all_pts=True)" in mix_txt)
 
 shown = []
 _hint = v._cpr_autotrack_hint
@@ -229,7 +231,8 @@ check("shell: the overlay leaves that vessel out",
 for name in ("ct_viewer.py", "ct_viewer_pygfx.py"):
     s = (ROOT / "multi_dicomviewer/viewers" / name).read_text("utf-8")
     check(f"{name}: the record carried through トレース再開",
-          s.count('("color", "smooth", "transp", "_cpr_rc")') == 2)
+          s.count('("color", "smooth", "transp", "_cpr_rc", "_cpr_man_pts")')
+          == 2)
 
 print("ALL PASS" if not fails else f"{len(fails)} FAILED: {fails}")
 sys.stdout.flush()

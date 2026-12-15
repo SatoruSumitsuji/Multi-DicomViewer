@@ -104,7 +104,10 @@ v.RECENTRE_STEP_S = 0.01
 v.RECENTRE_HOLD_S = 0.01
 v._cpr_recentre_open.__func__  # noqa: B018 (exists)
 v._coronary_sync_ui()
-check("no short-axis open: 中心点補正 greyed", not v._cpr_recentre_btn.isEnabled())
+# (12-15: 中心点補正 = the Center Correction switch, always usable; the
+# open line is corrected now from its right-click → _coro_recentre)
+check("no short-axis open: 中心点補正 (a switch) still usable",
+      v._cpr_recentre_btn.isEnabled() and v._cpr_recentre_btn.isCheckable())
 check("… and a click only tells how", v._coro_recentre() is None)
 line = [[10.0, 31.0, 30.6], [20.0, 29.2, 29.5], [30.0, 30.9, 30.4],
         [40.0, 30.6, 29.4]]

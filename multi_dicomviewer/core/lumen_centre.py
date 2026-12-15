@@ -48,11 +48,13 @@ def depth_run_centre(prof, S, tiers=CAP_TIERS):
     """Along a line of sight (*prof*: HU at the depths *S*, mm): the
     lumen's depth by the tiers (user 2026-12-14). The samples over the
     first tier reached are all equal (250, else 150); of their
-    connected stretches the one holding the brightest sample (what the
-    MIP shows there) is taken — another vessel / a chamber on the same
-    line is never mixed in — and its middle (the mean depth of its
-    samples) is the lumen centre. A calcification beside the lumen is
-    one stretch with it: the centre moves by half its width only.
+    connected stretches the LONGEST is taken (user 2026-12-15; was: the
+    one holding the brightest sample — a calcification apart from the
+    lumen on the same line was taken then) — another vessel / a chamber
+    on the same line is never mixed in — and its middle (the mean depth
+    of its samples) is the lumen centre. Equal lengths → the one holding
+    the brightest sample. A calcification beside the lumen is one
+    stretch with it: the centre moves by half its width only.
     Returns (depth mm, tier) or None (nothing over the last tier)."""
     prof = np.asarray(prof, float).reshape(-1)
     S = np.asarray(S, float).reshape(-1)
@@ -60,7 +62,13 @@ def depth_run_centre(prof, S, tiers=CAP_TIERS):
     if cap is None or len(prof) != len(S):
         return None
     lab, n = ndimage.label(prof > cap)
-    k = int(lab[int(np.argmax(prof))])
+    if n <= 0:
+        return None
+    size = np.bincount(lab.ravel(), minlength=n + 1)
+    size[0] = 0
+    kb = int(lab[int(np.argmax(prof))])
+    best = int(size.max())
+    k = kb if kb > 0 and int(size[kb]) == best else int(np.argmax(size))
     if k <= 0:
         return None
     return float(S[lab == k].mean()), cap

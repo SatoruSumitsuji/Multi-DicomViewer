@@ -1,11 +1,16 @@
-"""AoRoute / LADos / LCXos / Graft points kept one per JSON file (user
+"""AoRoute / LMend / Graft points kept one per JSON file (user
 2026-12-14), so they can be used again later (dropped onto the window).
 
 In a ``Landmarks`` folder beside the CT's CPR lines:
 
-* ``AoRoute.json`` / ``LADos.json`` / ``LCXos.json`` — written when the
-  button turns from red to green; set again → the old file goes to
-  ``_deleted`` first.
+* ``AoRoute.json`` / ``LMend.json`` — written when the button turns from
+  red to green; set again → the old file goes to ``_deleted`` first.
+* ``NoLM.json`` — 「No-LM」 chosen (no LM: LAD and LCX leave the aorta
+  apart; its point is unused); LMend set → it goes to ``_deleted``, and
+  the other way round.
+* ``LADos.json`` / ``LCXos.json`` (user 2026-12-14, replaced by LMend
+  on 12-15) are still read: the two become ONE LMend at their middle
+  (normalize_ostia).
 * ``Graft_<time>.json`` — one per Graft ×, written when it is placed.
 * a point deleted (or undone) → its file moved to ``_deleted`` (never read).
 
@@ -24,12 +29,46 @@ import numpy as np
 FORMAT = "MDV-Landmark"
 FOLDER_NAME = "Landmarks"
 DELETED_DIR_NAME = "_deleted"
-KINDS = ("AoRoute", "LADos", "LCXos", "Graft")
+KINDS = ("AoRoute", "LMend", "NoLM", "LADos", "LCXos", "Graft")
 #: the viewer's ostium keys ↔ the file kinds
-OSTIUM_KIND = {"LAD": "LADos", "LCX": "LCXos"}
+OSTIUM_KIND = {"LM": "LMend", "LAD": "LADos", "LCX": "LCXos"}
 KIND_OSTIUM = {v: k for k, v in OSTIUM_KIND.items()}
 #: a Graft file is the × at this distance (mm) or nearer
 SAME_MM = 0.05
+#: the groups whose lines end ON the LMend (an LMend is theirs)
+LM_GROUPS = ("LAD", "LCX", "LM")
+
+
+def ostium_owned(ost_key: str, group: str) -> bool:
+    """Is the ostium *ost_key* the line group *group*'s own end? The LMend
+    ("LM") belongs to the LAD / LCX lines (and an LM line); an old
+    LADos / LCXos to its own group only; no group known → yes."""
+    g = str(group or "")
+    k = str(ost_key or "")
+    if not g:
+        return True
+    if k == "LM":
+        return g in LM_GROUPS
+    return k == g
+
+
+def normalize_ostia(ostia) -> dict:
+    """The ostia as kept since 2026-12-15: ``{"LM": xyz}`` (LMend) or {}.
+    An old LADos + LCXos pair → their middle; one of them alone → it."""
+    o = {}
+    for k, v in (ostia or {}).items():
+        try:
+            P = np.asarray(v, float).reshape(3)
+        except (TypeError, ValueError):
+            continue
+        if np.all(np.isfinite(P)):
+            o[str(k)] = P.copy()
+    if "LM" in o:
+        return {"LM": o["LM"]}
+    old = [o[k] for k in ("LAD", "LCX") if k in o]
+    if not old:
+        return {}
+    return {"LM": np.mean(np.asarray(old, float), axis=0)}
 
 
 def _stamp(now=None) -> str:
@@ -87,6 +126,16 @@ def save_point(folder: str, kind: str, P, series=None) -> str:
             path = os.path.join(folder, f"{kind}.json")
             if os.path.exists(path):
                 move_to_deleted(path)
+            # LMend ↔ No-LM: the one set now replaces the other (and the
+            # old LADos / LCXos pair)
+            rival = {"LMend": ("NoLM", "LADos", "LCXos"),
+                     "NoLM": ("LMend", "LADos", "LCXos")}.get(kind, ())
+            for r in rival:
+                rp = os.path.join(folder, f"{r}.json")
+                if os.path.exists(rp):
+                    move_to_deleted(rp)
+        if P is None:
+            P = (0.0, 0.0, 0.0)                  # NoLM: no point
         with open(path, "w", encoding="utf-8") as f:
             json.dump(record(kind, P, series), f, ensure_ascii=False,
                       indent=1)
@@ -177,10 +226,38 @@ def delete_point(folder: str, kind: str, P=None) -> list:
     return moved
 
 
+def no_lm_of(records, current=False) -> bool:
+    """「No-LM」 after *records*: the newest of the LMend / NoLM (or an old
+    LADos / LCXos) files decides; none of them → *current*."""
+    best = None
+    for r in records:
+        if r.get("kind") in ("LMend", "NoLM", "LADos", "LCXos"):
+            if best is None or str(r.get("saved", "")) >= str(
+                    best.get("saved", "")):
+                best = r
+    if best is None:
+        return bool(current)
+    return best.get("kind") == "NoLM"
+
+
 def merge(records, ostia=None, grafts=None, ao=None):
     """(ao, ostia, grafts) with *records* added: AoRoute / an ostium
     replaced by the newest file's point, a Graft added unless one is
-    there already."""
+    there already. The ostia come back normalized (one LMend, "LM");
+    a NoLM file newer than every LMend one leaves no LMend."""
+    if any(r.get("kind") in ("LMend", "NoLM", "LADos", "LCXos")
+           for r in records) and no_lm_of(records):
+        ostia = {}
+        records = [r for r in records
+                   if r.get("kind") not in ("LMend", "LADos", "LCXos")]
+    records = [r for r in records if r.get("kind") != "NoLM"]
+    if any(r.get("kind") == "LMend" for r in records):
+        # an LMend file replaces the old pair (never mixed with it)
+        ostia = {}
+        records = [r for r in records
+                   if r.get("kind") not in ("LADos", "LCXos")]
+    elif any(r.get("kind") in ("LADos", "LCXos") for r in records):
+        ostia = {}
     ostia = {k: np.asarray(v, float).reshape(3)
              for k, v in (ostia or {}).items()}
     grafts = [np.asarray(p, float).reshape(3) for p in grafts or []]
@@ -201,4 +278,4 @@ def merge(records, ostia=None, grafts=None, ao=None):
             ao = r["point_mm"].copy()
         else:
             ostia[KIND_OSTIUM[k]] = r["point_mm"].copy()
-    return ao, ostia, grafts
+    return ao, normalize_ostia(ostia), grafts

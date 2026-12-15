@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Draw Line / Draw Point on the CPR row (user 2026-12-11).
 
-- the row: AortaRoute, LADos, LCXos, Graft, Draw Line, Draw Point; both
+- the row: AortaRoute, LMend, Graft, Draw Line, Draw Point; both
   Draw greyed until the
   AoRoute点 is set; entering CoronaryTreeモード arms nothing
 - Draw Point: red while points are set; a click on a vessel sets a point
@@ -142,10 +142,10 @@ def _row_of(btn, lay):
 lay = _row_of(v._cpr_draw_btn, v._cpr_wrap.layout())
 order = [lay.itemAt(i).widget() for i in range(lay.count())]
 i_ao = order.index(v._coro_ao_btn2)
-check("row: AortaRoute, LADos, LCXos, Graft, Draw Line, Draw Point",
-      order[i_ao + 1:i_ao + 4] == list(v._coro_ao_btn2.lm_btns)
-      and order[i_ao + 4] is v._cpr_draw_btn
-      and order[i_ao + 5] is v._cpr_pt_btn
+check("row: AortaRoute, LMend, Graft, Draw Line, Draw Point",
+      order[i_ao + 1:i_ao + 3] == list(v._coro_ao_btn2.lm_btns)
+      and order[i_ao + 3] is v._cpr_draw_btn
+      and order[i_ao + 4] is v._cpr_pt_btn
       and getattr(v._cpr_draw_btn, "_full_text", v._cpr_draw_btn.text()) == "Draw Line"
       and getattr(v._cpr_pt_btn, "_full_text", v._cpr_pt_btn.text()) == "Draw Point")
 check("no AoRoute点: both Draw greyed, nothing armed",
@@ -262,6 +262,8 @@ else:
     check("the points drawn, numbered (pygfx)",
           [n for n, _xy in v._seed_mark_pts("B")] == [1, 2])
 # drag the 2nd point along the vessel
+# (12-15: a point set / moved pans the pane to it → screen spots afresh)
+x2, y2 = scr(v._seed_pts_get()[1])
 x3, y3 = scr(trunk[18])
 v._seed_press("B", x2, y2)                       # on the point → grab
 check("press on a point: it is grabbed (no new point)",
@@ -275,6 +277,8 @@ check("dragged: the point moved (still on the vessel)",
       float(np.linalg.norm(p2 - trunk[18])) < 2.0
       and not v._seed_dragging(), float(np.linalg.norm(p2 - trunk[18])))
 # dragging into the fat: refused, back where it was
+x3, y3 = scr(p2)
+xf, yf = scr(Pf)
 v._seed_press("B", x3, y3)
 v._seed_move("B", xf, yf)
 ASK["warn"].clear()
@@ -290,6 +294,7 @@ v._undo_last()
 check("Ctrl+Z again: the 2nd point removed", len(v._seed_pts_get()) == 1)
 v._redo_last()
 check("Ctrl+Y: back", len(v._seed_pts_get()) == 2)
+x3, y3 = scr(trunk[18])
 v._seed_press("B", x3, y3)                       # a third point (on trunk 18)
 v._seed_release()
 n_now = len(v._seed_pts_get())

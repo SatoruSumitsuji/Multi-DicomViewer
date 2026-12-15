@@ -4437,12 +4437,14 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._cpr_draw_btn = FitButton(t("Draw Line"))
         self._cpr_draw_btn.setCheckable(True)
         self._cpr_draw_btn.setHelpToolTip(t(
-            "Draw：始点・（任意の中点）・終点をクリックして右クリックで確定すると、"
-            "SaveEdit と同じく保存して Coronary Tree に登録し、その線を編集状態"
-            "（短軸を表示）にします。最初の点が始点、最後の点が終点（点の右クリック"
-            "で変更可）。自動延長で点と点の間を描いて終点から延長します。短軸を開いて"
-            "いるときは側枝候補（短軸で側枝の点をクリック）になります。Alt/Option "
-            "を押しながらドラッグで選択中の表示ツールを使えます"))
+            "Draw Line：始点・（任意の中点）・終点をクリックして右クリックで確定"
+            "すると、クリックした点を通るなめらかな線のまま SaveEdit と同じく保存"
+            "して Coronary Tree に登録し、その線を編集状態（短軸を表示）にします。"
+            "Center Correction がオンなら、クリックした点は内腔の中心へ寄せて"
+            "置かれます。最初の点が始点、最後の点が終点（点の右クリックで変更"
+            "可）。短軸を開いているときは側枝候補（短軸で側枝の点をクリック）"
+            "になります。Alt/Option を押しながらドラッグで選択中の表示ツールを"
+            "使えます"))
         self._cpr_draw_btn.clicked.connect(
             lambda: self._coronary_draw_mode("extend"))
         row.addWidget(self._cpr_draw_btn)
@@ -4481,21 +4483,12 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # Draw Point / editing only). The button, its handler and the
         # Auto-Track (Draw Point's engine) are kept - show it again here.
         self._cpr_batch_btn.setVisible(False)
-        # 中心点補正 (user 2026-12-01): the line open in the short-axis —
-        # its hand-placed points onto their lumen centre, shown one by one
+        # 中心点補正 = Center Correction (user 2026-12-15: an on / off
+        # switch — on: every point set by hand is put on its lumen centre;
+        # its right-click corrects the open line now, as the button did
+        # since 2026-12-01)
         self._cpr_recentre_btn = FitButton(t("中心点補正"))
-        self._cpr_recentre_btn.setHelpToolTip(t(
-            "クリックで未補正点を補正、Shift+クリックで補正済み点も含め全点補正")
-            + "\n\n" + t(
-            "中心点補正：短軸で開いている線（Draw を右クリックで確定した線・"
-            "「編集」で開いた線）の手で置いた点を1点ずつ、AutoTrack と同じ"
-            "探索円（半径 5 mm）の内腔候補から点のある内腔を選び、その中心へ"
-            "寄せます（最大 2.5 mm・点は増やしません）。各点の探索円・候補・"
-            "選んだ内腔を短軸に表示しながら進みます。結果は未保存の編集で、"
-            "Save で保存・Ctrl+Z で戻せます"))
-        self._cpr_recentre_btn.setStyleSheet(self._BTN_DIS)   # grey when off
-        self._cpr_recentre_btn.clicked.connect(
-            lambda _c=False: self._coro_recentre())
+        self._cc_btn_setup(self._cpr_recentre_btn)
         row.addWidget(self._cpr_recentre_btn)
         # (Open VR moved to the 「VR:」 group right of Coronary: CPR — see
         # _cpr_vr_build_group, built in _build_lv_bar.)
@@ -4515,11 +4508,15 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._cpr_auto_btn.setStyleSheet(
             "QPushButton:checked{background:#2e8b57;color:white;}")
         self._cpr_auto_btn.setHelpToolTip(t(
-            "自動トレース：始点と終点（必要なら途中の点も）をクリックして右クリックで"
-            "確定すると、その間を造影された血管の中心に沿って自動でつなぎます。"
-            "オフにすると、クリックした点をそのまま結びます"))
+            "自動トレース：オンのとき、トレース再開で描き足した線を確定すると、"
+            "点と点の間を造影された血管の中心に沿って自動でつなぎます"
+            "（Draw Line で新しく引いた線には使いません）"))
         self._cpr_auto_btn.toggled.connect(self._cpr_auto_user_toggle)
         row.addWidget(self._cpr_auto_btn)
+        # Auto: hidden (user 2026-12-15 — not used: a new Draw Line is
+        # confirmed as placed; a resumed trace turns it off). The button,
+        # its state and the auto trace are kept - show it again here.
+        self._cpr_auto_btn.setVisible(False)
         # Epi: the Epi border (LV mode / EpiLv / FullLv) on the short axis only.
         self._cpr_epi_show_btn = FitButton(t("Epi"))
         self._cpr_epi_show_btn.setCheckable(True)
@@ -4768,10 +4765,10 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             # 側枝抽出: greyed out while drawing (user 2026-11-25)
             self._cpr_batch_btn.setEnabled(not pend)
         if getattr(self, "_cpr_recentre_btn", None) is not None:
-            # 中心点補正 (user 2026-12-01): the line open in the short-axis
-            # (a right-click-confirmed Draw / 編集) — a Draw still being
-            # placed is refused on the click
-            self._cpr_recentre_btn.setEnabled(cpr)
+            # Center Correction (user 2026-12-15): an on / off switch,
+            # always usable (its right-click needs a line open)
+            self._cpr_recentre_btn.setEnabled(True)
+            self._cc_sync_btn()
         if getattr(self, "_cpr_autotree_btn", None) is not None:
             # stays clickable while Draw is armed (user 2026-11-28:
             # CoronaryTreeモード arms Draw at once, so it was never usable);
@@ -13369,7 +13366,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # constant across zoom (same trick the ▲ markers use).
         sel_pts = self._cpr_sel_world_pts(key)   # CPR map: selected edit points
         gap_pts = self._cpr_gap_world_pts(key)   # … and AutoTrace gap points
-        if off_pts or sel_pts or gap_pts:
+        man_pts = self._cpr_man_world_pts(key)   # … and 手動補正 points (◇)
+        if off_pts or sel_pts or gap_pts or man_pts:
             ps_off = p.ren.GetActiveCamera().GetParallelScale()
             # Size the hollow ring's OUTER edge to _CPR_RING_OUTER_PX — kept a
             # little smaller than the in-plane dot's radius (_MEAS_PT_PX/2) so
@@ -13393,6 +13391,11 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 grings = _ring_polylines(gap_pts, ring_r_world * 1.6)
                 rings = list(rings) + list(grings)
                 cols += [self._CPR_GAP_RGB + (255,)] * len(grings)
+            if man_pts:
+                # 手動補正 points (user 2026-12-15): a cyan diamond
+                mrings = _ring_polylines(man_pts, ring_r_world * 2.0, seg=4)
+                rings = list(rings) + list(mrings)
+                cols += [self._CPR_MAN_RGB + (255,)] * len(mrings)
             p.meas_pts_off_mapper.SetInputData(_colored_multi_pd(rings, cols))
         else:
             p.meas_pts_off_mapper.SetInputData(vtkPolyData())
@@ -16443,6 +16446,10 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 _, _, nrm = self._axes_for(which)
                 P = self._snap_to_lumen(P, nrm)
                 d["pts"][-1] = self._world3d_to_out(which, P)   # keep 2-D in step
+            elif self._lv is None and self._cc_draw_line_on():
+                # Draw Line + Center Correction on (user 2026-12-15)
+                P = self._cc_point(P, which)
+                d["pts"][-1] = self._world3d_to_out(which, P)
             # LV: if this click is within the apex convergence range, snap it
             # EXACTLY onto the apex NOW (overlaps the marker immediately, not
             # only after the finishing double-click).
@@ -16578,6 +16585,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                         side = self._lv_border_side(m, e["vi"])
                         P = self._lv_clamp_border_point(P, m["_lv"], side)
                     m["pts"][e["vi"]] = self._world3d_to_out(e["key"], P)
+                if m.get("_lv") is None and m.get("type") == "polyline":
+                    # a CPR line's point moved by hand → 手動補正 (12-15)
+                    self._cpr_man_set(m, P, True, old=m["pts3d"][e["vi"]])
                 m["pts3d"][e["vi"]] = P
             self._resnap_center_angle(m)
         self._recompute_compares(e["key"])     # live-update any comparison
@@ -17397,7 +17407,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             rid = self._meas_seq
         rec = {"id": rid, "type": d["type"], "pts": pts}
         # (_cpr_rc: the 中心点補正 record of a resumed CPR line)
-        for k in ("color", "smooth", "transp", "_cpr_rc"):
+        for k in ("color", "smooth", "transp", "_cpr_rc", "_cpr_man_pts"):
             if d.get(k) is not None:
                 rec[k] = d[k]
         # A Ctrl-drawn ellipse is a TRUE CIRCLE; remember it so later handle
@@ -17506,7 +17516,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         if pts3d is not None:
             d["pts3d"] = pts3d
         # keep the trace's appearance (+ its 中心点補正 record)
-        for k in ("color", "smooth", "transp", "_cpr_rc"):
+        for k in ("color", "smooth", "transp", "_cpr_rc", "_cpr_man_pts"):
             if k in m:
                 d[k] = m[k]
         # Drop the committed result (and its history entry); it lives on as the
@@ -22843,7 +22853,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._coronary_mode = True
         self._coronary_mpr_pending = False
         self._ct_mode_auto("coronary")      # CPR setting → CoronaryTreeモード
-        self._coro_ao_require()             # the Ao 基部点 first (2026-12-02)
+        # the Ao 基部点 first (2026-12-02), then LMend / No-LM (12-15)
+        self._coro_entry_landmarks()
         # Freeze the view so showing the coronary/measure rows (which shrink the
         # image area) doesn't re-fit and shift the image on entry.
         self._view_initial = False
@@ -24031,6 +24042,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 hollow.append((0.0, 0.0))       # spline centre (interpolated)
         p.meas_pts_mapper.SetInputData(_points_pd(filled))
         gap = filled if (filled and self._cpr_at_gap()) else []
+        man = filled if (filled and self._cpr_at_manual()) else []
         epi = self._cpr_epi_section_2d()          # CPR row → Epi (short axis)
         try:                                       # RCA想定空間 (dotted)
             from multi_dicomviewer.core.rca_space import dashes
@@ -24045,8 +24057,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         atl = self._cpr_at_look_2d()               # Auto-Track: this step
         bpoly, bnear, bfar = self._cpr_branch_section_2d()   # 側枝候補
         others = self._cpr_other_section_2d()     # every other CPR line
-        if (hollow or gap or epi or rsp or lsp or mapl or forks or srch
-                or bnear or bfar or others or atl):
+        if (hollow or gap or man or epi or rsp or lsp or mapl or forks
+                or srch or bnear or bfar or others or atl):
             dpr = max(1.0, p.canvas.devicePixelRatioF())
             ps = p.ren.GetActiveCamera().GetParallelScale()
             h_phys = max(1.0, p.canvas.height() * dpr)
@@ -24058,6 +24070,10 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 grings = _ring_polylines(gap, ring_r_world * 1.8)
                 rings = list(rings) + list(grings)
                 cols += [self._CPR_GAP_RGB + (255,)] * len(grings)
+            if man:                              # 手動補正 point: ◇ (12-15)
+                mrings = _ring_polylines(man, ring_r_world * 2.4, seg=4)
+                rings = list(rings) + list(mrings)
+                cols += [self._CPR_MAN_RGB + (255,)] * len(mrings)
             if epi:                              # the Epi border on this section
                 rings = list(rings) + list(epi)
                 cols += [self._CPR_EPI_RGB + (255,)] * len(epi)
@@ -24216,7 +24232,12 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         _n = len(self._cpr_ctrl_pts3d() or [])
         a_cut = menu.addAction(t("この点以降の遠位点全削除"))
         a_cut.setEnabled(_k is not None and 1 <= int(_k) < _n - 1)
+        a_man = self._cpr_man_menu_add(menu, _k)   # 手動補正 (12-15)
         act = menu.exec(QCursor.pos())
+        if a_man is not None and act is a_man:
+            self._cpr_man_toggle(self._cpr_src_measure(), int(_k),
+                                 (self._cpr or {}).get("src"))
+            return True
         if a_at is not None and act is a_at:
             self._cpr_autotrack_resume()  # from the point as it is now
         elif a_end is not None and act is a_end:

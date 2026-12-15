@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import traceback
 
 import numpy as np
 
@@ -1138,6 +1139,9 @@ class CoronaryTreeWindow(SnapDock):
                 out["batch_pending"] = True
         if getattr(v, "recentred", None):        # 中心点補正 record
             out["recentred"] = [bool(x) for x in v.recentred]
+        if getattr(v, "manual_pts", None):       # 手動補正 points (12-15)
+            out["manual_pts"] = np.asarray(v.manual_pts, float).round(
+                4).tolist()
         if getattr(v, "seed_group", ""):         # Draw Point group
             out["seed_group"] = v.seed_group
         return out
@@ -1828,6 +1832,12 @@ class CoronaryTreeWindow(SnapDock):
         v.draw_mode = md if md in ("range", "extend") else ""
         v.batch_pending = bool(v.draw_mode and data.get("batch_pending"))
         # 中心点補正 record: the file is the record (a flag per ctrl point)
+        mp = data.get("manual_pts")              # 手動補正 points (12-15)
+        try:
+            v.manual_pts = (np.asarray(mp, float).reshape(-1, 3).tolist()
+                            if isinstance(mp, list) and mp else None)
+        except (TypeError, ValueError):
+            v.manual_pts = None
         rc = data.get("recentred")
         v.recentred = ([bool(x) for x in rc] if isinstance(rc, list) and rc
                        else None)
@@ -2825,10 +2835,10 @@ class CoronaryTreeWindow(SnapDock):
             self._push_overlay()
         return flipped
 
-    # ---- LADos / LCXos / Graft points (user 2026-12-14) ------------------
+    # ---- LMend / Graft points (user 2026-12-14; LMend 12-15) -------------
     def landmarks_for_series(self, series_uid: str):
-        """{"ostia": {role: xyz}, "grafts": [xyz]} of the CT showing
-        *series_uid*, or None (no tree for it yet)."""
+        """{"ostia": {"LM": xyz}, "grafts": [xyz], "no_lm": bool} of the CT
+        showing *series_uid*, or None (no tree for it yet)."""
         u = self.uid_for_series(series_uid)
         b = self._by_uid.get(u) if u else None
         if not b:
@@ -2837,10 +2847,11 @@ class CoronaryTreeWindow(SnapDock):
         return {"ostia": {k: np.asarray(v, float).copy()
                           for k, v in (getattr(tr, "ostia", {}) or {}).items()},
                 "grafts": [np.asarray(p, float).copy()
-                           for p in getattr(tr, "grafts", []) or []]}
+                           for p in getattr(tr, "grafts", []) or []],
+                "no_lm": bool(getattr(tr, "no_lm", False))}
 
     def set_landmarks(self, series_uid: str, ostia, grafts, ct_dir=None,
-                      series=None) -> None:
+                      series=None, no_lm=None) -> None:
         """Keep the ostia / Graft points of *series_uid*'s CT (its bundle
         made if new) — saved with the .corotree.json."""
         u = self.uid_for_series(series_uid) or series_uid
@@ -2850,6 +2861,10 @@ class CoronaryTreeWindow(SnapDock):
                            for k, v in (ostia or {}).items()}
         b["tree"].grafts = [np.asarray(p, float).reshape(3).copy()
                             for p in grafts or []]
+        if no_lm is not None:                    # None = unchanged
+            b["tree"].no_lm = bool(no_lm)
+        if "LM" in b["tree"].ostia:              # an LMend: not No-LM
+            b["tree"].no_lm = False
         if keep and keep in self._by_uid:
             self._active_uid = keep
 
@@ -4878,7 +4893,7 @@ class CoronaryTreeWindow(SnapDock):
         "points": "点数の上限（50点）に到達",
         "no_ao": "Ao基部点が未設定（近位は省略）",
         "start_on_line": "始点が他の線の上（近位は省略）",
-        "ostium": "入口部（LADos / LCXos）に到達",
+        "ostium": "LMend に到達",
         "graft": "グラフト（Graft ×）の手前で停止",
         "error": "エラー"}
 
@@ -5091,15 +5106,21 @@ class CoronaryTreeWindow(SnapDock):
         self._hint.setText(self.auto_tree_text(out))
         return out
 
+    #: a Draw Point line's end this near the LMend (mm) = it ended there
+    LM_END_MM = 1.0
+
     def install_seed_lines(self, lines, folder: str, series=None,
-                           src_dir: str = "", groups=None) -> dict:
+                           src_dir: str = "", groups=None,
+                           lm_end=None) -> dict:
         """Draw Point (user 2026-12-11): the grown centrelines
         (core.coronary_seedtrace.SeedLine) ADDED to the active CT's tree,
         each its own NN.cpr.json in *folder* (auto_traced), unconnected —
         the user sets the trunks (LM / LAD / LCX / RCA) and the parents in
         the list. *groups*: each point's Draw Point group → the line's
-        seed_group (all its points of one group, else なし).
-        {"lines", "paths", "vids"}."""
+        seed_group (all its points of one group, else なし). *lm_end*: the
+        LMend — an LAD / LCX line ending on it gets the role (and name)
+        LAD / LCX (user 2026-12-15), when no line has it yet.
+        {"lines", "paths", "vids", "roles"}."""
         b = self._bundle()
         if series:
             b["series"] = dict(series)
@@ -5107,17 +5128,34 @@ class CoronaryTreeWindow(SnapDock):
             b["ct_dir"] = src_dir
         tree = self._tree
         os.makedirs(folder, exist_ok=True)
-        out = {"lines": 0, "paths": [], "vids": []}
+        out = {"lines": 0, "paths": [], "vids": [], "roles": {}}
+        LM = (None if lm_end is None
+              else np.asarray(lm_end, float).reshape(3))
+        taken = {getattr(v, "role", "") for v in tree.vessels.values()}
         for ln in lines or []:
             ctrl = np.asarray(getattr(ln, "ctrl", ln), float).reshape(-1, 3)
             if len(ctrl) < 2:
                 continue
+            grp = self.seed_line_group(ln, groups)
+            role = ""
+            if LM is not None and grp in ("LAD", "LCX") \
+                    and grp not in taken:
+                d0 = float(np.linalg.norm(ctrl[0] - LM))
+                d1 = float(np.linalg.norm(ctrl[-1] - LM))
+                if min(d0, d1) <= self.LM_END_MM:
+                    role = grp                   # ended ON the LMend
+                    if d1 < d0:
+                        ctrl = ctrl[::-1].copy()     # LMend = proximal
+                    taken.add(role)
             name = self._serial_name(folder)
             vid = self._unique_vid()
             pts = CenterLine.from_points(ctrl, step_mm=_CPR_STEP_MM).points
-            nv = tree.add_vessel(vid, name, "branch", pts, ctrl=ctrl)
+            nv = tree.add_vessel(vid, name, role or "branch", pts, ctrl=ctrl)
             nv.auto_traced = True
-            nv.seed_group = self.seed_line_group(ln, groups)
+            nv.seed_group = grp
+            if role:
+                nv.name = nv.detail_name = role
+                out["roles"][vid] = role
             p = os.path.join(folder, name + ".cpr.json")
             rec = self._cpr_file_with(None, ctrl, b.get("series"),
                                       b.get("ct_dir", "") or src_dir)
@@ -5129,6 +5167,11 @@ class CoronaryTreeWindow(SnapDock):
                 out["paths"].append(p)
             out["lines"] += 1
             out["vids"].append(vid)
+        if out["roles"]:                         # their files follow
+            try:
+                self._batch_rename(only=set(out["roles"]), ask=False)
+            except Exception:                            # noqa: BLE001
+                traceback.print_exc()
         # every line drawn on the image at once (user 2026-12-11: nothing
         # showed until a line was edited) — the tree overlay on, as a
         # confirmed CPR line
@@ -5137,6 +5180,52 @@ class CoronaryTreeWindow(SnapDock):
         self.treeChanged.emit()
         self._push_overlay()
         self._hint.setText(self.seed_lines_text(out))
+        return out
+
+    def install_lm_line(self, ctrl, folder: str, series=None,
+                        src_dir: str = "") -> dict:
+        """The LM traced from the LMend (user 2026-12-15): ADDED to the
+        active CT's tree as the role 「LM」 (named LM), its own .cpr.json in
+        *folder*. A line with the role LM already there goes back to 枝
+        (kept — delete it if not wanted). {"vid", "path", "demoted"}."""
+        b = self._bundle()
+        if series:
+            b["series"] = dict(series)
+        if src_dir and not b.get("ct_dir"):
+            b["ct_dir"] = src_dir
+        tree = self._tree
+        ctrl = np.asarray(ctrl, float).reshape(-1, 3)
+        out = {"vid": "", "path": "", "demoted": []}
+        if len(ctrl) < 2:
+            return out
+        for vid, v in tree.vessels.items():
+            if getattr(v, "role", "") == "LM":
+                tree.set_role(vid, "branch")
+                out["demoted"].append(vid)
+        os.makedirs(folder, exist_ok=True)
+        name = self._serial_name(folder)
+        vid = self._unique_vid()
+        pts = CenterLine.from_points(ctrl, step_mm=_CPR_STEP_MM).points
+        nv = tree.add_vessel(vid, name, "LM", pts, ctrl=ctrl)
+        nv.auto_traced = True
+        p = os.path.join(folder, name + ".cpr.json")
+        rec = self._cpr_file_with(None, ctrl, b.get("series"),
+                                  b.get("ct_dir", "") or src_dir)
+        rec["auto_traced"] = True
+        if self._write_cpr(p, rec):
+            b["paths"][vid] = p
+            out["path"] = p
+        nv.name = nv.detail_name = "LM"
+        out["vid"] = vid
+        try:
+            self._batch_rename(only={vid}, ask=False)
+            out["path"] = b["paths"].get(vid, out["path"])
+        except Exception:                                # noqa: BLE001
+            traceback.print_exc()
+        self._show_confirmed([vid])
+        self._populate()
+        self.treeChanged.emit()
+        self._push_overlay()
         return out
 
     @staticmethod
@@ -5156,6 +5245,10 @@ class CoronaryTreeWindow(SnapDock):
         if skipped:
             s += " " + t("（{k} 点は既存の線の上・内腔なしのため使いませんでした）",
                          k=skipped)
+        rl = out.get("roles") or {}
+        if rl:
+            s += " " + t("LMend で止まった線を役割 {r} にしました。",
+                         r=" / ".join(sorted(set(rl.values()))))
         return s + " " + t("幹（LM / LAD / LCX / RCA）と各枝の親を設定して"
                            "ください。")
 
@@ -6202,7 +6295,7 @@ class CoronaryTreeWindow(SnapDock):
             self._warn(t("先にこのツリーの 3DCT を表示してください。"))
             return
         if hasattr(v, "_coro_lm_register"):
-            v._coro_lm_register()                # LADos / LCXos / Graft
+            v._coro_lm_register()                # LMend / Graft
         tree = self._tree
         b = self._bundle()
         if QMessageBox.question(

@@ -70,6 +70,16 @@ def seed_group_common(groups) -> str:
     return gs.pop() if len(gs) == 1 else ""
 
 
+def _pts_list(v):
+    """A saved list of points (mm) → [[x, y, z]] or None."""
+    if not isinstance(v, list) or not v:
+        return None
+    try:
+        return np.asarray(v, float).reshape(-1, 3).tolist()
+    except (TypeError, ValueError):
+        return None
+
+
 @dataclass
 class Vessel:
     """One coronary centreline. ``points`` (M,3) world-mm run proximal→distal."""
@@ -115,6 +125,9 @@ class Vessel:
     batch_pending: bool = False
     #: 中心点補正 done, a flag per ctrl point (user 2026-12-05); None = none
     recentred: list | None = None
+    #: manual points (user 2026-12-15): ctrl points the user moved / marked
+    #: 「手動補正」 — never Center-Corrected; their positions (mm)
+    manual_pts: list | None = None
 
     def __post_init__(self):
         self.points = np.asarray(self.points, float).reshape(-1, 3)
@@ -151,6 +164,8 @@ class CoronaryTree:
         #: Graft block points (user 2026-12-14): no Auto-Track enters
         #: the graft side of an anastomosis there
         self.grafts: list = []
+        #: 「No-LM」 chosen (user 2026-12-15): no LM — no LMend asked for
+        self.no_lm: bool = False
 
     def carry_marks(self, old) -> None:
         """The AoRoute点 / ostia / Graft points of *old* (a tree being
@@ -165,6 +180,8 @@ class CoronaryTree:
                           for k, v in old.ostia.items()}
         if not self.grafts and getattr(old, "grafts", None):
             self.grafts = [np.asarray(p, float).copy() for p in old.grafts]
+        if not self.ostia and getattr(old, "no_lm", False):
+            self.no_lm = True
 
     # ------------------------------------------------------- Ao 基部点
     def set_ao_root(self, P) -> list:
@@ -785,6 +802,9 @@ class CoronaryTree:
             if v.recentred and v.ctrl is not None \
                     and len(v.recentred) == len(v.ctrl):
                 d["recentred"] = [bool(x) for x in v.recentred]
+            if v.manual_pts:
+                d["manual_pts"] = np.asarray(v.manual_pts, float).round(
+                    4).tolist()
             vessels.append(d)
         out = {"format": "MDV-CoroTree", "version": 1,
                "type": "coronary-tree", "snap_tol_mm": float(snap_tol_mm),
@@ -796,6 +816,8 @@ class CoronaryTree:
         if self.ostia:
             out["ostia"] = {k: np.asarray(v, float).round(4).tolist()
                             for k, v in self.ostia.items()}
+        if self.no_lm and "LM" not in (self.ostia or {}):
+            out["no_lm"] = True
         if self.grafts:
             out["graft_blocks"] = [np.asarray(p, float).round(4).tolist()
                                    for p in self.grafts]
@@ -834,7 +856,8 @@ class CoronaryTree:
                            else ""),
                 batch_pending=bool(d.get("batch_pending", False)),
                 recentred=([bool(x) for x in d["recentred"]]
-                           if isinstance(d.get("recentred"), list) else None))
+                           if isinstance(d.get("recentred"), list) else None),
+                manual_pts=_pts_list(d.get("manual_pts")))
         # The tree's FixName; an older file kept it per vessel → the first one.
         fx = (data or {}).get("fix_name")
         if not (isinstance(fx, str) and fx.strip()):
@@ -854,6 +877,12 @@ class CoronaryTree:
                     tree.ostia[str(k)] = np.asarray(v, float).reshape(3)
                 except (TypeError, ValueError):
                     pass
+            # LADos / LCXos (12-14) → one LMend at their middle (12-15)
+            from multi_dicomviewer.core.coronary_landmark_files import (
+                normalize_ostia)
+            tree.ostia = normalize_ostia(tree.ostia)
+        tree.no_lm = bool((data or {}).get("no_lm")) \
+            and "LM" not in tree.ostia
         for p in (data or {}).get("graft_blocks") or []:
             try:
                 tree.grafts.append(np.asarray(p, float).reshape(3))

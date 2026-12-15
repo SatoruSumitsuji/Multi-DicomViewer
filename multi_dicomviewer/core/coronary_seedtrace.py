@@ -72,6 +72,9 @@ class SeedTraceParams:
     # this far (mm), in centre_passes passes (the course re-read after each)
     centre_move_mm: float = 2.0
     centre_passes: int = 2
+    # Center Correction on (user 2026-12-15: the button is an on / off
+    # switch): off → the points are grown from as they are
+    centre: bool = True
     # a lumen: ≥ bg_hu + min_contrast_hu = 150 HU (user 2026-12-11/12) —
     # the point check of the run and its Auto-Track, as 自動延長 (the same
     # since 2026-12-12); not lower: enhanced myocardium is ~100-150 HU
@@ -174,7 +177,8 @@ def pick_lumen(vol, dims, P, n, radius_mm: float = 0.5,
     air) or outside the volume.
 
     The depth by the tiers (user 2026-12-14): along the line of sight the
-    stretch over 250 HU (else over 150 HU) holding the brightest sample —
+    LONGEST stretch over 250 HU (else over 150 HU; 12-15: was the one
+    holding the brightest sample) —
     all its samples counted equal — and its MIDDLE is the point (the click
     in the plane, at that depth): a calcification on the line no longer
     takes the point (it moves the middle by half its width at most). Only
@@ -385,15 +389,18 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
     polylines). *epi*: (mask zyx, origin mm xyz, apex, axis, dims) or None.
     *progress*(i, n, mm) after each step; *cancel*() → stop. *groups*:
     each point's LAD / LCX / RCA (its line stops ON its own ostium,
-    before another's — the LADos / LCXos registered for *vol*)."""
+    before another's — the LMend registered for *vol* is the LAD / LCX
+    lines' own)."""
     prm = prm or SeedTraceParams()
     groups = list(groups or [])
     S = [np.asarray(p, float).reshape(3) for p in seeds]
     out = SeedTraceResult()
     # Center Correction of every point first (also the ones a line will
     # go through: it is put on them)
-    S = [centre_seed(vol, dims, P, prm.centre_move_mm, prm.centre_passes,
-                     prm.bg_hu, prm.min_contrast_hu) for P in S]
+    if prm.centre:
+        S = [centre_seed(vol, dims, P, prm.centre_move_mm,
+                         prm.centre_passes, prm.bg_hu, prm.min_contrast_hu)
+             for P in S]
     out.centred = [P.copy() for P in S]
     # the order the points were set in (user 2026-12-13)
     out.order = list(range(len(S)))
@@ -521,7 +528,9 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
                 ev = [e for e in lg if e.get("event") == "ostium"]
                 g_ = str((groups[i] if i < len(groups) else "") or "")
                 o_ = ev[-1].get("ostium") if ev else None
-                if o_ and (not g_ or o_[0] == g_):
+                from multi_dicomviewer.core.coronary_landmark_files \
+                    import ostium_owned
+                if o_ and ostium_owned(o_[0], g_):
                     O = np.asarray(o_[1:4], float)
                     if float(np.linalg.norm(new[-1] - O)) < 1.5:
                         new[-1] = O
@@ -684,3 +693,134 @@ def _cut_dark(vol, dims, added, new, prm, state):
     keep.extend(run)
     state["ref"] = ref
     return keep, False
+
+
+def centre_click(vol, dims, P, n=None, depth_mm: float = 0.5,
+                 move_mm: float = 2.0, passes: int = 2):
+    """Center Correction of a hand-set point (user 2026-12-15: Draw Line
+    clicks and the LMend as Draw Point's): with the pane normal *n* the
+    point is first taken as Draw Point's click (pick_lumen: the middle
+    of the longest stretch over the 250 / 150 HU tier along the line of
+    sight, ±*depth_mm*), then moved onto its lumen centre (centre_seed).
+    A point with nothing to correct (no lumen) stays. Returns (3,) mm."""
+    Q = np.asarray(P, float).reshape(3).copy()
+    if n is not None:
+        try:
+            R = pick_lumen(vol, dims, Q, n, radius_mm=0.5,
+                           depth_mm=max(0.5, float(depth_mm)))
+        except Exception:                                # noqa: BLE001
+            R = None
+        if R is not None:
+            Q = np.asarray(R, float).reshape(3)
+    try:
+        Q = np.asarray(centre_seed(vol, dims, Q, move_mm, passes),
+                       float).reshape(3)
+    except Exception:                                    # noqa: BLE001
+        pass
+    return Q if np.all(np.isfinite(Q)) else np.asarray(P, float).reshape(3)
+
+
+@dataclass
+class LmTraceResult:
+    ctrl: np.ndarray | None        # aortic end → LMend (proximal → distal)
+    stop: str = ""                 # why it ended (aorta expected)
+    log: list = field(default_factory=list)
+
+
+def trace_lm(vol, dims, lm_end, ao_root, prm: SeedTraceParams | None = None,
+             cancel=None, progress=None, max_pts: int = 15) -> LmTraceResult:
+    """The LM (user 2026-12-15): from the LMend (the LM bifurcation) the
+    Auto-Track goes toward the AoRoute点 — its first course is the line to
+    it, started 2 mm along it (inside the LM: behind the LMend lie the
+    carina and the LAD / LCX) — and stops at the aorta (a 20 mm lumen,
+    ExtendParams.aorta_*), as every trunk does. Returned proximal →
+    distal (the aortic end first, the LMend last); ctrl None when nothing
+    could be traced."""
+    prm = prm or SeedTraceParams()
+    P = np.asarray(lm_end, float).reshape(3)
+    A = np.asarray(ao_root, float).reshape(3)
+    s = A - P
+    L = float(np.linalg.norm(s))
+    if L < 3.0:
+        return LmTraceResult(None, "short", [])
+    s = s / L
+    base = np.array([P, P + 2.0 * s], float)
+    lg: list = []
+    try:
+        res = ax.extend_vessel(
+            vol, dims, base,
+            prm=ax.manual_params(ctrl_mm=prm.ctrl_mm,
+                                 min_contrast_hu=prm.min_contrast_hu,
+                                 bg_hu=prm.bg_hu, max_pts=int(max_pts),
+                                 trunk_only=True, group="LM",
+                                 ao_root=tuple(map(float, A))),
+            cancel=cancel, progress=progress, guided=True, log=lg)
+    except Exception as exc:                             # noqa: BLE001
+        return LmTraceResult(None, "error", [{"error": repr(exc)}])
+    pts = [P]
+    if res.trunk is not None:
+        for q in np.asarray(res.trunk.ctrl, float).reshape(-1, 3):
+            if float(np.linalg.norm(q - pts[-1])) > 0.5:
+                pts.append(q)
+    if len(pts) < 2 or _arc(np.asarray(pts)) < 2.0:
+        return LmTraceResult(None, res.stop or "lumen", lg)
+    if res.stop == "aorta":
+        # the aorta stop comes as soon as the aorta is within its check
+        # ball (~10 mm ahead) — the LM is short: walked on to the ostium
+        Q = _walk_to_ostium(vol, dims, np.asarray(pts, float), prm, lg)
+        if Q is not None and float(np.linalg.norm(Q - pts[-1])) > 0.5:
+            pts.append(Q)
+    return LmTraceResult(np.asarray(pts[::-1], float), res.stop, lg)
+
+
+def _walk_to_ostium(vol, dims, pts, prm, log, step_mm: float = 0.5,
+                    max_mm: float = 25.0):
+    """From the line's last point on along its course, re-centred each
+    0.5 mm, while the lumen stays coronary-sized (the largest sphere in
+    the lumen within 6 mm: ≤ max(2.8 mm, 1.5 × the LM's)); the last such
+    point = the ostium on the aortic wall, or None."""
+    from multi_dicomviewer.core.lumen_centre import centre_points
+    V = ax._Vol(vol, dims)
+    P = np.asarray(pts, float).reshape(-1, 3)
+    d = P[-1] - P[max(0, len(P) - 3)]
+    if float(np.linalg.norm(d)) < 1e-6:
+        return None
+    d = d / float(np.linalg.norm(d))
+    hu = V.sample(P)
+    lum = float(np.median(hu)) if len(hu) else 0.0
+    if lum - prm.bg_hu < prm.min_contrast_hu:
+        return None
+    thr = prm.bg_hu + 0.5 * (lum - prm.bg_hu)
+    r0 = ax.lumen_inscribed_radius(V, P[-1], thr, R=6.0, h=0.5)
+    lim = max(2.8, 1.5 * float(r0))
+    Q = P[-1].copy()
+    last = None
+    n = int(max_mm / step_mm)
+    for _ in range(n):
+        Qn = Q + step_mm * d
+        if not V.inside(Qn):
+            break
+        try:
+            Qc = centre_points(vol, dims, Qn[None], d[None], move_max=0.4,
+                               big_mm=3.0)[0]
+            Qc = np.asarray(Qc, float)
+            if np.all(np.isfinite(Qc)):
+                Qn = Qc
+        except Exception:                                # noqa: BLE001
+            pass
+        if float(V.sample(Qn[None])[0]) < thr:
+            break                                # out of the lumen
+        r = ax.lumen_inscribed_radius(V, Qn, thr, R=6.0, h=0.5)
+        if r > lim:
+            break                                # the aorta: before it
+        dn = Qn - Q
+        if float(np.linalg.norm(dn)) > 1e-6:
+            d = 0.7 * d + 0.3 * dn / float(np.linalg.norm(dn))
+            d = d / float(np.linalg.norm(d))
+        Q = Qn
+        last = Q.copy()
+    log.append({"event": "ostium walk",
+                "end": None if last is None else [round(float(x), 2)
+                                                  for x in last],
+                "limit_r": round(lim, 2)})
+    return last

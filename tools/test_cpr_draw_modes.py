@@ -161,8 +161,9 @@ menu0 = QMenu()
 acts0 = v._cpr_se_menu_add(menu0, "A", 0, 0)
 check("the START point's menu: 始点（現在） (off) / 終点にする (on)",
       acts0 and not acts0["start"].isEnabled() and acts0["end"].isEnabled())
-check("a middle point: no start / end items",
-      v._cpr_se_menu_add(QMenu(), "A", 0, 1) == {})
+_mid = v._cpr_se_menu_add(QMenu(), "A", 0, 1)
+check("a middle point: no start / end items (only 手動補正, 12-15)",
+      "start" not in _mid and "end" not in _mid and "manual" in _mid, _mid)
 v._redraw_meas = lambda *a: None
 v._cpr_se_menu_run(acts["start"], acts, "A", 0)
 check("始点にする: the line is reversed (the old end is the start)",
