@@ -6566,6 +6566,24 @@ class MainWindow(QMainWindow):
                 QMessageBox.warning(
                     self, t("LV"),
                     t("LV データの適用に失敗しました: {e}", e=str(exc)))
+            # (user 2026-12-15) the LV files dropped (MV-AoV / Apex / Epi /
+            # Bld) open on LVモード's view (the Epi trace's first image) at
+            # once, as a dropped FullLv does; again after the deferred re-fit.
+            # A BldLv among them opened Blood/Endo editing: back to the
+            # selector first (overlays kept), as the FullLv drop does
+            if files.get("blood") is not None \
+                    and getattr(v, "_lvv", None) is not None \
+                    and hasattr(v, "_lvv_observe_exit"):
+                try:
+                    v._lvv_observe_exit()
+                except Exception:                        # noqa: BLE001
+                    pass
+            if hasattr(v, "_ct_lv_home"):
+                try:
+                    v._ct_lv_home()
+                except Exception:                        # noqa: BLE001
+                    pass
+                QTimer.singleShot(0, v._ct_lv_home)
             # Backstop: clear any FullLv edit-pending mark for this CT (a drop whose
             # CT was already loaded never fires _maybe_resume_territory_review).
             pend = getattr(self, "_full_lv_edit_pending", None)
