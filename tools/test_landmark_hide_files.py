@@ -18,6 +18,7 @@ Synthetic CT, fake HOME, no real dialogs / menus. VTK, else pygfx.
 """
 import json
 import os
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -138,6 +139,57 @@ v._cpr_next_dirs = {v._cpr_series_uid(): CPR}
 LM = os.path.join(CPR, lmf.FOLDER_NAME)
 check("the Landmarks folder: in the CPR lines' folder",
       v._coro_lm_file_dir() == LM, v._coro_lm_file_dir())
+# ---- where the Landmarks folder is made (user 2026-12-16) -----------------
+ASK = []
+
+
+def _ask(base, ans):
+    ASK.append(base)
+    return ans
+
+
+v._coro_lm_ask_dir = lambda base: _ask(base, "")             # cancelled
+check("save with no Landmarks folder yet → asked where (default shown)",
+      v._coro_lm_save_file("AoRoute", [1, 2, 3]) == ""
+      and ASK == [CPR] and not os.path.exists(LM), ASK)
+OTHER = os.path.join(HOME, "elsewhere")
+os.makedirs(OTHER, exist_ok=True)
+LM_O = os.path.join(OTHER, lmf.FOLDER_NAME)
+v._coro_lm_ask_dir = lambda base: _ask(base, OTHER)
+p = v._coro_lm_save_file("AoRoute", [1, 2, 3])
+check("another folder chosen → Landmarks made THERE, not in the default",
+      p == os.path.join(LM_O, "AoRoute.json") and os.path.isfile(p)
+      and not os.path.exists(LM) and len(ASK) == 2, (p, ASK))
+p = v._coro_lm_save_file("LM", [4, 5, 6])
+check("… the next point of this CT: no question, the same folder",
+      p == os.path.join(LM_O, "LMend.json") and len(ASK) == 2, (p, ASK))
+check("… a delete goes to that folder too",
+      v._coro_lm_delete_file("LM") and not os.path.exists(p))
+v._loaded_uid = "another-ct"
+check("another CT: back to the default (asked again on its first save)",
+      v._coro_lm_file_dir() == LM)
+v._coro_lm_ask_dir = lambda base: _ask(base, os.path.join(OTHER, "Landmarks"))
+check("a folder named Landmarks chosen → used as it is (no Landmarks inside)",
+      v._coro_lm_file_dir(create=True) == LM_O)
+v._loaded_uid = "lm-uid"
+v._coro_lm_dir_picks = {}
+shutil.rmtree(OTHER, ignore_errors=True)
+v._coro_lm_ask_dir = lambda base: _ask(base, base)          # the default
+n_ask = len(ASK)
+p = v._coro_lm_save_file("AoRoute", [1, 2, 3])
+check("default accepted → Landmarks in the CPR lines' folder",
+      p == os.path.join(LM, "AoRoute.json") and len(ASK) == n_ask + 1)
+v._coro_lm_dir_picks = {}
+v._coro_lm_ask_dir = lambda base: _ask(base, OTHER)
+p = v._coro_lm_save_file("AoRoute", [1, 2, 3])
+check("a Landmarks folder already there (an earlier session's): STILL "
+      "asked, the folder chosen used (user 12-16: it went into the LV "
+      "folder)", p == os.path.join(OTHER, lmf.FOLDER_NAME, "AoRoute.json")
+      and len(ASK) == n_ask + 2 and ASK[-1] == CPR, (p, ASK))
+shutil.rmtree(OTHER, ignore_errors=True)
+shutil.rmtree(LM, ignore_errors=True)
+v._coro_lm_dir_picks = {}
+v._coro_lm_ask_dir = lambda base: _ask(base, base)
 ao_b = v._coro_ao_btn2
 lm_b, gr_b = ao_b.lm_btns
 from PyQt6.QtCore import Qt  # noqa: E402

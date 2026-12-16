@@ -36,6 +36,8 @@ sys.path.insert(0, str(ROOT))
 
 import numpy as np  # noqa: E402
 from PyQt6.QtWidgets import QApplication, QMessageBox  # noqa: E402
+from multi_dicomviewer.viewers.cpr_mixin import CPRMixin as _LMx  # noqa: E402
+_LMx._coro_lm_ask_dir = lambda self, base: base   # Landmarks folder: the default (no real dialog, 12-16)
 
 app = QApplication.instance() or QApplication([])
 ASK = {"answers": [], "log": [], "warn": []}
@@ -381,6 +383,40 @@ check("Draw Point progress: its own text, no 分枝 0 / 0・0 mm",
       and "0 / 0" not in txt and "（合計" not in txt, txt)
 pgx._dlg.close()
 pgx._dlg = None
+
+# ---- the window comes at once and keeps moving (user 2026-12-16) -------------
+import time as _time  # noqa: E402
+
+SEEN = []
+with AutoTrackProgress(v, name="Draw Point") as pgr:
+    check("the progress window is up at once (before any calculation)",
+          pgr._dlg is not None and pgr._dlg.isVisible())
+
+    def _slow():
+        for i in range(6):
+            pgr.set_status(f"step {i}")
+            _time.sleep(0.1)
+        return 42
+    _orig_tick = pgr._tick
+
+    def _spy(t0, k):
+        _orig_tick(t0, k)
+        SEEN.append(pgr.text())
+    pgr._tick = _spy
+    got = pgr.run(_slow, status="start")
+check("run(): the worker's result back, the window ticked meanwhile (a "
+      "turning mark + seconds, the worker's text)", got == 42
+      and len(SEEN) >= 8 and len({s.split(chr(10))[1][0] for s in SEEN
+                                  if s.count(chr(10)) >= 2}) >= 2
+      and any("step " in s for s in SEEN), (got, len(SEEN), SEEN[:3]))
+try:
+    with AutoTrackProgress(v, name="Draw Point") as pgr:
+        pgr.run(lambda: 1 / 0)
+    err = None
+except ZeroDivisionError as e:
+    err = e
+check("run(): the worker's error raised on the GUI thread",
+      isinstance(err, ZeroDivisionError))
 
 # ---- MainWindow.coronary_seed_trace: into the vessel list ---------------------
 from multi_dicomviewer.ui.main_window import MainWindow  # noqa: E402

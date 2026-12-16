@@ -2591,5 +2591,10 @@
   "匿名化実行": "Anonimizar",
   "{n} 件を一覧に追加しました（まだ保存していません）。保存先を確認して「匿名化実行」を押してください。": "{n} archivo(s) añadido(s) a la lista (aún no se ha guardado nada). Compruebe la carpeta de destino y pulse 'Anonimizar'.",
   "✓ {f} → 匿名化コピーを保存: {o}（元のファイルはそのまま）": "✓ {f} → copia anonimizada guardada: {o} (el archivo original no cambia)",
-  "コピーで空にした項目:": "Vaciado en la copia:"
+  "コピーで空にした項目:": "Vaciado en la copia:",
+  "「Landmarks」フォルダを作る場所を選んでください（AoRoute・LMend などの点をこの中に保存します）": "Elija dónde crear la carpeta 'Landmarks' (en ella se guardan los puntos AoRoute, LMend …)",
+  "「Landmarks」フォルダの場所を選ばなかったため、点はファイルに保存していません（点は設定されています。次に点を設定するともう一度確認します）": "No se eligió lugar para la carpeta 'Landmarks': el punto no se guardó en un archivo (el punto está fijado; se volverá a preguntar en el siguiente punto)",
+  "Draw Point：解析を開始しました（準備中…）": "Draw Point: análisis iniciado (preparando…)",
+  "Draw Point：内腔中心線を計算中": "Draw Point: calculando las líneas centrales de la luz",
+  "計算中… {s} 秒": "Calculando… {s} s"
 }

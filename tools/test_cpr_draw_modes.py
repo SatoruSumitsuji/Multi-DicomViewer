@@ -27,6 +27,8 @@ sys.path.insert(0, str(ROOT))
 
 import numpy as np  # noqa: E402
 from PyQt6.QtWidgets import QApplication, QMenu  # noqa: E402
+from multi_dicomviewer.viewers.cpr_mixin import CPRMixin as _LMx  # noqa: E402
+_LMx._coro_lm_ask_dir = lambda self, base: base   # Landmarks folder: the default (no real dialog, 12-16)
 
 app = QApplication.instance() or QApplication([])
 from multi_dicomviewer.core import settings  # noqa: E402

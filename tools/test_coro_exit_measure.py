@@ -28,6 +28,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import numpy as np  # noqa: E402
 from PyQt6.QtWidgets import QApplication, QMessageBox  # noqa: E402
+from multi_dicomviewer.viewers.cpr_mixin import CPRMixin as _LMx  # noqa: E402
+_LMx._coro_lm_ask_dir = lambda self, base: base   # Landmarks folder: the default (no real dialog, 12-16)
 
 app = QApplication.instance() or QApplication([])
 QMessageBox.question = staticmethod(

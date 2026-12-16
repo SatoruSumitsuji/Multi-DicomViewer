@@ -31,6 +31,8 @@ from PyQt6.QtCore import QEvent, QPointF, Qt  # noqa: E402
 from PyQt6.QtGui import QMouseEvent  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import QApplication, QMessageBox  # noqa: E402
+from multi_dicomviewer.viewers.cpr_mixin import CPRMixin as _LMx  # noqa: E402
+_LMx._coro_lm_ask_dir = lambda self, base: base   # Landmarks folder: the default (no real dialog, 12-16)
 
 app = QApplication.instance() or QApplication([])
 boxes = []

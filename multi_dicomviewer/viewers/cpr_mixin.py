@@ -7064,11 +7064,9 @@ class CPRMixin:
             self._coro_lm_hidden_g = hg
         self._coro_lm_redraw()
 
-    def _coro_lm_file_dir(self) -> str:
-        """The 「Landmarks」 folder of this CT: in the CPR lines' folder,
-        else the folder above the CT's ("" = unknown)."""
-        import os
-        from multi_dicomviewer.core.coronary_landmark_files import FOLDER_NAME
+    def _coro_lm_default_base(self) -> str:
+        """Where the 「Landmarks」 folder goes by default: the CPR lines'
+        folder, else the folder above the CT's ("" = unknown)."""
         base = ""
         try:
             base = self._cpr_next_dir() or ""
@@ -7079,7 +7077,52 @@ class CPRMixin:
                 base = self._lv_save_dir() or ""
             except Exception:                            # noqa: BLE001
                 base = ""
-        return os.path.join(base, FOLDER_NAME) if base else ""
+        return base
+
+    def _coro_lm_file_dir(self, create: bool = False) -> str:
+        """The 「Landmarks」 folder of this CT ("" = none): the one chosen
+        for this CT in this session; else the default
+        (_coro_lm_default_base/Landmarks). *create* (a file is about to be
+        written) and none chosen yet → the user is asked WHERE (user
+        2026-12-16: the default shown = the default folder) — ALSO when a
+        Landmarks folder is there already (one left by an earlier session,
+        e.g. in the LV folder, was used without asking); cancelled → ""."""
+        import os
+        from multi_dicomviewer.core.coronary_landmark_files import FOLDER_NAME
+        uid = str(getattr(self, "_loaded_uid", "") or "")
+        picks = getattr(self, "_coro_lm_dir_picks", None)
+        if not isinstance(picks, dict):
+            picks = self._coro_lm_dir_picks = {}
+        if picks.get(uid):
+            return picks[uid]
+        base = self._coro_lm_default_base()
+        default = os.path.join(base, FOLDER_NAME) if base else ""
+        if not create:
+            return default
+        picked = self._coro_lm_ask_dir(base)
+        if not picked:
+            try:
+                self._cpr_autotrack_hint(t(
+                    "「Landmarks」フォルダの場所を選ばなかったため、点はファイルに"
+                    "保存していません（点は設定されています。次に点を設定すると"
+                    "もう一度確認します）"))
+            except Exception:                            # noqa: BLE001
+                pass
+            return ""
+        picked = os.path.normpath(picked)
+        folder = (picked if os.path.basename(picked) == FOLDER_NAME
+                  else os.path.join(picked, FOLDER_NAME))
+        picks[uid] = folder
+        return folder
+
+    def _coro_lm_ask_dir(self, base: str) -> str:
+        """The folder the 「Landmarks」 folder is made in ('' = cancelled)."""
+        from PyQt6.QtWidgets import QFileDialog
+        return QFileDialog.getExistingDirectory(
+            self.window(),
+            t("「Landmarks」フォルダを作る場所を選んでください"
+              "（AoRoute・LMend などの点をこの中に保存します）"),
+            base) or ""
 
     def _coro_lm_file_kind(self, kind) -> str:
         from multi_dicomviewer.core.coronary_landmark_files import OSTIUM_KIND
@@ -7089,7 +7132,7 @@ class CPRMixin:
         try:
             from multi_dicomviewer.core.coronary_landmark_files import (
                 save_point)
-            folder = self._coro_lm_file_dir()
+            folder = self._coro_lm_file_dir(create=True)
             if not folder:
                 return ""
             series = (self._lv_series_meta()

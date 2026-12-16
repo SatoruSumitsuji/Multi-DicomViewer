@@ -1353,5 +1353,10 @@
   "匿名化実行": "Anonymize",
   "{n} 件を一覧に追加しました（まだ保存していません）。保存先を確認して「匿名化実行」を押してください。": "{n} file(s) added to the list (nothing saved yet). Check the output folder and press 'Anonymize'.",
   "✓ {f} → 匿名化コピーを保存: {o}（元のファイルはそのまま）": "✓ {f} → anonymized copy saved: {o} (the original file is unchanged)",
-  "コピーで空にした項目:": "Emptied in the copy:"
+  "コピーで空にした項目:": "Emptied in the copy:",
+  "「Landmarks」フォルダを作る場所を選んでください（AoRoute・LMend などの点をこの中に保存します）": "Choose where to make the 'Landmarks' folder (the AoRoute, LMend … points are saved in it)",
+  "「Landmarks」フォルダの場所を選ばなかったため、点はファイルに保存していません（点は設定されています。次に点を設定するともう一度確認します）": "No place chosen for the 'Landmarks' folder: the point was not saved to a file (the point is set; you are asked again at the next point)",
+  "Draw Point：解析を開始しました（準備中…）": "Draw Point: analysis started (preparing…)",
+  "Draw Point：内腔中心線を計算中": "Draw Point: computing the lumen centrelines",
+  "計算中… {s} 秒": "Computing… {s} s"
 }

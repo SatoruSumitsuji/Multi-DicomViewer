@@ -66,6 +66,7 @@ class AutoTrackProgress:
         self._draw_chk = None
         self._cancel = False
         self._filter = None
+        self._status = ""              # run(): the worker's latest text
 
     def __enter__(self):
         d = QProgressDialog(t("Auto-Track: 準備中…"), t("停止"), 0, 0,
@@ -92,6 +93,10 @@ class AutoTrackProgress:
                 d.move(g.left() + 24, g.top() + 60)
         except Exception:                                # noqa: BLE001
             pass
+        # painted NOW (user 2026-12-16: the window came a little late and
+        # it looked as if nothing had started)
+        d.repaint()
+        QApplication.processEvents()
         QApplication.processEvents()
         self._dlg = d
         self._show_stop_button()
@@ -213,6 +218,55 @@ class AutoTrackProgress:
 
     def text(self) -> str:
         return self._dlg.labelText() if self._dlg is not None else ""
+
+    # ---- a long calculation that keeps the window moving (user 2026-12-16)
+    _SPIN = "◐◓◑◒"
+
+    def set_status(self, text: str) -> None:
+        """The text shown by run() — safe to call from its worker thread
+        (only stored; the GUI thread shows it at its next tick)."""
+        self._status = str(text or "")
+
+    def _tick(self, t0: float, k: int) -> None:
+        import time
+        if self._dlg is None:
+            return
+        sec = int(time.monotonic() - t0)
+        self._dlg.setLabelText(
+            (self._status + "\n" if self._status else "")
+            + self._SPIN[k % len(self._SPIN)] + " "
+            + t("計算中… {s} 秒", s=sec) + "\n" + t("右クリックで停止"))
+        QApplication.processEvents()
+
+    def run(self, fn, status: str = ""):
+        """fn() in a worker thread while the window keeps moving (a
+        turning mark + the seconds, the busy bar, 停止 answered at once) —
+        a calculation on the GUI thread froze the window between its
+        progress calls. fn must not touch Qt (report with set_status;
+        stop on cancelled()). Its result returned / its error raised."""
+        import threading
+        import time
+        if status:
+            self._status = str(status)
+        box = {}
+
+        def work():
+            try:
+                box["res"] = fn()
+            except BaseException as e:                   # noqa: BLE001
+                box["exc"] = e
+        th = threading.Thread(target=work, daemon=True)
+        t0 = time.monotonic()
+        self._tick(t0, 0)
+        th.start()
+        k = 1
+        while th.is_alive():
+            th.join(0.05)
+            self._tick(t0, k // 3)
+            k += 1
+        if "exc" in box:
+            raise box["exc"]
+        return box.get("res")
 
     def update(self, stage, line_mm, total_mm, k=0, n=0, name="") -> None:
         if self._dlg is None:

@@ -20,6 +20,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import numpy as np  # noqa: E402
 from scipy import ndimage  # noqa: E402
 
+from multi_dicomviewer.viewers.cpr_mixin import CPRMixin as _LMx  # noqa: E402
+_LMx._coro_lm_ask_dir = lambda self, base: base   # Landmarks folder: the default (no real dialog, 12-16)
 from multi_dicomviewer.core import cpr_autoextend as ax  # noqa: E402
 from multi_dicomviewer.core.coronary_territory import CoronaryTree  # noqa: E402
 

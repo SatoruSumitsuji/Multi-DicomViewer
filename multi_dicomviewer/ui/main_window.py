@@ -5339,8 +5339,6 @@ class MainWindow(QMainWindow):
         import os
         from datetime import datetime
 
-        import numpy as np
-
         from multi_dicomviewer.core.coronary_seedtrace import trace_from_seeds
         from multi_dicomviewer.ui.autotrack_progress import (
             AutoTrackProgress, show_result)
@@ -5348,6 +5346,57 @@ class MainWindow(QMainWindow):
         dims = getattr(viewer, "_dims", None)
         if vol is None or dims is None or not seeds:
             return None
+        # the folder first (it may ask): the progress window then comes at
+        # once and stays moving to the end (user 2026-12-16)
+        base = self._viewer_next_dir(viewer)
+        if not base and hasattr(viewer, "_cpr_next_pick_dir"):
+            base = viewer._cpr_next_pick_dir()
+        if not base:
+            return None
+        folder = os.path.join(base, "DrawPoint_"
+                              + datetime.now().strftime("%Y%m%d_%H%M%S"))
+        n = len(seeds)
+        panes = getattr(viewer, "pane", None) or {}
+        anchor = ([panes[k].canvas for k in ("A", "B") if k in panes]
+                  or viewer)
+        try:
+            with AutoTrackProgress(self, name=t("Draw Point"),
+                                   anchor=anchor) as pg:
+                pg.update("seed", 0, 0, name=t(
+                    "Draw Point：解析を開始しました（準備中…）"))
+                prep = self._seed_trace_prep(viewer, seeds)
+                if prep is None:
+                    return None
+                w, series, src_dir, lines, line_names, ao, epi = prep
+
+                def prog(i, _n, mm):             # (the worker thread)
+                    pg.set_status(t(
+                        "点 {k}/{n} から内腔中心線を延長中",
+                        k=int(i) + 1, n=n) + (
+                        "" if mm is None else f" {float(mm):.0f} mm"))
+                from multi_dicomviewer.core.coronary_seedtrace import (
+                    SeedTraceParams)
+                cc = (bool(viewer._cc_on()) if hasattr(viewer, "_cc_on")
+                      else True)                 # Center Correction (12-15)
+                res = pg.run(lambda: trace_from_seeds(
+                    vol, dims, seeds, ao_root=ao, lines=lines, epi=epi,
+                    prm=SeedTraceParams(centre=cc), progress=prog,
+                    cancel=pg.cancelled, groups=groups),
+                    status=t("Draw Point：内腔中心線を計算中"))
+        except Exception as exc:                         # noqa: BLE001
+            traceback.print_exc()
+            show_result(self, t("Draw Point でエラーが発生しました: {e}",
+                                e=f"{type(exc).__name__}: {exc}"), ok=False)
+            return None
+        return self._seed_trace_finish(viewer, res, seeds, groups, w, ao,
+                                       line_names, folder, series, src_dir)
+
+    def _seed_trace_prep(self, viewer, seeds):
+        """coronary_seed_trace's preparation (inside its progress window):
+        (tree window, series, src_dir, lines, their names, AoRoute, epi) or
+        None."""
+        import numpy as np
+        dims = getattr(viewer, "_dims", None)
         w = self._open_coronary_tree()
         if w is None:
             return None
@@ -5377,41 +5426,15 @@ class MainWindow(QMainWindow):
                 epi = (e[0], e[1], e[2], e[3], dims)
         except Exception:                                # noqa: BLE001
             traceback.print_exc()
-        base = self._viewer_next_dir(viewer)
-        if not base and hasattr(viewer, "_cpr_next_pick_dir"):
-            base = viewer._cpr_next_pick_dir()
-        if not base:
-            return None
-        folder = os.path.join(base, "DrawPoint_"
-                              + datetime.now().strftime("%Y%m%d_%H%M%S"))
-        n = len(seeds)
-        try:
-            panes = getattr(viewer, "pane", None) or {}
-            anchor = ([panes[k].canvas for k in ("A", "B") if k in panes]
-                      or viewer)
-            with AutoTrackProgress(self, name=t("Draw Point"),
-                                   anchor=anchor) as pg:
-                def prog(i, _n, mm):
-                    pg.update("seed", 0, 0, name=t(
-                        "点 {k}/{n} から内腔中心線を延長中",
-                        k=int(i) + 1, n=n) + (
-                        "" if mm is None else f" {float(mm):.0f} mm"))
-                if hasattr(viewer, "_coro_lm_register"):
-                    viewer._coro_lm_register()   # LMend / Graft
-                from multi_dicomviewer.core.coronary_seedtrace import (
-                    SeedTraceParams)
-                cc = (bool(viewer._cc_on()) if hasattr(viewer, "_cc_on")
-                      else True)                 # Center Correction (12-15)
-                res = trace_from_seeds(vol, dims, seeds, ao_root=ao,
-                                       lines=lines, epi=epi,
-                                       prm=SeedTraceParams(centre=cc),
-                                       progress=prog, cancel=pg.cancelled,
-                                       groups=groups)
-        except Exception as exc:                         # noqa: BLE001
-            traceback.print_exc()
-            show_result(self, t("Draw Point でエラーが発生しました: {e}",
-                                e=f"{type(exc).__name__}: {exc}"), ok=False)
-            return None
+        if hasattr(viewer, "_coro_lm_register"):
+            viewer._coro_lm_register()           # LMend / Graft
+        return w, series, src_dir, lines, line_names, ao, epi
+
+    def _seed_trace_finish(self, viewer, res, seeds, groups, w, ao,
+                           line_names, folder, series, src_dir):
+        """coronary_seed_trace after the calculation: the lines registered
+        and the result told."""
+        from multi_dicomviewer.ui.autotrack_progress import show_result
         if res.stop == "cancel":
             show_result(self, t("Draw Point を停止しました（線は登録していません。"
                                 "点はそのまま残っています）。"), ok=False)
