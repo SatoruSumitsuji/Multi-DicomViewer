@@ -822,13 +822,20 @@ def _series_lines(vol, dims, S, series, prm, log) -> list:
     then); a point in two series counts in the first."""
     from multi_dicomviewer.core import coronary_drawline as dl
     out, seen = [], set()
+    if series is not None and not isinstance(series, (list, tuple)):
+        # never dropped silently (user 2026-12-16, D9: a dict came here)
+        log.append({"series": None, "error": "not a list",
+                    "type": type(series).__name__})
+        return out
     for n, sr in enumerate(series or []):
         try:
             idx = [int(j) for j in (sr.get("idx") or [])]
         except (TypeError, ValueError, AttributeError):
+            log.append({"series": n, "error": "bad idx"})
             continue
         idx = [j for j in idx if 0 <= j < len(S) and j not in seen]
         if len(idx) < 2:
+            log.append({"series": n, "error": "< 2 points"})
             continue
         pl = sr.get("plane")
         if not isinstance(pl, dl.Plane):
@@ -836,6 +843,7 @@ def _series_lines(vol, dims, S, series, prm, log) -> list:
                 o, nv, th = pl
                 pl = dl.Plane.make(o, nv, th)
             except Exception:                            # noqa: BLE001
+                log.append({"series": n, "error": "bad plane"})
                 continue
         try:
             sl = dl.series_line(vol, dims, [S[j] for j in idx], pl,

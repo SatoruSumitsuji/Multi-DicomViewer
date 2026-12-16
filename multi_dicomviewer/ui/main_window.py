@@ -5375,13 +5375,16 @@ class MainWindow(QMainWindow):
                   or viewer)
         try:
             with AutoTrackProgress(self, name=t("Draw Point"),
-                                   anchor=anchor) as pg:
+                                   anchor=anchor, below_stop=True) as pg:
                 pg.update("seed", 0, 0, name=t(
                     "Draw Point：解析を開始しました（準備中…）"))
                 prep = self._seed_trace_prep(viewer, seeds)
                 if prep is None:
                     return None
-                w, series, src_dir, lines, line_names, ao, epi = prep
+                # (ser_meta = the DICOM series; *series* = the Draw Line/
+                # Point series — the same name overwrote them, so no series
+                # ever reached the calculation: user 2026-12-16, D9)
+                w, ser_meta, src_dir, lines, line_names, ao, epi = prep
 
                 def prog(i, _n, mm):             # (the worker thread)
                     pg.set_status(t(
@@ -5403,7 +5406,7 @@ class MainWindow(QMainWindow):
                                 e=f"{type(exc).__name__}: {exc}"), ok=False)
             return None
         return self._seed_trace_finish(viewer, res, seeds, groups, w, ao,
-                                       line_names, folder, series, src_dir)
+                                       line_names, folder, ser_meta, src_dir)
 
     def _seed_trace_prep(self, viewer, seeds):
         """coronary_seed_trace's preparation (inside its progress window):

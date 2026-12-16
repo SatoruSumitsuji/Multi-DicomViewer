@@ -55,9 +55,13 @@ class AutoTrackProgress:
         "QPushButton:pressed { background:#9b1c1c; }")
 
     def __init__(self, parent=None, name: str = "", anchor=None,
-                 draw_toggle: bool = False):
+                 draw_toggle: bool = False, below_stop: bool = False):
         self._parent = parent
         self._name = name
+        # the window under the red stop button (image centre, top) instead
+        # of the main window's top-left — Draw Line/Point's run, where no
+        # trace is watched step by step (user 2026-12-16)
+        self._below_stop = bool(below_stop)
         self._anchor = anchor          # the image area the stop button sits on
         self._draw_toggle = bool(draw_toggle)
         self._dlg = None
@@ -100,12 +104,38 @@ class AutoTrackProgress:
         QApplication.processEvents()
         self._dlg = d
         self._show_stop_button()
+        if self._below_stop:
+            self._move_below_stop()
         app = QApplication.instance()
         if app is not None:
             self._filter = _RightClickStop(self)
             app.installEventFilter(self._filter)
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         return self
+
+    def _move_below_stop(self) -> None:
+        """The progress window centred just under the stop button (or, with
+        no button, under the top of the image area)."""
+        d = self._dlg
+        if d is None:
+            return
+        try:
+            box = self._stop_box
+            if box is not None and box.isVisible():
+                g = box.frameGeometry()
+                cx, y = g.center().x(), g.bottom() + 10
+            else:
+                area = self._area_rect()
+                if area is None:
+                    return
+                cx, y = area.center().x(), area.y() + 40
+            d.adjustSize()
+            d.move(cx - d.frameGeometry().width() // 2, y)
+            d.raise_()
+            d.repaint()
+            QApplication.processEvents()
+        except Exception:                                # noqa: BLE001
+            pass
 
     def _area_rect(self):
         """Global rect the stop button is centred on: the union of the
