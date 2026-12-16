@@ -4093,6 +4093,23 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         cap = QLabel(t("Territory:"))
         cf = cap.font(); cf.setBold(True); cap.setFont(cf)
         row.addWidget(cap)
+        # Order (user 2026-12-16): Load, Save, VR書き出し, LV-Blood, 壁厚短軸,
+        # 壁厚3D, then the 壁厚 opacity slider.
+        # Territory file: Load / Save (.territory.json).
+        self._ct_terr_bar_file_buttons(row)
+        # Export the VR model (perfusion territory surfaces + coronary tubes +
+        # target markers) as a STATIC, general-purpose 3-D file (glTF / GLB) — a
+        # self-contained artifact independent of corotree.json / FullLv.json. Only on
+        # the Territory bar, which shows only while a VR model exists.
+        row.addSpacing(12)
+        self._terr_export_btn = FitButton(t("VR書き出し"))
+        self._terr_export_btn.setHelpToolTip(t(
+            "VR モデル（灌流領域サーフェス＋冠動脈＋ターゲット）を、ブラウザで回せる "
+            "自己完結 HTML（または .glb）として書き出します。marching cubes + 平滑化で "
+            "3D メッシュを生成します（scikit-image が必要）。"))
+        self._terr_export_btn.clicked.connect(self._terr_export_html)
+        row.addWidget(self._terr_export_btn)
+        row.addSpacing(24)
         self._terr_blood_btn = FitButton(t("LV-Blood"))
         self._terr_blood_btn.setCheckable(True)
         self._terr_blood_btn.setHelpToolTip(t(
@@ -4112,21 +4129,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             lambda: self._terr_toggle_thick("sax"))
         row.addWidget(self._terr_thicksax_btn)
         row.addWidget(self._terr_thick3d_btn)
-        # Export the VR model (perfusion territory surfaces + coronary tubes +
-        # target markers) as a STATIC, general-purpose 3-D file (glTF / GLB) — a
-        # self-contained artifact independent of corotree.json / FullLv.json. Only on
-        # the Territory bar, which shows only while a VR model exists.
-        row.addSpacing(24)
-        self._terr_export_btn = FitButton(t("VR書き出し"))
-        self._terr_export_btn.setHelpToolTip(t(
-            "VR モデル（灌流領域サーフェス＋冠動脈＋ターゲット）を、ブラウザで回せる "
-            "自己完結 HTML（または .glb）として書き出します。marching cubes + 平滑化で "
-            "3D メッシュを生成します（scikit-image が必要）。"))
-        self._terr_export_btn.clicked.connect(self._terr_export_html)
-        row.addWidget(self._terr_export_btn)
-        # Territory file: Load / Save (.territory.json).
-        row.addSpacing(12)
-        self._ct_terr_bar_file_buttons(row)
+        self._ct_terr_bar_thick_slider(row)          # 壁厚 opacity
         row.addStretch(1)
         outer.addWidget(row_host)
         self._terr_bar.setVisible(False)
@@ -10125,7 +10128,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             p = self.pane[k]
             if on:
                 p.reslice_thick.SetInputData(self._lvv_thick_vol)
-                p.colors_thick.SetLookupTable(_wall_thickness_lut(thr, 0.6))
+                p.colors_thick.SetLookupTable(
+                    _wall_thickness_lut(thr, self._lvv_thick_alpha()))
                 p.thick_bar.SetLookupTable(_wall_thickness_lut(thr, 1.0))
                 # Label ONLY at the colour-change thresholds (the mm boundaries).
                 try:
@@ -10153,6 +10157,22 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         else:
             for k in ("A", "B"):
                 self.pane[k].render()
+
+    _THICK_ALPHA_DEFAULT = 0.6
+
+    def _lvv_thick_alpha_apply(self) -> None:
+        """Territory 壁厚 opacity slider moved: only the heat map's LUT alpha
+        changes (no reslice / camera refresh), both panes repainted."""
+        if (getattr(self, "_lvv_thick_mode", None) is None
+                or getattr(self, "_lvv_thick_vol", None) is None):
+            return
+        lut = _wall_thickness_lut(self._wall_thresholds(),
+                                  self._lvv_thick_alpha())
+        for k in ("A", "B"):
+            p = self.pane[k]
+            p.colors_thick.SetLookupTable(lut)
+            p.colors_thick.Modified()
+            p.render()
 
     def _lv_wall_bands_refresh(self) -> None:
         """Re-read the wall-thickness colour bands (Settings changed) and repaint

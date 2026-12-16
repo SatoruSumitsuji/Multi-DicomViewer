@@ -1428,6 +1428,49 @@ class CTModeBarMixin:
         self._terr_load_btn2 = lb
         self._terr_save_btn2 = sb
 
+    def _lvv_thick_alpha(self) -> float:
+        """壁厚 heat-map opacity 0…1 (the Territory bar's slider; the viewer's
+        own default until moved). Per viewer, not saved."""
+        a = getattr(self, "_lvv_thick_alpha_v", None)
+        if a is None:
+            a = getattr(self, "_THICK_ALPHA_DEFAULT", 0.6)
+        return max(0.0, min(1.0, float(a)))
+
+    def _ct_terr_bar_thick_slider(self, row) -> None:
+        """Territory bar: 壁厚 opacity slider, right of 壁厚3D (user
+        2026-12-16) — like the top bar's 画像の不透明度 but for the 壁厚 heat
+        map: right end = fully opaque (the territory colours under it hidden),
+        left end = fully transparent (the territory colours fully seen)."""
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtWidgets import QLabel, QSlider
+        lbl = QLabel(t("壁厚の不透明度:"))
+        lbl.setMinimumWidth(0)
+        row.addSpacing(8)
+        row.addWidget(lbl)
+        sl = QSlider(Qt.Orientation.Horizontal)
+        sl.setRange(0, 100)
+        sl.setSingleStep(5)
+        sl.setPageStep(10)
+        sl.setValue(int(round(self._lvv_thick_alpha() * 100)))
+        sl.setMinimumWidth(40)
+        sl.setMaximumWidth(110)
+        sl.setToolTip(t(
+            "壁厚表示の不透明度：右端で完全表示（下の領域色は隠れる）、"
+            "左端で完全透明（領域色がそのまま見える）"))
+        sl.valueChanged.connect(self._terr_thick_alpha_set)
+        row.addWidget(sl)
+        self._terr_thick_alpha_lbl = lbl
+        self._terr_thick_alpha_slider = sl
+
+    def _terr_thick_alpha_set(self, value) -> None:
+        """Slider moved: store the 壁厚 opacity and repaint the heat map."""
+        self._lvv_thick_alpha_v = max(0, min(100, int(value))) / 100.0
+        try:
+            self._lvv_thick_alpha_apply()
+        except Exception:                                # noqa: BLE001
+            import traceback
+            traceback.print_exc()
+
     def _ct_full_lv_build(self):
         """A FullLv dict built IN MEMORY from the in-session LV (no file), or
         None when the LV isn't complete / the build fails."""

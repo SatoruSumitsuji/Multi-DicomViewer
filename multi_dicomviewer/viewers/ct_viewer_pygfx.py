@@ -911,16 +911,19 @@ class _Overlay(QWidget):
             red = v._lvv_red_img.get(key)
             if red is not None:
                 p.drawImage(self.rect(), red)
+        # CT Territory tint (independent of LV mode — a coronary Target's distal
+        # perfusion territory), drawn under the crosshair / overlay — and UNDER
+        # the 壁厚 heat map (as on Windows), so a fully opaque 壁厚 (the
+        # Territory bar's slider) hides it.
+        terr = v._terr_img.get(key)
+        if terr is not None:
+            p.drawImage(self.rect(), terr)
+        if v._lvv is not None or (v._lv is not None and v._lvv_mask_on):
             thick = v._lvv_thick_img.get(key)
             if thick is not None:
                 p.drawImage(self.rect(), thick)
                 if not getattr(v, "_vr_on", {}).get(key):   # no legend on VR
                     self._paint_wall_legend(p, v, w, h)
-        # CT Territory tint (independent of LV mode — a coronary Target's distal
-        # perfusion territory), drawn under the crosshair / overlay.
-        terr = v._terr_img.get(key)
-        if terr is not None:
-            p.drawImage(self.rect(), terr)
         # Short-axis (CPR): pane A shows a centred crosshair + the editable
         # control-point marker instead of the normal MPR crosshair / measures.
         if v._cpr is not None and key == "A":
@@ -12979,6 +12982,24 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         cap = QLabel(t("Territory:"))
         cf = cap.font(); cf.setBold(True); cap.setFont(cf)
         row.addWidget(cap)
+        # Order (user 2026-12-16): Load, Save, VR書き出し, LV-Blood, 壁厚短軸,
+        # 壁厚3D, then the 壁厚 opacity slider.
+        # Territory file: Load / Save (.territory.json).
+        self._ct_terr_bar_file_buttons(row)
+        # VR書き出し: the Mac VR is a flat 2-D composite with no 3-D scene to grab,
+        # so (unlike Windows' vtkGLTFExporter) we REBUILD the geometry from the data
+        # — territory label volume → smooth iso-surfaces (marching cubes + Taubin),
+        # coronary centrelines → swept tubes — and emit a self-contained HTML (spin
+        # in any browser, offline) or .glb. Shared core.vr_html_export.
+        row.addSpacing(12)
+        self._terr_export_btn = FitButton(t("VR書き出し"))
+        self._terr_export_btn.setHelpToolTip(t(
+            "VR モデル（灌流テリトリーの色付き曲面＋冠動脈チューブ）を、ブラウザで回せる "
+            "自己完結 HTML（または .glb）として書き出します。marching cubes + 平滑化で "
+            "3D メッシュを生成します（scikit-image が必要）。"))
+        self._terr_export_btn.clicked.connect(self._terr_export_html)
+        row.addWidget(self._terr_export_btn)
+        row.addSpacing(24)
         self._terr_blood_btn = FitButton(t("LV-Blood"))
         self._terr_blood_btn.setCheckable(True)
         self._terr_blood_btn.setHelpToolTip(t(
@@ -12998,22 +13019,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             lambda: self._terr_toggle_thick("sax"))
         row.addWidget(self._terr_thicksax_btn)
         row.addWidget(self._terr_thick3d_btn)
-        # VR書き出し: the Mac VR is a flat 2-D composite with no 3-D scene to grab,
-        # so (unlike Windows' vtkGLTFExporter) we REBUILD the geometry from the data
-        # — territory label volume → smooth iso-surfaces (marching cubes + Taubin),
-        # coronary centrelines → swept tubes — and emit a self-contained HTML (spin
-        # in any browser, offline) or .glb. Shared core.vr_html_export.
-        row.addSpacing(24)
-        self._terr_export_btn = FitButton(t("VR書き出し"))
-        self._terr_export_btn.setHelpToolTip(t(
-            "VR モデル（灌流テリトリーの色付き曲面＋冠動脈チューブ）を、ブラウザで回せる "
-            "自己完結 HTML（または .glb）として書き出します。marching cubes + 平滑化で "
-            "3D メッシュを生成します（scikit-image が必要）。"))
-        self._terr_export_btn.clicked.connect(self._terr_export_html)
-        row.addWidget(self._terr_export_btn)
-        # Territory file: Load / Save (.territory.json).
-        row.addSpacing(12)
-        self._ct_terr_bar_file_buttons(row)
+        self._ct_terr_bar_thick_slider(row)          # 壁厚 opacity
         row.addStretch(1)
         outer.addWidget(row_host)
         self._terr_bar.setVisible(False)
@@ -15809,7 +15815,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             if getattr(self, "_lvv_thick_vol", None) is None:
                 return None
             mm = _trilinear_sample(self._lvv_thick_vol, vx, vy, vz)
-            rgba = _wall_rgba_from_mm(mm, self._wall_thresholds(), 0.55)
+            rgba = _wall_rgba_from_mm(mm, self._wall_thresholds(),
+                                      self._lvv_thick_alpha())
             rgba[oob] = 0
             if not (rgba[:, :, 3] > 0).any():
                 return None
@@ -16638,6 +16645,16 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         for k in ("A", "B"):
             self._lvv_refresh_overlays(k)
             self._overlay[k].update()
+
+    _THICK_ALPHA_DEFAULT = 0.55
+
+    def _lvv_thick_alpha_apply(self) -> None:
+        """Territory 壁厚 opacity slider moved: rebuild the heat-map tint with
+        the new alpha (both panes)."""
+        if (getattr(self, "_lvv_thick_mode", None) is None
+                or getattr(self, "_lvv_thick_vol", None) is None):
+            return
+        self._lvv_thick_refresh_display()
 
     def _lv_wall_bands_refresh(self) -> None:
         """Re-read the wall-thickness colour bands (Settings changed) and repaint

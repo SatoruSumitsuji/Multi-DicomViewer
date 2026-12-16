@@ -1323,5 +1323,7 @@
   "点 {k}：既存の線「{n}」から {d} mm（{lim} mm 以内の点は既存の線の上とみなし、計算しません）": "Point {k}: {d} mm from the existing line \"{n}\" (a point within {lim} mm counts as on that line and is not traced)",
   "点 {k}：内腔が見つかりません（{hu} HU）": "Point {k}: no lumen found ({hu} HU)",
   "点 {k}：どちらの方向にも伸びませんでした（{s}）": "Point {k}: the line grew in neither direction ({s})",
-  "この点は既存の線「{n}」の上です（{d} mm。{lim} mm 以内の点は計算されません）。点は設定しませんでした。この線を延長・修正する場合は、線を削除してから点を設定してください。": "This point is on the existing line \"{n}\" ({d} mm; points within {lim} mm are not traced). The point was not set. To extend or correct this line, delete it first, then set the point."
+  "この点は既存の線「{n}」の上です（{d} mm。{lim} mm 以内の点は計算されません）。点は設定しませんでした。この線を延長・修正する場合は、線を削除してから点を設定してください。": "This point is on the existing line \"{n}\" ({d} mm; points within {lim} mm are not traced). The point was not set. To extend or correct this line, delete it first, then set the point.",
+  "壁厚の不透明度:": "Wall opacity:",
+  "壁厚表示の不透明度：右端で完全表示（下の領域色は隠れる）、左端で完全透明（領域色がそのまま見える）": "Wall-thickness opacity: right end = fully shown (the territory colours under it hidden), left end = fully transparent (the territory colours fully seen)"
 }
