@@ -5342,7 +5342,7 @@ class MainWindow(QMainWindow):
             uid = (viewer._lv_series_meta() or {}).get("series_uid", "") or ""
         return w.line_near_for_series(uid, P) if uid else None
 
-    def coronary_seed_trace(self, viewer, seeds, groups=None):
+    def coronary_seed_trace(self, viewer, seeds, groups=None, series=None):
         """Draw Point (user 2026-12-11) on *viewer*: a centreline grown from
         each point both ways (core.coronary_seedtrace — in the order the
         points were set, stopping on the lines already there, at the
@@ -5395,7 +5395,7 @@ class MainWindow(QMainWindow):
                 res = pg.run(lambda: trace_from_seeds(
                     vol, dims, seeds, ao_root=ao, lines=lines, epi=epi,
                     prm=SeedTraceParams(centre=cc), progress=prog,
-                    cancel=pg.cancelled, groups=groups),
+                    cancel=pg.cancelled, groups=groups, series=series),
                     status=t("Draw Point：内腔中心線を計算中"))
         except Exception as exc:                         # noqa: BLE001
             traceback.print_exc()

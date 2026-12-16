@@ -5183,6 +5183,10 @@ class CoronaryTreeWindow(SnapDock):
             rec = self._cpr_file_with(None, ctrl, b.get("series"),
                                       b.get("ct_dir", "") or src_dir)
             rec["auto_traced"] = True
+            gp = [np.asarray(g, float).reshape(3)
+                  for g in (getattr(ln, "gaps", None) or [])]
+            if gp:                               # no lumen in its band
+                rec["gap_pts"] = np.asarray(gp, float).round(4).tolist()
             if nv.seed_group:
                 rec["seed_group"] = nv.seed_group
             if self._write_cpr(p, rec):

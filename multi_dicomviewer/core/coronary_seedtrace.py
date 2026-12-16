@@ -106,6 +106,9 @@ class SeedLine:
     ctrl: np.ndarray                      # edit points (one end → other)
     seeds: list                           # the points on it (indices)
     stops: tuple = ("", "")               # why each end ended
+    # a series' 3 mm points with no lumen in its band (Draw Line/Point,
+    # user 2026-12-16): kept on the spline, shown as gap points
+    gaps: list = field(default_factory=list)
 
 
 @dataclass
@@ -419,14 +422,25 @@ class _Space:
 
 def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
                      prm: SeedTraceParams | None = None, cancel=None,
-                     progress=None, groups=None) -> SeedTraceResult:
+                     progress=None, groups=None,
+                     series=None) -> SeedTraceResult:
     """Grow a centreline from each point of *seeds* (world mm) — see the
     module doc. *lines*: the centrelines already there (world mm
     polylines). *epi*: (mask zyx, origin mm xyz, apex, axis, dims) or None.
     *progress*(i, n, mm) after each step; *cancel*() → stop. *groups*:
     each point's LAD / LCX / RCA (its line stops ON its own ostium,
     before another's — the LMend registered for *vol* is the LAD / LCX
-    lines' own)."""
+    lines' own).
+
+    *series* (Draw Line/Point, user 2026-12-16): [{"idx": [point indices
+    in their order], "plane": coronary_drawline.Plane or (origin, normal,
+    thick mm)}] — points set with Shift on one image. Each series' line
+    is made first (core.coronary_drawline.series_line: the points and,
+    between them, a lumen point every ctrl_mm in the 5 mm band; no lumen
+    → a gap point) and counts as a line already there; then, at the place
+    of its first point in the set order, it is grown on from BOTH ends
+    outward (away from its other points) with the same stops as a single
+    point."""
     prm = prm or SeedTraceParams()
     groups = list(groups or [])
     S = [np.asarray(p, float).reshape(3) for p in seeds]
@@ -440,6 +454,7 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
     out.centred = [P.copy() for P in S]
     # the order the points were set in (user 2026-12-13)
     out.order = list(range(len(S)))
+    ser_recs = _series_lines(vol, dims, S, series, prm, out.log)
     t0 = time.monotonic()
     ost, blk = ax.landmarks_for(vol)            # (log, user 2026-12-14)
     if ost or blk:
@@ -452,6 +467,12 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
                 if len(np.asarray(L, float).reshape(-1, 3)) >= 2]
     grown: list = []                     # lines of this run (ctrl arrays)
     used: set = set()                    # points on a line already
+    ser_first: dict = {}                 # first point index → its series
+    for rec in ser_recs:                 # a series' line: there already
+        grown.append(rec["ctrl"].copy())
+        rec["k"] = len(grown) - 1
+        used.update(rec["idx"])
+        ser_first[rec["idx"][0]] = rec
 
     def stopped():
         if cancel is not None and cancel():
@@ -503,7 +524,11 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
                 pool.append((np.asarray(other_half, float), True, False))
             cur = np.asarray(base + added, float)
             stops = ax.LineStops(pool, base=None, reach_mm=prm.meet_mm)
-            pend = [j for j in range(len(S)) if j != i and j not in used]
+            # (a point ON the line's own other half — e.g. one set on a
+            # series' stretch — is not 'met': it is on the line already)
+            pend = [j for j in range(len(S)) if j != i and j not in used
+                    and not _on_poly(S[j], other_half,
+                                     max(ON_LINE_MM, prm.meet_mm))]
             met: dict = {}
 
             def on_step(line_id, depth, path, course, _st=stops, _p=pend):
@@ -654,6 +679,42 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
     for i in out.order:
         if stopped():
             break
+        rec = ser_first.get(i)
+        if rec is not None:
+            # a series: on from both ends, outward (user 2026-12-16)
+            infos: list = []
+            C0 = np.asarray(rec["ctrl"], float)
+            k = rec["k"]
+            i0, i1 = rec["idx"][0], rec["idx"][-1]
+            s1 = _unit(C0[-1] - C0[-2])
+            s0 = _unit(C0[0] - C0[1])
+            a, thr_a, st_a = ((grow(i1, C0[-1], s1, C0[::-1].copy(), skip=k))
+                              if s1 is not None else ([], [], "short"))
+            other = np.vstack([C0] + ([np.asarray(a, float)] if a else []))
+            b, thr_b, st_b = ((grow(i0, C0[0], s0, other, skip=k))
+                              if s0 is not None else ([], [], "short"))
+            inf_a, inf_b = (infos + [{}, {}])[:2]
+            ctrl = np.asarray(list(reversed(b)) + list(C0) + list(a), float)
+            if ao_root is not None:
+                A = np.asarray(ao_root, float)
+                if np.linalg.norm(ctrl[-1] - A) < np.linalg.norm(ctrl[0] - A):
+                    ctrl = ctrl[::-1].copy()
+                    st_a, st_b = st_b, st_a
+                    inf_a, inf_b = inf_b, inf_a
+            grown[k] = ctrl
+            for j in thr_a + thr_b:
+                met_by.setdefault(j, k)
+            out.lines.append(SeedLine(ctrl=ctrl, seeds=list(rec["idx"]),
+                                      stops=(st_b, st_a),
+                                      gaps=[np.asarray(g, float).copy()
+                                            for g in rec["gaps"]]))
+            out.log.append({"series": rec["n"], "seeds": list(rec["idx"]),
+                            "pts": int(len(ctrl)),
+                            "mm": round(_arc(ctrl), 1),
+                            "stops": [st_b, st_a], "met": thr_a + thr_b,
+                            "gaps": len(rec["gaps"]),
+                            "detail": [inf_b, inf_a]})
+            continue
         if i in used:
             continue
         P = S[i]
@@ -735,6 +796,58 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
         if mk is not None:
             rec["from_line"] = "run"              # on from a line's end
         out.log.append(rec)
+    return out
+
+
+def _on_poly(P, L, lim) -> bool:
+    """*P* within *lim* mm of the polyline *L* (segments)."""
+    L = np.asarray(L, float).reshape(-1, 3) if L is not None and len(L) \
+        else np.zeros((0, 3))
+    if len(L) < 2:
+        return False
+    return min(_seg_dist(P, L[k], L[k + 1])
+               for k in range(len(L) - 1)) <= lim
+
+
+def _unit(v):
+    v = np.asarray(v, float).reshape(3)
+    n = float(np.linalg.norm(v))
+    return None if n < 1e-9 else v / n
+
+
+def _series_lines(vol, dims, S, series, prm, log) -> list:
+    """Each series' line (core.coronary_drawline.series_line) from the
+    (centred) points *S*: [{"n", "idx", "ctrl", "gaps"}]. A series of
+    fewer than 2 valid points is left out (its points are single points
+    then); a point in two series counts in the first."""
+    from multi_dicomviewer.core import coronary_drawline as dl
+    out, seen = [], set()
+    for n, sr in enumerate(series or []):
+        try:
+            idx = [int(j) for j in (sr.get("idx") or [])]
+        except (TypeError, ValueError, AttributeError):
+            continue
+        idx = [j for j in idx if 0 <= j < len(S) and j not in seen]
+        if len(idx) < 2:
+            continue
+        pl = sr.get("plane")
+        if not isinstance(pl, dl.Plane):
+            try:
+                o, nv, th = pl
+                pl = dl.Plane.make(o, nv, th)
+            except Exception:                            # noqa: BLE001
+                continue
+        try:
+            sl = dl.series_line(vol, dims, [S[j] for j in idx], pl,
+                                prm.ctrl_mm)
+        except Exception as exc:                         # noqa: BLE001
+            log.append({"series": n, "error": type(exc).__name__})
+            continue
+        if len(sl.ctrl) < 2:
+            continue
+        seen.update(idx)
+        out.append({"n": n, "idx": idx, "ctrl": np.asarray(sl.ctrl, float),
+                    "gaps": list(sl.gaps)})
     return out
 
 
