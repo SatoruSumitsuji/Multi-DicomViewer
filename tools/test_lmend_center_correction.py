@@ -420,8 +420,9 @@ v._measures["B"].pop()
 # ---- Center Correction off: the click as it is -----------------------------------
 rb.click()
 app.processEvents()
-check("switch off: _cc_on False, remembered",
-      not v._cc_on() and settings.load_ui_state("center_correction") is False)
+check("switch off: _cc_on False, not saved (ON at every start, 12-16)",
+      not v._cc_on()
+      and settings.load_ui_state("center_correction", "unset") == "unset")
 P0 = np.array([40.0, 31.3, 20.9])
 check("off: _cc_point keeps the point",
       np.allclose(v._cc_point(P0, "B"), P0))

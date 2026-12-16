@@ -167,6 +167,39 @@ def _ball(radius_mm: float, step_mm: float) -> np.ndarray:
     return g[np.linalg.norm(g, axis=1) <= radius_mm + 1e-6]
 
 
+def depth_on_ray(vol, dims, P, n, depth_mm: float):
+    """Center Correction OFF on a slab MIP (user 2026-12-16): the click
+    kept in the plane, only its DEPTH found — along the line of sight at
+    the clicked pixel (±*depth_mm*, half the slab) the middle of the
+    longest stretch over 250 HU (else 150; lumen_centre.depth_run_centre),
+    else the brightest sample. → the point, or None (nothing inside the
+    volume / nothing brighter than fat)."""
+    V = ax._Vol(vol, dims)
+    P = np.asarray(P, float).reshape(3)
+    n = np.asarray(n, float).reshape(3)
+    nn = float(np.linalg.norm(n))
+    if nn < 1e-9:
+        return None
+    n = n / nn
+    D = np.arange(-max(0.0, float(depth_mm)), max(0.0, float(depth_mm))
+                  + 1e-6, 0.25)
+    if not len(D):
+        D = np.zeros(1)
+    pts = P[None] + D[:, None] * n[None]
+    ok = np.array([V.inside(q) for q in pts])
+    if not ok.any():
+        return None
+    prof = np.where(ok, V.sample(pts), -1e9)
+    from multi_dicomviewer.core.lumen_centre import depth_run_centre
+    dr = depth_run_centre(prof, D)
+    if dr is not None:
+        return P + float(dr[0]) * n
+    i = int(np.argmax(prof))
+    if prof[i] <= 50.0:
+        return None
+    return P + float(D[i]) * n
+
+
 def pick_lumen(vol, dims, P, n, radius_mm: float = 0.5,
                depth_mm: float = 0.5, floor_hu: float = 50.0):
     """Draw Point's click (user 2026-12-12): the HIGHEST-HU point of the

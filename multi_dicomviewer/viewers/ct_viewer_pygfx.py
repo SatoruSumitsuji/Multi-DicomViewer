@@ -6354,6 +6354,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 and self._loaded_uid == new_uid):
             return
         self._loaded_uid = new_uid
+        self._cc_reset()                     # Center Correction ON (12-16)
         self._undo_clear()                   # fresh Ctrl+Z history for the series
         try:                                 # VR始点 belongs to the old volume
             self._cpr_vr_stop()

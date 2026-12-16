@@ -4152,7 +4152,8 @@ class CPRMixin:
 
     # ---- Center Correction (user 2026-12-15) ------------------------------
     # The 「中心点補正」 (Center Correction) button is an on / off switch
-    # (green = on, the default; remembered): on → every point set by hand
+    # (green = on, the default; user 2026-12-16: ON at every app start and
+    # every new CT loaded — not remembered): on → every point set by hand
     # — a Draw Line click, a Draw Point, the LMend — is put on its lumen
     # centre when it is set (core.coronary_seedtrace.centre_click / the
     # Draw Point run's centre_seed); off → as clicked. A point the user
@@ -4168,22 +4169,18 @@ class CPRMixin:
 
     def _cc_on(self) -> bool:
         v = getattr(self, "_cc_state", None)
-        if v is None:
-            try:
-                from multi_dicomviewer.core import settings
-                v = bool(settings.load_ui_state(self._CC_STATE_KEY, True))
-            except Exception:                            # noqa: BLE001
-                v = True
-            self._cc_state = v
+        if v is None:                    # a new viewer (app start): ON
+            v = self._cc_state = True
         return bool(v)
 
+    def _cc_reset(self) -> None:
+        """A new CT loaded (user 2026-12-16): Center Correction back ON."""
+        self._cc_state = True
+        self._cc_sync_btn()
+
     def _cc_set(self, on: bool) -> None:
+        # this session / this CT only (user 2026-12-16: not saved)
         self._cc_state = bool(on)
-        try:
-            from multi_dicomviewer.core import settings
-            settings.save_ui_state(self._CC_STATE_KEY, bool(on))
-        except Exception:                                # noqa: BLE001
-            pass
         self._cc_sync_btn()
         try:
             self._cpr_autotrack_hint(
@@ -7634,17 +7631,35 @@ class CPRMixin:
         dims = getattr(self, "_dims", None)
         if P is None or vol is None or dims is None:
             return None
+        try:
+            th = float((getattr(self, "_thick", None) or {}).get(
+                which, 0.0) or 0.0)
+        except Exception:                                # noqa: BLE001
+            th = 0.0
         if not self._cc_on():
             # Center Correction off (user 2026-12-15): the click as it is
-            # (still refused where there is no lumen)
-            return np.asarray(P, float) if self._seed_lumen_ok(P) else None
+            # in the plane (still refused where there is no lumen). On a
+            # slab MIP the vessel seen may lie off the plane (up to half the
+            # slab), so — the depth was never clicked — the lumen is sought
+            # along the line of sight at the clicked pixel only (user
+            # 2026-12-16: refused on the slab MIP unless the crosshair was
+            # moved onto the vessel first).
+            if self._seed_lumen_ok(P):
+                return np.asarray(P, float)
+            if th <= 0.0:
+                return None
+            from multi_dicomviewer.core.coronary_seedtrace import (
+                depth_on_ray)
+            try:
+                _u, _v, n = self._axes_for(which)
+                Q = depth_on_ray(vol, dims, P, n, 0.5 * th)
+            except Exception:                            # noqa: BLE001
+                return None
+            if Q is None or not self._seed_lumen_ok(Q):
+                return None
+            return np.asarray(Q, float)
         try:
             _u, _v, n = self._axes_for(which)
-            try:
-                th = float((getattr(self, "_thick", None) or {}).get(
-                    which, 0.0) or 0.0)
-            except Exception:                            # noqa: BLE001
-                th = 0.0
             Q = pick_lumen(vol, dims, P, n, radius_mm=0.5,
                            depth_mm=max(0.5, 0.5 * th))
         except Exception:                                # noqa: BLE001

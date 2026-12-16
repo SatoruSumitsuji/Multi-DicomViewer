@@ -18175,6 +18175,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 and getattr(self, "_loaded_uid", "") == new_uid):
             return
         self._loaded_uid = new_uid
+        self._cc_reset()                     # Center Correction ON (12-16)
         # HOLD all rendering for the whole load: the shell already made this pane
         # visible (show_series → setCurrentWidget before load_series), so every
         # intermediate p.render() below would paint a half-built frame on screen
