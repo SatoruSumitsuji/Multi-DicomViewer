@@ -87,7 +87,9 @@ v.load_series(ser, "look")
 v._set_mode("3D")
 app.processEvents()
 v._coronary_mode = True
-v._coronary_draw()                         # Draw armed (as after SaveNext)
+v._coro_draw_vr_arm = True                 # (Draw Line retired 12-16: the
+v._coronary_draw()                         #  VR始点 trace still arms it)
+v._coro_draw_vr_arm = False
 app.processEvents()
 pend0 = bool(v._coronary_mpr_pending)
 loaded = {"id": 991, "type": "polyline", "pts": [(0, 0), (1, 1)],

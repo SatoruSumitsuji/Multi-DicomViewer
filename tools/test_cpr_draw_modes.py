@@ -49,10 +49,11 @@ def check(name, ok, info=""):
 
 
 v = CTViewer()
-check("Draw Line (the one Draw) + Draw Point, checkable; no Draw(延長)",
+check("側枝候補 (the old Draw Line) + Draw Line/Point, checkable; "
+      "no Draw(延長)",
       v._cpr_draw_btn is not None and v._cpr_draw_btn.isCheckable()
-      and v._cpr_draw_btn.text() == "Draw Line"
-      and v._cpr_pt_btn.text() == "Draw Point"
+      and v._cpr_draw_btn.text() == t("側枝候補")
+      and v._cpr_pt_btn.text() == t("Draw Line/Point")
       and getattr(v, "_cpr_draw_ext_btn", None) is None)
 
 # user 2026-11-30: 全自動抽出 / RCA想定空間 / LCA想定空間 hidden (the

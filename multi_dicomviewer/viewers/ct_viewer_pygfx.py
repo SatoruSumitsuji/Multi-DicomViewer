@@ -1416,6 +1416,7 @@ class _Overlay(QWidget):
         the order they were set, projected onto the shown plane."""
         v = self._v
         pts = v._seed_mark_pts(key)
+        v._band_resume_watch()                   # (the lock follows)
         bands = v._seed_band_lines(key)          # series + band (12-16)
         if not pts and not bands:
             return
@@ -11749,6 +11750,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._meas_hover = None
         if d is None or len(d["pts"]) < 2:
             return
+        self._band_resume_apply(d)       # トレース再開: the band's points
         # Snapshot for a general-Measure create undo (skipped for LV borders,
         # which keep their own _lv_record_create).
         lv_border = (self._lv is not None and self._lv.get("phase") == "contour")
@@ -11778,7 +11780,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             rid = self._meas_seq
         m = {"id": rid, "type": d["type"], "pts": pts}
         # (_cpr_rc: the 中心点補正 record of a resumed CPR line)
-        for k in ("color", "smooth", "transp", "_cpr_rc", "_cpr_man_pts"):
+        for k in ("color", "smooth", "transp", "_cpr_rc", "_cpr_man_pts",
+                  "_cpr_gap_pts"):
             if d.get(k) is not None:
                 m[k] = d[k]
         # A Shift-drawn ellipse is a TRUE CIRCLE; remember it so handle edits
@@ -11876,7 +11879,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         if pts3d is not None:
             d["pts3d"] = pts3d
         # keep the trace's appearance (+ its 中心点補正 record)
-        for k in ("color", "smooth", "transp", "_cpr_rc", "_cpr_man_pts"):
+        for k in ("color", "smooth", "transp", "_cpr_rc", "_cpr_man_pts",
+                  "_cpr_gap_pts"):
             if k in m:
                 d[k] = m[k]
         # Drop the committed result (and its history entry); it lives on as the
@@ -11884,6 +11888,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self.measurement_removed.emit(int(m["id"]))
         del self._measures[which][mi]
         self._draft = d
+        self._band_resume_begin(d)               # its band (user 2026-12-16)
         # In the coronary CPR workflow, re-arm "the next finished polyline becomes
         # a CPR" (the flag the original Draw consumed when the trace first finished
         # — e.g. an accidental double-click). Without this, a resumed CPR trace
@@ -21782,21 +21787,15 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # Draw buttons made one); with a short axis open it is 側枝候補
         # AoRoute点 first (user 2026-12-02): green once set
         self._coro_ao_btn2 = self._coro_ao_make_btn(row)
-        # Draw Line / Draw Point (user 2026-12-11): Draw Line = the Draw as
-        # before; Draw Point = points on the vessels → centrelines grown
-        # from them (both greyed until the AoRoute点 is set)
-        self._cpr_draw_btn = FitButton(t("Draw Line"))
+        # 側枝候補 (user 2026-12-16): the old Draw Line is part of Draw
+        # Line/Point now; this button is shown only while a short axis is
+        # open, for its 側枝候補 (side-branch points clicked on the short axis)
+        self._cpr_draw_btn = FitButton(t("側枝候補"))
         self._cpr_draw_btn.setCheckable(True)
         self._cpr_draw_btn.setHelpToolTip(t(
-            "Draw Line：始点・（任意の中点）・終点をクリックして"
-            "右クリックで確定すると、クリックした点を通るなめらかな線のまま "
-            "SaveEdit と同じく保存"
-            "して Coronary Tree に登録し、その線を編集状態（短軸を表示）にします。"
-            "Center Correction がオンなら、クリックした点は内腔の中心へ寄せて"
-            "置かれます。最初の点が始点、最後の点が終点（点の右クリックで変更"
-            "可）。短軸を開いているときは側枝候補（短軸で側枝の点をクリック）"
-            "になります。Alt/Option を押しながらドラッグで選択中の表示ツールを"
-            "使えます"))
+            "側枝候補：短軸を開いているときに表示されます。押してから短軸で側枝"
+            "の起始部をクリックし、短軸を送って側枝の断面をクリック（2点以上）"
+            "→ 右クリックで確定・保存。もう一度押すと終了します"))
         self._cpr_draw_btn.clicked.connect(
             lambda: self._coronary_draw_mode("extend"))
         row.addWidget(self._cpr_draw_btn)
@@ -22213,6 +22212,11 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             self._cpr_prev_view = self._view_snapshot()
             self._cpr_park()                         # Save can rebuild it later
             self._exit_cpr(keep_view=True)           # keep the current image
+        if not self._coro_draw_line_may_arm():
+            # Draw Line is part of Draw Line/Point (user 2026-12-16): not
+            # armed any more (VR始点 only) — a short axis left above stays left
+            self._coronary_sync_ui()
+            return
         if not self._meas_on:
             self._meas_btn.setChecked(True)
             self._toggle_measure()

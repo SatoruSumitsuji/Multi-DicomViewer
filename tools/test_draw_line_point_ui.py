@@ -163,7 +163,9 @@ check("Shift released: the series closed, the view unlocked, the tool back",
       v._seed_ser_open is None and not v._seed_view_locked()
       and v._tool == "ZOOM", v._tool)
 check("… a stretch with no lumen in the band → told (the user's words)",
-      any(t("範囲内に内腔がない部分があります") in s for s in ASK["info"]),
+      any(t("範囲内に内腔がない部分があります。設定点の位置変更で修正可能であれば"
+            "位置変更もしくは点追加をして範囲内に内腔が来るようにしてください")
+          == s for s in ASK["info"]),
       ASK["info"])
 check("… the series kept", v._seed_sers_get() == [sid] * 3)
 # a single click (no Shift): a single point

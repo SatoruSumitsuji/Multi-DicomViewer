@@ -86,17 +86,17 @@ def orange():
     return "#ff8c00" in v._frames[v._active_pane].styleSheet()
 
 
-# ---- Draw Line → Draw Point → run → Exit ------------------------------------
-v._cpr_draw_btn.click()
+# ---- (Draw Line retired) → Draw Line/Point → run → Exit ----------------------
+v._coronary_draw()                               # the old Draw Line
 app.processEvents()
-check("Draw Line: Measure on (to trace), the frame orange",
-      v._meas_on and orange())
-check("… Exit greyed while Draw Line is armed",
-      not v._cpr_exit_btn.isEnabled())
+check("the old Draw Line is not armed any more (user 2026-12-16)",
+      not v._coronary_mpr_pending and not v._meas_on
+      and not v._cpr_draw_btn.isVisible() and v._cpr_exit_btn.isEnabled())
 v._cpr_pt_btn.click()
 app.processEvents()
-check("Draw Point takes over: Draw Line off, its Measure off too",
-      not v._coronary_mpr_pending and not v._meas_on and v._seed_on())
+check("Draw Line/Point on: no Measure, the frame orange",
+      not v._coronary_mpr_pending and not v._meas_on and v._seed_on()
+      and orange())
 check("… Exit greyed while Draw Point sets points",
       not v._cpr_exit_btn.isEnabled())
 v._coro_exit_clicked()                           # (even if called: no-op)

@@ -1696,6 +1696,13 @@ class CPRMixin:
     #: a candidate point this close (mm) to the shown section is "on" it
     _CPR_BRANCH_NEAR_MM = 1.0
 
+    def _coro_draw_line_may_arm(self) -> bool:
+        """The old Draw Line (clicked points → a line → its short axis) is
+        part of Draw Line/Point now (user 2026-12-16): _coronary_draw no
+        longer arms it — except for the VR始点 trace (on the VR)."""
+        return bool(getattr(self, "_coro_draw_vr_arm", False)
+                    or self._cpr_vr_active())
+
     def _cpr_branch_on(self) -> bool:
         """側枝候補 is armed on the short-axis open now."""
         b = getattr(self, "_cpr_branch", None)
@@ -1706,8 +1713,8 @@ class CPRMixin:
                             "saved": []}
         self._cpr_autotrack_hint(t(
             "側枝候補：短軸で側枝の起始部をクリックし、短軸を送って側枝の断面を"
-            "クリック（2点以上）→ 右クリックで確定・保存。もう一度 Draw で"
-            "終了"))
+            "クリック（2点以上）→ 右クリックで確定・保存。もう一度 側枝候補"
+            " で終了"))
 
     def _cpr_branch_cancel(self) -> None:
         """側枝候補 off; the points not confirmed are dropped."""
@@ -1890,8 +1897,8 @@ class CPRMixin:
                 saved.append((path, pts))
             return True
         self._cpr_autotrack_hint(t(
-            "側枝候補：戻せる操作はありません（メインの線を戻すには Draw で"
-            "側枝候補を終えてから Ctrl+Z）"))
+            "側枝候補：戻せる操作はありません（メインの線を戻すには 側枝候補"
+            " ボタンで側枝候補を終えてから Ctrl+Z）"))
         return True
 
     def _cpr_branch_redo(self) -> bool:
@@ -2029,6 +2036,12 @@ class CPRMixin:
             b.blockSignals(False)
             b.setStyleSheet(sty.get("trace", "") if on else off_sty)
             b.setEnabled(not editing and (on or (have_ao and seed is None)))
+            # Draw Line is part of Draw Line/Point now (user 2026-12-16):
+            # this button is shown only as 側枝候補 (a short axis open) —
+            # or while a trace it armed is still under way
+            sa = getattr(self, "_cpr", None) is not None
+            b.setText(t("側枝候補") if sa else t("Draw Line"))
+            b.setVisible(sa or bool(pend))
         b = getattr(self, "_cpr_pt_btn", None)
         if b is not None:
             on = seed is not None
@@ -2836,7 +2849,11 @@ class CPRMixin:
                 self._view_restore(st["view"])
             if st.get("pending") and getattr(self, "_coronary_mode", False) \
                     and not getattr(self, "_coronary_mpr_pending", False):
-                self._coronary_draw()
+                self._coro_draw_vr_arm = True    # armed before: armed again
+                try:
+                    self._coronary_draw()
+                finally:
+                    self._coro_draw_vr_arm = False
             self._refresh()
         except Exception:                                # noqa: BLE001
             import traceback
@@ -6196,7 +6213,11 @@ class CPRMixin:
             self._cpr_vr_sync_btn()
             return
         if not getattr(self, "_coronary_mpr_pending", False):
-            self._coronary_draw()                # arms Measure + Polyline
+            self._coro_draw_vr_arm = True        # (the VR始点 trace only)
+            try:
+                self._coronary_draw()            # arms Measure + Polyline
+            finally:
+                self._coro_draw_vr_arm = False
         if not getattr(self, "_coronary_mpr_pending", False):
             self._cpr_vr_sync_btn()
             return
@@ -7447,15 +7468,17 @@ class CPRMixin:
         g = self._seed_group_cur()
         if g is None:
             self._seed_hint(t(
-                "Draw Point：LAD / LCX / RCA のどれかを選んでから、冠動脈の上を"
-                "クリックして点を置いてください（ドラッグで移動・Ctrl+Z で取り消し）。"
-                "置き終わったら Draw Point をもう一度押します。"))
+                "Draw Line/Point：LAD / LCX / RCA のどれかを選んでから、冠動脈の"
+                "上をクリックして点を置いてください（Shift を押しながら続けて"
+                "クリックで一連の点・ドラッグで移動・Ctrl+Z で取り消し）。"
+                "置き終わったら Draw Line/Point をもう一度押します。"))
             return
         n = {x: len(self._seed_grp_pts(x)) for x in self._SEED_GROUPS}
         self._seed_hint(t(
-            "Draw Point：{g} {n} 点（LAD {a}・LCX {b}・RCA {c}。選んでいない"
-            "グループの点は非表示。終わったら Draw Point をもう一度押して"
-            "ください）", g=g, n=n[g], a=n["LAD"], b=n["LCX"], c=n["RCA"]))
+            "Draw Line/Point：{g} {n} 点（LAD {a}・LCX {b}・RCA {c}。Shift を"
+            "押しながらクリックで一連の点。選んでいないグループの点は非表示。"
+            "終わったら Draw Line/Point をもう一度押してください）",
+            g=g, n=n[g], a=n["LAD"], b=n["LCX"], c=n["RCA"]))
 
     def _seed_lm_ok(self) -> bool:
         """Draw Point starts once the LMend is set or 「No-LM」 chosen (user
@@ -7477,21 +7500,24 @@ class CPRMixin:
 
     def _seed_make_btn(self, row):
         from multi_dicomviewer.ui.study_browser import FitButton
-        b = FitButton(t("Draw Point"))
+        b = FitButton(t("Draw Line/Point"))
         b.setCheckable(True)
         b.setHelpToolTip(t(
-            "Draw Point：右の LAD / LCX / RCA でグループを選び、冠動脈の上を"
-            "クリックして点を置きます。Center Correction がオンなら、点は"
-            "SlabMIP の視線上で 250 / 150 HU を超える最も長い区間の真ん中に"
-            "置かれ、内腔の中心へ寄せてから延ばします。置いた点にセンター"
-            "ライン交点が移り、画像の中央に表示されます。選んでいないグループ"
-            "の点は表示しません。始める前に LMend を設定（または No-LM）します。"
-            "点はドラッグで移動、右クリックでグループ変更・削除、Ctrl+Z で"
-            "取り消しです。置き終わったらもう一度押すと確認が出て、Yes で各点から内腔"
-            "中心線を両方向に延ばします（置いた順に。既存の"
-            "中心線・大動脈・急に太くなる所・LMend で停止）。LMend で止まった "
-            "LAD・LCX の線は役割 LAD・LCX で登録されます。それ以外は Coronary "
-            "Tree タブの血管リストで幹と親を設定してください"))
+            "Draw Line/Point：右の LAD / LCX / RCA でグループを選び、冠動脈の"
+            "上をクリックして点を置きます。1点だけのクリックは、その点から内腔"
+            "中心線を両方向に延ばします。Shift を押しながら同じ画像の上で続けて"
+            "クリックすると「一連の点」になり、点を通る曲線と幅 5 mm の帯が"
+            "表示されます（Shift を押している間は Paging・Rotation・Spin・"
+            "Thick は使えません）。一連の点の間は 3 mm ごとに帯の中の内腔中心"
+            "点が置かれ、両端から外側へ Auto-Track で延ばします。帯の中に内腔が"
+            "ない所はギャップ点になります。一連の点は、置いた画像を表示している"
+            "ときだけ動かしたり、帯の右クリックで「点を追加」したりできます。"
+            "Center Correction がオンなら、置いた点は内腔の中心へ寄せます。"
+            "始める前に LMend を設定（または No-LM）します。右クリックで"
+            "グループ変更・削除、Ctrl+Z で取り消し。置き終わったらもう一度"
+            "押すと確認が出て、Yes で置いた順に計算します（既存の中心線・"
+            "大動脈・急に太くなる所・LMend で停止）。LMend で止まった LAD・"
+            "LCX の線は役割 LAD・LCX で登録されます"))
         b.clicked.connect(lambda _=False: self._seed_btn_clicked())
         row.addWidget(b)
         self._cpr_pt_btn = b
@@ -8230,7 +8256,7 @@ class CPRMixin:
         """Paging / Rotation & co. greyed: a series is being set (Shift
         held) or a トレース再開 is adding band points."""
         return (getattr(self, "_seed_ser_open", None) is not None
-                or bool(getattr(self, "_band_lock", None)))
+                or self._band_resume_active())
 
     def _seed_lock_changed(self) -> None:
         """The view lock came on / went off: the tools re-greyed (the tool
@@ -8329,10 +8355,13 @@ class CPRMixin:
             return False
 
     def _seed_ctrl_mm(self) -> float:
+        """The band's lumen-point spacing: the same 3 mm as the Draw Line/
+        Point run (SeedTraceParams.ctrl_mm), so a series checked on Shift
+        release / a resumed stretch matches what the run makes."""
         try:
-            from multi_dicomviewer.core import settings
-            return float(settings.load_coronary_params().get("cpr_ctrl_mm",
-                                                             3) or 3)
+            from multi_dicomviewer.core.coronary_seedtrace import (
+                SeedTraceParams)
+            return float(SeedTraceParams().ctrl_mm)
         except Exception:                                # noqa: BLE001
             return 3.0
 
@@ -8416,7 +8445,8 @@ class CPRMixin:
         (dashed); elsewhere the spline dotted. Only the chosen group's."""
         if getattr(self, "_seed_state", None) is None \
                 or not self._seed_pane_ok(key):
-            return []
+            return [o for o in self._band_resume_lines(key)
+                    if len(o[2]) >= 2]           # (トレース再開's band)
         g = self._seed_group_cur()
         sers, grps = self._seed_sers_get(), self._seed_grps_get()
         sids = []
@@ -8559,6 +8589,120 @@ class CPRMixin:
             out.append({"idx": ids, "plane": (m["pc"].copy(), m["n"].copy(),
                                               float(m["thick"]))})
         return out
+
+
+    # ---- トレース再開 with the band (user 2026-12-16) ------------------------
+    # Points added to a resumed CPR line (no Shift) form a series from the
+    # line's end: the spline + 5 mm band drawn on the image, the view
+    # locked from the first new point until the line is confirmed; on the
+    # confirm the added stretch becomes the band's 3 mm lumen points.
+    def _band_resume_begin(self, d) -> None:
+        """_resume_trace: the draft remembers where its own points end."""
+        if isinstance(d, dict) and getattr(self, "_coronary_mode", False) \
+                and d.get("type") == "polyline" and d.get("pts3d"):
+            d["_band_n0"] = len(d["pts3d"])
+
+    def _band_resume_active(self) -> bool:
+        d = getattr(self, "_draft", None)
+        return (isinstance(d, dict) and d.get("_band_n0") is not None
+                and len(d.get("pts") or []) > int(d["_band_n0"]))
+
+    def _band_resume_clicks(self):
+        """(pane, [the line's end, the new points …]) or None."""
+        if not self._band_resume_active():
+            return None
+        d = self._draft
+        p3 = d.get("pts3d") or []
+        n0 = int(d["_band_n0"])
+        if len(p3) != len(d.get("pts") or []) or n0 < 1 or len(p3) <= n0:
+            return None
+        return d["pane"], [np.asarray(q, float) for q in p3[n0 - 1:]]
+
+    def _band_resume_plane(self, pane):
+        from multi_dicomviewer.core.coronary_drawline import Plane
+        sig = self._seed_view_sig(pane)
+        if sig is None:
+            return None
+        return Plane.make(sig["pc"], sig["n"], sig["thick"])
+
+    def _band_resume_draw(self, key) -> list:
+        """The resumed line's band on its pane: [(rgb, width, [(x, y)…])]."""
+        from multi_dicomviewer.core.coronary_drawline import band_edges
+        bc = self._band_resume_clicks()
+        if bc is None or bc[0] != key:
+            return []
+        pl = self._band_resume_plane(key)
+        if pl is None:
+            return []
+        P, L, R_ = band_edges(bc[1], pl)
+        if len(P) < 2:
+            return []
+        rgb = (255, 200, 60)
+
+        def proj(Q):
+            out = []
+            for X in Q:
+                try:
+                    x, y = self._world3d_to_out(key, X)
+                except Exception:                        # noqa: BLE001
+                    return []
+                out.append((float(x), float(y)))
+            return out
+        lines = []
+        for E in (L, R_):
+            for dsh in self._seed_dash(E, *self._SEED_BAND_DASH):
+                lines.append((rgb, 1.2, proj(dsh)))
+        return lines
+
+    def _band_resume_watch(self) -> bool:
+        """Windows: redraw the marks with the draft (the band follows each
+        new point; gone once confirmed). Also re-greys the tools when the
+        lock flips."""
+        on = self._band_resume_active()
+        was = bool(getattr(self, "_band_drawn", False))
+        self._band_drawn = on
+        lk = self._seed_view_locked()
+        if lk != bool(getattr(self, "_seed_lock_last", False)):
+            self._seed_lock_last = lk
+            from PyQt6.QtCore import QTimer
+            QTimer.singleShot(0, self._seed_lock_changed)
+        return on or was
+
+    def _band_resume_apply(self, d) -> bool:
+        """_commit_draft of a resumed line with points added: the added
+        stretch → the band's 3 mm lumen points (gap points kept as such).
+        True when replaced."""
+        if not isinstance(d, dict) or d.get("_band_n0") is None:
+            return False
+        n0 = int(d.pop("_band_n0"))
+        p3 = d.get("pts3d") or []
+        vol = getattr(self, "_vol", None)
+        dims = getattr(self, "_dims", None)
+        if (len(p3) != len(d.get("pts") or []) or n0 < 1 or len(p3) <= n0
+                or vol is None or dims is None):
+            return False
+        pane = d["pane"]
+        pl = self._band_resume_plane(pane)
+        if pl is None:
+            return False
+        from multi_dicomviewer.core.coronary_drawline import series_line
+        try:
+            sl = series_line(vol, tuple(float(x) for x in dims),
+                             [np.asarray(q, float) for q in p3[n0 - 1:]],
+                             pl, self._seed_ctrl_mm())
+        except Exception:                                # noqa: BLE001
+            import traceback
+            traceback.print_exc()
+            return False
+        new3 = [np.asarray(q, float) for q in p3[:n0 - 1]] + list(sl.ctrl)
+        d["pts3d"] = [[float(c) for c in q] for q in new3]
+        d["pts"] = [self._world3d_to_out(pane, q) for q in new3]
+        if sl.gaps:
+            d["_cpr_gap_pts"] = (list(d.get("_cpr_gap_pts") or [])
+                                 + [[float(c) for c in g] for g in sl.gaps])
+        from PyQt6.QtCore import QTimer
+        QTimer.singleShot(0, self._seed_lock_changed)    # unlocked
+        return True
 
     def _seed_reset(self) -> None:
         """CoronaryTree left: Draw Point off (its points kept for the next

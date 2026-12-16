@@ -148,8 +148,10 @@ check("row: AortaRoute, LMend, Graft, Draw Line, Draw Point",
       order[i_ao + 1:i_ao + 3] == list(v._coro_ao_btn2.lm_btns)
       and order[i_ao + 3] is v._cpr_draw_btn
       and order[i_ao + 4] is v._cpr_pt_btn
-      and getattr(v._cpr_draw_btn, "_full_text", v._cpr_draw_btn.text()) == "Draw Line"
-      and getattr(v._cpr_pt_btn, "_full_text", v._cpr_pt_btn.text()) == "Draw Point")
+      and getattr(v._cpr_draw_btn, "_full_text", v._cpr_draw_btn.text())
+      in ("Draw Line", t("側枝候補"))
+      and getattr(v._cpr_pt_btn, "_full_text", v._cpr_pt_btn.text())
+      == t("Draw Line/Point"))
 check("no AoRoute点: both Draw greyed, nothing armed",
       not v._cpr_draw_btn.isEnabled() and not v._cpr_pt_btn.isEnabled()
       and not getattr(v, "_coronary_mpr_pending", False))
@@ -352,9 +354,10 @@ app.processEvents()
 check("Cancel → Yes: all points deleted, back to Draw Line / Point",
       v._seed_pts_get() == [] and getattr(v, "_seed_state", 1) is None
       and v._cpr_pt_btn.isEnabled() and v._cpr_draw_btn.isEnabled())
-# Draw Line while Draw Point is on: refused (greyed); Draw Line armed →
-# Draw Point turns it off
-v._cpr_draw_btn.click()
+# a Draw Line still armed (a VR始点 trace) → Draw Line/Point turns it off
+v._coro_draw_vr_arm = True
+v._coronary_draw()
+v._coro_draw_vr_arm = False
 app.processEvents()
 armed = bool(getattr(v, "_coronary_mpr_pending", False))
 v._cpr_pt_btn.click()
