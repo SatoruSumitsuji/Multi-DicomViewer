@@ -1615,16 +1615,22 @@ class CoronaryTreeWindow(SnapDock):
         else:
             super().dropEvent(e)
 
-    def _connect(self):
+    def _connect(self, quiet: bool = False) -> str:
         """Grow the tree: attach every loose branch to the nearest connected
-        vessel by its nearest endpoint (5 mm). Roots must be set first."""
+        vessel by its nearest endpoint (5 mm). Roots must be set first.
+        The message (also on the hint line); *quiet* (Draw Line/Point's
+        automatic 接続): no warning window — its text is returned."""
         if not self._tree.vessels:
-            self._warn(t("先に CPR を読み込んでください。"))
-            return
+            msg = t("先に CPR を読み込んでください。")
+            if not quiet:
+                self._warn(msg)
+            return msg
         if not self._tree.roots():
-            self._warn(t("ルート (LM / LAD / LCX / RCA) を1本以上設定して"
-                         "ください。血管を右クリック →「役割」で設定できます。"))
-            return
+            msg = t("ルート (LM / LAD / LCX / RCA) を1本以上設定して"
+                    "ください。血管を右クリック →「役割」で設定できます。")
+            if not quiet:
+                self._warn(msg)
+            return msg
         res = self._tree.connect_all(snap_tol_mm=_CONNECT_TOL_MM)
         newly = list(res["connected"])
         # 端側 (user 2026-12-12): a line's end on the MIDDLE of a loose line
@@ -1655,6 +1661,7 @@ class CoronaryTreeWindow(SnapDock):
                      "先に接続するか、右クリックで親を指定）。",
                      u=len(res["unconnected"]))
         self._hint.setText(msg)
+        return msg
 
     def _split_end_side(self) -> int:
         """Cut every loose line another line's end touches in its middle

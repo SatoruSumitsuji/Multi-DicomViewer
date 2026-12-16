@@ -4260,6 +4260,9 @@ class CPRMixin:
         from PyQt6.QtCore import Qt
         b.setCheckable(True)
         b.setChecked(self._cc_on())
+        # no keyboard focus: Space / Enter never toggle it unseen (it is
+        # switched off by a click on it only — user 2026-12-16)
+        b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         b.setStyleSheet("QPushButton:checked{background:#2e8b57;color:white;}")
         b.setHelpToolTip(t(
             "Center Correction（中心点補正）：オン（緑）の間、手で置く点"
@@ -7328,8 +7331,12 @@ class CPRMixin:
     def _seed_menu_hit(self, which, sx, sy):
         """A right press while Draw Point is on: the shown point under the
         cursor (its index), else None (the right-click goes on as before)."""
-        if (not self._seed_on() or not self._seed_pane_ok(which)
-                or self._seed_group_cur() is None):
+        if not self._seed_on():
+            return None
+        sid = getattr(self, "_seed_ser_open", None)
+        if sid is not None:                      # a series being set:
+            return ("confirm", sid)              # any right-click = 確定
+        if not self._seed_pane_ok(which) or self._seed_group_cur() is None:
             return None
         k = self._seed_hit(which, sx, sy)
         if k is not None:
@@ -7343,6 +7350,9 @@ class CPRMixin:
         削除」; both undone by Ctrl+Z."""
         from PyQt6.QtCore import QPoint
         from PyQt6.QtWidgets import QMenu
+        if isinstance(k, tuple) and k[0] == "confirm":
+            self._seed_ser_close()               # 確定 (gap → told)
+            return
         if isinstance(k, tuple):                 # a series' band (12-16)
             self._seed_band_menu(which, k[1], sx, sy)
             return
@@ -7466,17 +7476,25 @@ class CPRMixin:
 
     def _seed_count_hint(self) -> None:
         g = self._seed_group_cur()
+        sid = getattr(self, "_seed_ser_open", None)
+        if g is not None and sid is not None:
+            self._seed_hint(t(
+                "Draw Line/Point：一連の点 {n} 点。同じ画像の上で続けて"
+                "クリックし、右クリックで確定します（Ctrl+Z で 1 点戻す）。",
+                n=len(self._seed_ser_idx(sid))))
+            return
         if g is None:
             self._seed_hint(t(
                 "Draw Line/Point：LAD / LCX / RCA のどれかを選んでから、冠動脈の"
-                "上をクリックして点を置いてください（Shift を押しながら続けて"
-                "クリックで一連の点・ドラッグで移動・Ctrl+Z で取り消し）。"
+                "上をクリックして点を置いてください（Shift+クリックで一連の点を"
+                "始め、右クリックで確定・ドラッグで移動・Ctrl+Z で取り消し）。"
                 "置き終わったら Draw Line/Point をもう一度押します。"))
             return
         n = {x: len(self._seed_grp_pts(x)) for x in self._SEED_GROUPS}
         self._seed_hint(t(
-            "Draw Line/Point：{g} {n} 点（LAD {a}・LCX {b}・RCA {c}。Shift を"
-            "押しながらクリックで一連の点。選んでいないグループの点は非表示。"
+            "Draw Line/Point：{g} {n} 点（LAD {a}・LCX {b}・RCA {c}。Shift+"
+            "クリックで一連の点を始め、右クリックで確定。選んでいないグループの"
+            "点は非表示。"
             "終わったら Draw Line/Point をもう一度押してください）",
             g=g, n=n[g], a=n["LAD"], b=n["LCX"], c=n["RCA"]))
 
@@ -7505,10 +7523,10 @@ class CPRMixin:
         b.setHelpToolTip(t(
             "Draw Line/Point：右の LAD / LCX / RCA でグループを選び、冠動脈の"
             "上をクリックして点を置きます。1点だけのクリックは、その点から内腔"
-            "中心線を両方向に延ばします。Shift を押しながら同じ画像の上で続けて"
-            "クリックすると「一連の点」になり、点を通る曲線と幅 5 mm の帯が"
-            "表示されます（Shift を押している間は Paging・Rotation・Spin・"
-            "Thick は使えません）。一連の点の間は 3 mm ごとに帯の中の内腔中心"
+            "中心線を両方向に延ばします。Shift+クリックで「一連の点」を始め、"
+            "同じ画像の上で続けてクリックして右クリックで確定します。点を通る"
+            "曲線と幅 5 mm の帯が表示されます（確定までは Paging・Rotation・"
+            "Spin・Thick は使えません）。一連の点の間は 3 mm ごとに帯の中の内腔中心"
             "点が置かれ、両端から外側へ Auto-Track で延ばします。帯の中に内腔が"
             "ない所はギャップ点になります。一連の点は、置いた画像を表示している"
             "ときだけ動かしたり、帯の右クリックで「点を追加」したりできます。"
@@ -7517,7 +7535,8 @@ class CPRMixin:
             "グループ変更・削除、Ctrl+Z で取り消し。置き終わったらもう一度"
             "押すと確認が出て、Yes で置いた順に計算します（既存の中心線・"
             "大動脈・急に太くなる所・LMend で停止）。LMend で止まった LAD・"
-            "LCX の線は役割 LAD・LCX で登録されます"))
+            "LCX の線は役割 LAD・LCX で登録され、計算のあと自動で「接続」まで"
+            "行います"))
         b.clicked.connect(lambda _=False: self._seed_btn_clicked())
         row.addWidget(b)
         self._cpr_pt_btn = b
@@ -7656,7 +7675,7 @@ class CPRMixin:
         if st != "placing":
             return
         if getattr(self, "_seed_ser_open", None) is not None:
-            self._seed_ser_close(quiet=True)     # (Shift still held)
+            self._seed_ser_close()               # not confirmed: 確定 now
         pts = self._seed_pts_get()
         if not pts:                              # nothing set: just off
             self._seed_state = None
@@ -7744,9 +7763,20 @@ class CPRMixin:
             else:
                 self._seed_hist("_seed_redo").append(self._seed_snap(g))
                 self._seed_restore(g, e)
+            self._seed_last_pt_sync()
             self._seed_redraw()
             self._seed_count_hint()
         return True
+
+    def _seed_last_pt_sync(self) -> None:
+        """After Ctrl+Z / Ctrl+Y: the last point of the list counts as the
+        one set last (a Shift-click next may take it, as after a click)."""
+        pts = self._seed_pts_get()
+        self._seed_last_pt = (np.asarray(pts[-1], float).copy() if pts
+                              else None)
+        sid = getattr(self, "_seed_ser_open", None)
+        if sid is not None and not self._seed_ser_idx(sid):
+            self._seed_ser_close(quiet=True)     # all its points undone
 
     def _seed_redo_step(self) -> bool:
         if not self._seed_on():
@@ -7761,6 +7791,7 @@ class CPRMixin:
             else:
                 self._seed_hist("_seed_undo").append(self._seed_snap(g))
                 self._seed_restore(g, e)
+            self._seed_last_pt_sync()
             self._seed_redraw()
             self._seed_count_hint()
         return True
@@ -7844,7 +7875,12 @@ class CPRMixin:
                            depth_mm=max(0.5, 0.5 * th))
         except Exception:                                # noqa: BLE001
             return None
-        return None if Q is None else np.asarray(Q, float)
+        if Q is None:
+            return None
+        # … and on its lumen centre at once (user 2026-12-16: the points
+        # looked uncorrected until the run)
+        C = self._cc_point(Q, which)
+        return np.asarray(C if self._seed_lumen_ok(C) else Q, float)
 
     def _seed_lumen_ok(self, P) -> bool:
         from multi_dicomviewer.core.coronary_seedtrace import has_lumen
@@ -7919,8 +7955,6 @@ class CPRMixin:
         if not self._seed_on() or not self._seed_pane_ok(which):
             return False
         shift = self._seed_shift_held()
-        if getattr(self, "_seed_ser_open", None) is not None and not shift:
-            self._seed_ser_close()               # Shift let go meanwhile
         if self._seed_group_cur() is None:       # a group first
             self._seed_count_hint()
             # the point is KEPT and becomes the first point of the group
@@ -7967,19 +8001,23 @@ class CPRMixin:
         if hit is not None:                      # on a line: not set
             self._seed_warn_on_line(hit)
             return True
-        if shift:
-            # Shift + click (user 2026-12-16): a point of the series being
-            # set — on the image it began on (the view is locked meanwhile)
+        if shift or getattr(self, "_seed_ser_open", None) is not None:
+            # Shift + click begins a series; every click until the
+            # right-click 確定 goes into it (user 2026-12-16) — on the image
+            # it began on (the view is locked meanwhile)
             sid = getattr(self, "_seed_ser_open", None)
             if sid is not None and (self._seed_series_meta().get(sid)
                                     or {}).get("which") != which:
                 self._seed_ser_refuse(t(
-                    "一連の点は同じ画像の上に置いてください（Shift を離すと、"
-                    "次の点からは別になります）。"))
+                    "一連の点は同じ画像の上に置いてください（右クリックで"
+                    "確定すると、次の点からは別になります）。"))
                 return True
-            if sid is None:
+            new = sid is None
+            if new:
                 sid = self._seed_ser_open_new(which)
             self._seed_add_point(P, which, sid=sid)
+            if new:
+                self._seed_ser_adopt_prev(sid)
             return True
         self._seed_add_point(P, which)
         return True
@@ -7993,6 +8031,9 @@ class CPRMixin:
         grps = self._seed_grps_get()
         sers = self._seed_sers_get()
         pts = self._seed_pts_get()
+        # the point set just before this one (_seed_ser_adopt_prev)
+        self._seed_prev_pt = getattr(self, "_seed_last_pt", None)
+        self._seed_last_pt = np.asarray(P, float).copy()
         pts.append(np.asarray(P, float))
         self._seed_pts = pts
         self._seed_grps = grps + [self._seed_group_cur()]
@@ -8175,11 +8216,12 @@ class CPRMixin:
             pass
 
     # ---- Draw Line/Point series (user 2026-12-16) --------------------------
-    # Shift held + clicks = a 「series」 on ONE image: a spline through its
-    # points with a 5 mm band (core.coronary_drawline); while Shift is
-    # held the view is locked (Paging / Rotation / Spin / Thick / the
-    # crosshair / the wheel; Zoom / Move / WL stay). Shift released → the
-    # series is closed (a stretch with no lumen in its band is told). A
+    # Shift + click begins a 「series」 on ONE image, every click until the
+    # right-click 確定 goes into it: a spline through its points with a
+    # 5 mm band (core.coronary_drawline); until the 確定 the view is locked
+    # (Paging / Rotation / Spin / Thick / the crosshair / the wheel; Zoom /
+    # Move / WL stay); on the 確定 a stretch with no lumen in its band is
+    # told (the red button with one still open confirms it first). A
     # series is shown with its band and can be changed (points dragged, 「点
     # を追加」) only while its own image is shown; elsewhere dotted, with
     # 「この一連の点の画面に戻る」.
@@ -8292,14 +8334,7 @@ class CPRMixin:
         self._seed_series_meta()[sid] = sig
         self._seed_ser_open = sid
         self._seed_lock_changed()
-        from PyQt6.QtCore import QTimer
-        tm = getattr(self, "_seed_ser_timer", None)
-        if tm is None:
-            tm = QTimer(self)
-            tm.setInterval(self._SEED_SER_POLL_MS)
-            tm.timeout.connect(self._seed_ser_poll)
-            self._seed_ser_timer = tm
-        tm.start()
+        self._seed_count_hint()                  # 「右クリックで確定」
         return sid
 
     def _seed_ser_poll(self) -> None:
@@ -8308,13 +8343,41 @@ class CPRMixin:
             if tm is not None:
                 tm.stop()
             return
-        if getattr(self, "_seed_drag", None) is not None:
-            return                               # (a point being dragged)
-        if not self._seed_shift_held():
-            self._seed_ser_close()
+        # (a series ends with the right-click 確定 now, not on a Shift
+        # release — user 2026-12-16)
+
+    def _seed_ser_adopt_prev(self, sid) -> bool:
+        """A series just begun (its first point added): the point set just
+        before it — a single point of the same group lying on this image
+        (within its slab) — becomes its first point (user 2026-12-16: the
+        band was missing between 1 and 2 when 1 was clicked without Shift
+        or Shift came a moment late). Ctrl+Z of the new point undoes it."""
+        pts, sers = self._seed_pts_get(), self._seed_sers_get()
+        grps = self._seed_grps_get()
+        if len(pts) < 2 or len(sers) != len(pts) or len(grps) != len(pts):
+            return False
+        if sers[-1] != sid or sers[-2] is not None or grps[-2] != grps[-1]:
+            return False
+        prev = getattr(self, "_seed_prev_pt", None)   # set just before
+        if prev is None or not np.allclose(np.asarray(pts[-2], float), prev,
+                                           atol=1e-9):
+            return False
+        pl = self._seed_ser_plane(sid)
+        if pl is None:
+            return False
+        try:
+            if abs(float(pl.depth(pts[-2]))) > float(pl.half) + 0.5:
+                return False
+        except Exception:                                # noqa: BLE001
+            return False
+        sers[-2] = sid
+        self._seed_sers = sers
+        self._seed_redraw()
+        self._seed_count_hint()
+        return True
 
     def _seed_ser_close(self, quiet: bool = False) -> None:
-        """Shift released: the series ends (the view unlocked). One point
+        """The right-click 確定: the series ends (the view unlocked). One point
         only → a single point. A stretch with no lumen in the band → told
         (user 2026-12-16)."""
         sid = getattr(self, "_seed_ser_open", None)

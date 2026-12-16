@@ -5473,6 +5473,12 @@ class MainWindow(QMainWindow):
                                    src_dir=src_dir, groups=groups,
                                    lm_end=lm_end)
         self._drawpoint_log_write(folder, rec)
+        # … and 接続 at once (user 2026-12-16), told with the result
+        txt_conn = ""
+        try:
+            txt_conn = w._connect(quiet=True) or ""
+        except Exception:                                # noqa: BLE001
+            traceback.print_exc()
         txt_skip = self._drawpoint_skip_text(res, line_names)
         self.coronary_overlay_refresh()
         self.refresh_ct_mode_bars()
@@ -5482,6 +5488,8 @@ class MainWindow(QMainWindow):
         except Exception:                                # noqa: BLE001
             pass
         txt = w.seed_lines_text(out, skipped=len(res.skipped))
+        if txt_conn:
+            txt += "\n" + t("接続：") + txt_conn
         if txt_skip:
             txt += "\n" + txt_skip
         if res.stop == "time":

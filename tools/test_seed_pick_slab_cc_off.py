@@ -51,6 +51,7 @@ class Viewer:
     _seed_pick = CPRMixin._seed_pick
     _seed_lumen_ok = CPRMixin._seed_lumen_ok
     _cc_on = CPRMixin._cc_on
+    _cc_point = CPRMixin._cc_point
 
     def __init__(self, P, th, cc):
         self._P = np.asarray(P, float)
@@ -94,6 +95,8 @@ check("switch off, no lumen on the ray → refused",
 Q = Viewer(P_off, 5.0, True)._seed_pick("B", 0, 0)
 check("switch on, 5 mm slab → found (as before)",
       Q is not None and abs(Q[2] - Z0) < 0.6, Q)
+check("… and on the lumen centre at once (user 2026-12-16)",
+      Q is not None and np.hypot(Q[1] - Y0, Q[2] - Z0) < 0.35, Q)
 
 # ---- Center Correction ON at every start / every new CT (12-16) --------
 class Fresh:

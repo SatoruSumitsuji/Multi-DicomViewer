@@ -140,10 +140,13 @@ check("… the crosshair cannot be grabbed",
 se = getattr(v, "_spin_eq_btn", None)
 check("… Spin= greyed", se is None or not se.isEnabled())
 click("B", A_[1])
+SHIFT["on"] = False                     # Shift let go: the series goes on
 click("B", A_[2])
 sers = v._seed_sers_get()
-check("3 Shift-clicks: one series of 3 points, in click order",
-      sers == [sid] * 3 and len(v._seed_pts_get()) == 3, sers)
+check("Shift-click, then clicks (Shift or not): one series of 3 points, "
+      "in click order, still open",
+      sers == [sid] * 3 and len(v._seed_pts_get()) == 3
+      and v._seed_ser_open == sid and v._seed_view_locked(), sers)
 click("A", pc + 5.0 * n)
 check("a Shift-click on the OTHER pane is refused (one image)",
       len(v._seed_pts_get()) == 3)
@@ -157,9 +160,12 @@ b = v._seed_band_spline(sid)
 check("band edges 2.5 mm each side",
       b is not None and np.allclose(np.linalg.norm(b[1] - b[0], axis=1),
                                     2.5, atol=1e-6))
-SHIFT["on"] = False
-v._seed_ser_poll()
-check("Shift released: the series closed, the view unlocked, the tool back",
+x, y = v._seed_screen("B", A_[0])     # (on a point: still the 確定)
+k = v._seed_menu_hit("B", x, y)
+check("a right-click while a series is open = 確定 (even on a point)",
+      k == ("confirm", sid), k)
+v._seed_menu("B", k, x, y)
+check("確定: the series closed, the view unlocked, the tool back",
       v._seed_ser_open is None and not v._seed_view_locked()
       and v._tool == "ZOOM", v._tool)
 check("… a stretch with no lumen in the band → told (the user's words)",
@@ -211,6 +217,37 @@ v._seed_menu("B", k, x, y)
 check("「この一連の点の画面に戻る」: on its image again",
       v._seed_ser_on_view(sid) and abs(float((np.asarray(v._pc["B"]) - pc)
                                             @ n)) < 0.05)
+# a single point, then Shift-clicks on the same image: that point is the
+# series' first (user 2026-12-16: no band between 1 and 2)
+SHIFT["on"] = False
+click("B", pc + 16.0 * u)
+SHIFT["on"] = True
+click("B", pc + 18.5 * u)
+sid2 = v._seed_ser_open
+click("B", pc + 21.0 * u)
+check("single point + Shift-clicks: the point taken as the series' first",
+      sid2 is not None and v._seed_sers_get()[-3:] == [sid2] * 3,
+      v._seed_sers_get())
+v._seed_undo_step()
+v._seed_undo_step()
+check("… Ctrl+Z ×2: back to the single point alone",
+      v._seed_sers_get()[-1] is None and len(v._seed_pts_get()) == 5,
+      v._seed_sers_get())
+click("B", pc + 18.5 * u)
+SHIFT["on"] = False
+click("B", pc + 21.0 * u)
+sid2 = v._seed_ser_open
+# the red button with a series still open: 確定 first (gap told), then
+# the usual question
+RUN = []
+_run0 = v._seed_run
+v._seed_run = lambda: RUN.append(1)
+v._seed_btn_clicked()
+v._seed_run = _run0
+check("red button with a series open: it is confirmed first, then the run",
+      sid2 is not None and v._seed_ser_open is None and RUN
+      and v._seed_sers_get().count(sid2) == 3, (sid2, RUN))
+v._seed_state = "placing"
 # the run passes the series to the shell
 GOT = {}
 v._ct_mode_shell = lambda: SimpleNamespace(
@@ -219,7 +256,8 @@ v._ct_mode_shell = lambda: SimpleNamespace(
 v._seed_run()
 check("Yes: coronary_seed_trace gets the points, groups and the series",
       GOT.get("series") and GOT["series"][0]["idx"] == [0, 1, 2]
-      and len(GOT["pts"]) == 4, GOT.get("series"))
+      and len(GOT["series"]) == 2 and GOT["series"][1]["idx"] == [4, 5, 6]
+      and len(GOT["pts"]) == 7, GOT.get("series"))
 check("… done: the points and series cleared",
       not v._seed_pts_get() and not v._seed_sers_get())
 # an old-style shell (no series argument) still works without a series
@@ -232,6 +270,24 @@ v._ct_mode_shell = lambda: SimpleNamespace(
 v._seed_run()
 check("single points only: no series argument passed",
       not v._seed_pts_get())
+
+# Center Correction (user 2026-12-16): ON, no keyboard focus (Space never
+# toggles it), and a point set is on its lumen centre at once
+from PyQt6.QtCore import Qt  # noqa: E402
+
+cb = v._cpr_recentre_btn
+check("Center Correction on, the switch takes no keyboard focus",
+      v._cc_on() and cb.isChecked()
+      and cb.focusPolicy() == Qt.FocusPolicy.NoFocus)
+v._seed_state = "placing"
+v._seed_group = "LAD"
+SHIFT["on"] = False
+click("B", pc - 9.0 * u + 1.0 * w_)          # 1 mm off the vessel's axis
+P = v._seed_pts_get()[-1]
+s_ = float((P - pc) @ u)
+off_ = float(np.linalg.norm((P - pc) - s_ * u))
+check("a click 1 mm off the axis: the point set on the lumen centre",
+      off_ < 0.35 and abs(s_ + 9.0) < 1.0, (round(s_, 2), round(off_, 2)))
 
 print("ALL PASS" if not fails else f"{len(fails)} FAILED: {fails}")
 sys.stdout.flush()
