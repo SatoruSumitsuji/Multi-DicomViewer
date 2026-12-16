@@ -1736,6 +1736,14 @@ class MainWindow(QMainWindow):
             "as hex / Base64 / Latin-1"
         ))
         self._bintag_act.triggered.connect(self._open_bintag_export)
+        # JSON匿名化 (user 2026-12-16): drop any of this app's .json files →
+        # a copy without the patient name / IDs / dates / UIDs / folders
+        self._jsonanon_act = QAction(t("JSON Anonymizer…"), self)
+        self._jsonanon_act.setToolTip(t(
+            "Drop .json files (EpiLv, FullLv, corotree …): each is saved again "
+            "without the patient name / IDs, dates, UIDs and folder paths, "
+            "under a new name (the original is kept)"))
+        self._jsonanon_act.triggered.connect(self._open_json_anonymizer)
         # The Tools order (user 2026-12-13): image tools, then the case /
         # panel / file tools
         for a in (self._rupture_act, self._ortho_act, self._coaxial_act,
@@ -1744,7 +1752,8 @@ class MainWindow(QMainWindow):
             tm.addAction(a)
         tm.addSeparator()
         for a in (self._casepres_act, self._corotree_act,
-                  self._dicommanager_act, self._bintag_act):
+                  self._dicommanager_act, self._bintag_act,
+                  self._jsonanon_act):
             tm.addAction(a)
         self._sync_layout_gate()
 
@@ -7990,6 +7999,16 @@ class MainWindow(QMainWindow):
         self._as_taskbar_window(self._dicommanager_win)
         self._dicommanager_win.show()
         self._dicommanager_win.raise_()
+
+    def _open_json_anonymizer(self) -> None:
+        """Tools ▸ JSON Anonymizer: the drop window (ui.json_anonymizer_window)."""
+        from multi_dicomviewer.ui.json_anonymizer_window import (
+            JsonAnonymizerWindow)
+        self._jsonanon_win = JsonAnonymizerWindow(
+            start_dir=self._last_open_dir())
+        self._as_taskbar_window(self._jsonanon_win)
+        self._jsonanon_win.show()
+        self._jsonanon_win.raise_()
 
     def _open_bintag_export(self) -> None:
         """Launch the binary-tag export dialog (hex / Base64 / Latin-1). The

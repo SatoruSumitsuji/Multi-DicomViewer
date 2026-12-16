@@ -50,7 +50,8 @@ items = [("---" if a.isSeparator() else a.text()) for a in tm.actions()]
 want = [t("Rupture-Predictor…"), t("Orthogonal-View…"), t("Coaxial Eval…"),
         t("MultiReg…"), t("SyncCT"), t("MultiPhase-LV…"), t("Calibration…"),
         "---", t("Case Presentation…"), t("CoroTree Tab"),
-        t("DicomManager…"), t("Export Binary DICOM tag…")]
+        t("DicomManager…"), t("Export Binary DICOM tag…"),
+        t("JSON Anonymizer…")]
 check("Tools: the order asked for", items == want, items)
 check("… CoroTree Tab shows the CoronaryTree tab",
       (w._corotree_act.trigger() or True)
