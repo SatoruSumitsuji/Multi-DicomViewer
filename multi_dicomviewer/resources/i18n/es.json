@@ -2579,12 +2579,17 @@
   ".json ファイルがありません。": "No hay archivos .json.",
   "保存先フォルダがありません: {d}": "La carpeta de destino no existe: {d}",
   "✗ {f}: 読めませんでした（{e}）": "✗ {f}: no se pudo leer ({e})",
-  "✓ {f} → {o}": "✓ {f} → {o}",
   "（患者情報は見つかりませんでした）": "(no se encontró información del paciente)",
   "患者情報を削除": "información del paciente eliminada",
   "日付を削除": "fecha eliminada",
   "UID を削除": "UID eliminado",
   "フォルダのパスを削除": "ruta de carpeta eliminada",
   "パスをファイル名だけに": "ruta reducida al nombre de archivo",
-  "患者名・日付を文字列から削除": "nombre del paciente / fecha eliminados del texto"
+  "患者名・日付を文字列から削除": "nombre del paciente / fecha eliminados del texto",
+  "一覧をクリア": "Vaciar la lista",
+  "匿名化するファイル:": "Archivos a anonimizar:",
+  "匿名化実行": "Anonimizar",
+  "{n} 件を一覧に追加しました（まだ保存していません）。保存先を確認して「匿名化実行」を押してください。": "{n} archivo(s) añadido(s) a la lista (aún no se ha guardado nada). Compruebe la carpeta de destino y pulse 'Anonimizar'.",
+  "✓ {f} → 匿名化コピーを保存: {o}（元のファイルはそのまま）": "✓ {f} → copia anonimizada guardada: {o} (el archivo original no cambia)",
+  "コピーで空にした項目:": "Vaciado en la copia:"
 }

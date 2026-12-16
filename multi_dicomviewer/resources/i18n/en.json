@@ -1341,12 +1341,17 @@
   ".json ファイルがありません。": "No .json files.",
   "保存先フォルダがありません: {d}": "The output folder does not exist: {d}",
   "✗ {f}: 読めませんでした（{e}）": "✗ {f}: could not be read ({e})",
-  "✓ {f} → {o}": "✓ {f} → {o}",
   "（患者情報は見つかりませんでした）": "(no patient information found)",
   "患者情報を削除": "patient information removed",
   "日付を削除": "date removed",
   "UID を削除": "UID removed",
   "フォルダのパスを削除": "folder path removed",
   "パスをファイル名だけに": "path reduced to the file name",
-  "患者名・日付を文字列から削除": "patient name / date removed from the text"
+  "患者名・日付を文字列から削除": "patient name / date removed from the text",
+  "一覧をクリア": "Clear the list",
+  "匿名化するファイル:": "Files to anonymize:",
+  "匿名化実行": "Anonymize",
+  "{n} 件を一覧に追加しました（まだ保存していません）。保存先を確認して「匿名化実行」を押してください。": "{n} file(s) added to the list (nothing saved yet). Check the output folder and press 'Anonymize'.",
+  "✓ {f} → 匿名化コピーを保存: {o}（元のファイルはそのまま）": "✓ {f} → anonymized copy saved: {o} (the original file is unchanged)",
+  "コピーで空にした項目:": "Emptied in the copy:"
 }

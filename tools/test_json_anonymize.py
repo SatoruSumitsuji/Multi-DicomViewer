@@ -140,7 +140,38 @@ try:
         f.write("{not json")
     with open(os.path.join(sub, "x.txt"), "w", encoding="utf-8") as f:
         f.write("x")
-    done = w.process([sub])                      # a folder dropped
+    # A drop only LISTS the files: nothing written, 匿名化実行 enabled.
+    before = sorted(os.listdir(sub))
+    check("window: 匿名化実行 greyed while the list is empty",
+          not w._run_btn.isEnabled())
+    added = w.add_files([sub])
+    check("drop → 2 .json files listed, nothing written yet",
+          len(added) == 2 and w._list.count() == 2
+          and sorted(os.listdir(sub)) == before, str(added))
+    check("drop → 匿名化実行 enabled", w._run_btn.isEnabled())
+    w.add_files([p1])
+    check("the same file dropped again is listed once", w._list.count() == 2)
+    w.clear_files()
+    check("一覧をクリア empties the list, nothing written",
+          w._list.count() == 0 and not w._run_btn.isEnabled()
+          and sorted(os.listdir(sub)) == before)
+    w.add_files([sub])
+    done = w.run()                               # 匿名化実行
+    check("匿名化実行 writes; the list kept while a file failed",
+          len(done) == 2 and w._list.count() == 2, str(done))
+    check("the originals are still there after 匿名化実行",
+          os.path.exists(p1) and os.path.exists(os.path.join(sub, "bad.json")))
+    w.clear_files()
+    for f in os.listdir(sub):
+        if f.startswith("Anon"):
+            os.remove(os.path.join(sub, f))
+    w.add_files([p1])
+    w.run()
+    check("all written → the list is emptied", w._list.count() == 0)
+    for f in os.listdir(sub):
+        if f.startswith("Anon"):
+            os.remove(os.path.join(sub, f))
+    done = w.process([sub])                      # a folder
     outs = [o for _s, o in done]
     check("window: folder → its 2 .json files (txt ignored)", len(done) == 2,
           str(done))

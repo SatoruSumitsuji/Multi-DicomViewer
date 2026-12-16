@@ -1,9 +1,10 @@
 """JSON匿名化 (Tools ▸ JSON Anonymizer…, user 2026-12-16) — drop .json files
-(EpiLv / FullLv / corotree / territory … any JSON) onto the window: each is
-written again WITHOUT the patient's name / IDs, dates, UIDs (optional) and
-folder paths, under a new name (the original is never overwritten). The
-output goes to the source file's folder by default, or to a folder picked
-here. The rules: core.json_anonymize.
+(EpiLv / FullLv / corotree / territory … any JSON) onto the window: they are
+LISTED only; the output folder is set (the source file's folder by default,
+or one picked here) and 「匿名化実行」 writes each again WITHOUT the
+patient's name / IDs, dates, UIDs (optional) and folder paths, under a new
+name — the original file is never changed or overwritten. The rules:
+core.json_anonymize.
 
 Standalone too:
     python -m multi_dicomviewer.ui.json_anonymizer_window
@@ -14,9 +15,9 @@ import os
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (QButtonGroup, QCheckBox, QFileDialog, QFrame,
-                             QHBoxLayout, QLabel, QLineEdit, QMainWindow,
-                             QPlainTextEdit, QPushButton, QRadioButton,
-                             QVBoxLayout, QWidget)
+                             QHBoxLayout, QLabel, QLineEdit, QListWidget,
+                             QMainWindow, QPlainTextEdit, QPushButton,
+                             QRadioButton, QVBoxLayout, QWidget)
 
 from multi_dicomviewer.core import json_anonymize as ja
 from multi_dicomviewer.i18n import t
@@ -44,15 +45,26 @@ class JsonAnonymizerWindow(QMainWindow):
 
         self._drop = QLabel(t("ここに .json ファイルをドロップ（複数可・フォルダも可）"))
         self._drop.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._drop.setMinimumHeight(110)
+        self._drop.setMinimumHeight(80)
         self._drop.setFrameShape(QFrame.Shape.StyledPanel)
         self._drop.setStyleSheet(
             "QLabel { border:2px dashed #888; border-radius:8px;"
             " font-size:14px; padding:12px; }")
         lay.addWidget(self._drop)
+        prow = QHBoxLayout()
         pick = QPushButton(t("ファイルを選択…"))
         pick.clicked.connect(self._pick_files)
-        lay.addWidget(pick, 0, Qt.AlignmentFlag.AlignLeft)
+        prow.addWidget(pick)
+        clr = QPushButton(t("一覧をクリア"))
+        clr.clicked.connect(self.clear_files)
+        prow.addWidget(clr)
+        prow.addStretch(1)
+        lay.addLayout(prow)
+        lay.addWidget(QLabel(t("匿名化するファイル:")))
+        self._list = QListWidget()
+        self._list.setMaximumHeight(120)
+        lay.addWidget(self._list)
+        self._pending: list = []
 
         lay.addWidget(QLabel(t("保存先:")))
         self._same_rb = QRadioButton(t("元のファイルと同じフォルダ"))
@@ -87,6 +99,12 @@ class JsonAnonymizerWindow(QMainWindow):
             "（元のファイルは変更しません）。線の座標・マスクなどはそのままです。"))
         note.setWordWrap(True)
         lay.addWidget(note)
+        self._run_btn = QPushButton(t("匿名化実行"))
+        self._run_btn.setStyleSheet(
+            "QPushButton { font-weight:bold; padding:6px 18px; }")
+        self._run_btn.setEnabled(False)
+        self._run_btn.clicked.connect(self.run)
+        lay.addWidget(self._run_btn, 0, Qt.AlignmentFlag.AlignLeft)
         self._log = QPlainTextEdit()
         self._log.setReadOnly(True)
         lay.addWidget(self._log, 1)
@@ -111,7 +129,42 @@ class JsonAnonymizerWindow(QMainWindow):
         paths, _ = QFileDialog.getOpenFileNames(
             self, t("JSON匿名化"), self._start_dir, "JSON (*.json)")
         if paths:
-            self.process(paths)
+            self.add_files(paths)
+
+    def add_files(self, paths) -> list:
+        """Dropped / picked files → the list only (nothing written yet)."""
+        files = self._json_paths(paths)
+        if not files:
+            self._log.appendPlainText(t(".json ファイルがありません。"))
+            return []
+        added = []
+        for f in files:
+            if f not in self._pending:
+                self._pending.append(f)
+                self._list.addItem(f)
+                added.append(f)
+        if files:
+            self._start_dir = os.path.dirname(files[-1])
+        self._run_btn.setEnabled(bool(self._pending))
+        self._log.appendPlainText(
+            t("{n} 件を一覧に追加しました（まだ保存していません）。保存先を確認して"
+              "「匿名化実行」を押してください。").format(n=len(added)))
+        return added
+
+    def clear_files(self) -> None:
+        self._pending = []
+        self._list.clear()
+        self._run_btn.setEnabled(False)
+
+    def run(self) -> list:
+        """「匿名化実行」: anonymize the listed files to the chosen folder; the
+        list is emptied when every file was written."""
+        if not self._pending:
+            return []
+        done = self.process(list(self._pending))
+        if done and all(o for _s, o in done):
+            self.clear_files()
+        return done
 
     def _pick_dir(self) -> None:
         d = QFileDialog.getExistingDirectory(
@@ -150,11 +203,14 @@ class JsonAnonymizerWindow(QMainWindow):
                 done.append((src, None))
                 continue
             self._log.appendPlainText(
-                t("✓ {f} → {o}").format(f=os.path.basename(src),
-                                        o=res["out"]))
+                t("✓ {f} → 匿名化コピーを保存: {o}（元のファイルはそのまま）").format(
+                    f=os.path.basename(src), o=res["out"]))
             if not res["report"]:
                 self._log.appendPlainText(
                     "    " + t("（患者情報は見つかりませんでした）"))
+            else:
+                self._log.appendPlainText(
+                    "    " + t("コピーで空にした項目:"))
             for path, code in res["report"]:
                 self._log.appendPlainText(
                     f"    {path}: {_action_text(code)}")
@@ -180,7 +236,7 @@ class JsonAnonymizerWindow(QMainWindow):
         paths = self._dropped(ev)
         if paths:
             ev.acceptProposedAction()
-            self.process(paths)
+            self.add_files(paths)        # listed only; 「匿名化実行」 writes
 
 
 def main() -> int:
