@@ -190,8 +190,11 @@ check("line removed before its turn: nothing saved, no 編集",
 
 for f in ("ct_viewer.py", "ct_viewer_pygfx.py"):
     s = (ROOT / "multi_dicomviewer/viewers" / f).read_text(encoding="utf-8")
-    check(f"{f}: the Draw tooltip says the right-click is SaveEdit",
-          "右クリックで確定すると、" in s and "SaveEdit と同じく保存" in s)
+    # the old Draw Line button is 側枝候補 only now (user 2026-12-16);
+    # the right-click confirm = SaveEdit stays for a line still traced
+    check(f"{f}: the old Draw tooltip gone, the button 側枝候補",
+          "SaveEdit と同じく保存" not in s
+          and 'self._cpr_draw_btn = FitButton(t("側枝候補"))' in s)
 
 print("ALL PASS" if not fails else f"{len(fails)} FAILED")
 sys.stdout.flush()

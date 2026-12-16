@@ -15,6 +15,7 @@ Real VTK CTViewer on a synthetic vessel; fake HOME; no dialogs.
     python tools/test_recentre_once_cut_distal.py
 """
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -230,9 +231,10 @@ check("shell: the overlay leaves that vessel out",
       "_coro_resume_hidden_vid()" in mw)
 for name in ("ct_viewer.py", "ct_viewer_pygfx.py"):
     s = (ROOT / "multi_dicomviewer/viewers" / name).read_text("utf-8")
+    # (+ the band's gap points, Draw Line/Point stage 3)
     check(f"{name}: the record carried through トレース再開",
-          s.count('("color", "smooth", "transp", "_cpr_rc", "_cpr_man_pts")')
-          == 2)
+          len(re.findall(r'\("color", "smooth", "transp", "_cpr_rc", '
+                         r'"_cpr_man_pts",\s*"_cpr_gap_pts"\)', s)) == 2)
 
 print("ALL PASS" if not fails else f"{len(fails)} FAILED: {fails}")
 sys.stdout.flush()
