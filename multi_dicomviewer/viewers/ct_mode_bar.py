@@ -214,6 +214,7 @@ class CTModeBarMixin:
         壁厚短軸 are exclusive — while one is on the other is greyed out."""
         self._ctlv_sync()
         if not getattr(self, "_territory_display", False):
+            self._terr_thick_alpha_sync()
             return
         style = getattr(self, "_lvv_style_toggle", None)
         b = getattr(self, "_terr_blood_btn", None)
@@ -237,6 +238,19 @@ class CTModeBarMixin:
             btn.setEnabled(tm is None or tm == m)
             if style is not None and m in modes:
                 style(btn, modes[m][1], "black")
+        self._terr_thick_alpha_sync()
+
+    def _terr_thick_alpha_sync(self) -> None:
+        """The 壁厚の不透明度 slider (and its label): greyed out unless
+        壁厚短軸 or 壁厚3D is on (user 2026-12-16)."""
+        on = getattr(self, "_lvv_thick_mode", None) is not None
+        for attr in ("_terr_thick_alpha_slider", "_terr_thick_alpha_lbl"):
+            w = getattr(self, attr, None)
+            if w is not None:
+                try:
+                    w.setEnabled(on)
+                except RuntimeError:                     # (deleted)
+                    pass
 
     def _terr_spin_left(self) -> None:
         """Territoryモード only (user 2026-11-30: easier to read): the left
@@ -1461,6 +1475,7 @@ class CTModeBarMixin:
         row.addWidget(sl)
         self._terr_thick_alpha_lbl = lbl
         self._terr_thick_alpha_slider = sl
+        self._terr_thick_alpha_sync()            # grey until a 壁厚 is on
 
     def _terr_thick_alpha_set(self, value) -> None:
         """Slider moved: store the 壁厚 opacity and repaint the heat map."""

@@ -186,6 +186,23 @@ check("… walked on to the ostium (≤ 2 mm off the aortic wall, x 33)",
 check("… along the LM (y, z kept)", r.ctrl is not None
       and np.abs(r.ctrl[:, 1] - 30).max() < 1.0
       and np.abs(r.ctrl[:, 2] - 20).max() < 1.0)
+# 中心点補正 of the auto LM (user 2026-12-16): its points off the centre
+# go back onto it; the LMend (and the ostium) are kept
+off = np.array([[34.0, 31.4, 20.0], [38.0, 31.3, 21.0], [41.0, 28.8, 19.0],
+                LMEND])
+rc = st.recentre_line(vol0, dims, off, keep=(len(off) - 1,))
+check("recentre_line: points 1.2–1.5 mm off the LM axis → onto it "
+      "(≤ 0.4 mm)", np.all(np.hypot(rc[:-1, 1] - 30, rc[:-1, 2] - 20) < 0.4)
+      and np.allclose(rc[-1], LMEND), np.round(rc, 2))
+_lg = []
+r_off = st.trace_lm(vol0, dims, LMEND, AOR,
+                    prm=st.SeedTraceParams(centre=False))
+check("trace_lm with Center Correction off: no recentre step",
+      not any(isinstance(e, dict) and e.get("event") == "recentre"
+              for e in r_off.log))
+check("trace_lm (on): the recentre step logged, the LMend kept",
+      any(isinstance(e, dict) and e.get("event") == "recentre"
+          for e in r.log) and np.allclose(r.ctrl[-1], LMEND))
 # an LAD trace toward the LMend: ON it; an RCA-grouped one: before it
 lad = np.array([[60.0, 45.0, 20.0], [57.0, 42.0, 20.0], [54.0, 39.0, 20.0]])
 res = ax.extend_vessel(vol0, dims, lad, prm=ax.manual_params(

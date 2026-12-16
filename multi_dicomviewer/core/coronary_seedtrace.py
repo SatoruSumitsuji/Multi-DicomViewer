@@ -874,13 +874,64 @@ def trace_lm(vol, dims, lm_end, ao_root, prm: SeedTraceParams | None = None,
                 pts.append(q)
     if len(pts) < 2 or _arc(np.asarray(pts)) < 2.0:
         return LmTraceResult(None, res.stop or "lumen", lg)
+    keep = [0]                    # the LMend (centred when it was set)
     if res.stop == "aorta":
         # the aorta stop comes as soon as the aorta is within its check
         # ball (~10 mm ahead) — the LM is short: walked on to the ostium
         Q = _walk_to_ostium(vol, dims, np.asarray(pts, float), prm, lg)
         if Q is not None and float(np.linalg.norm(Q - pts[-1])) > 0.5:
             pts.append(Q)
-    return LmTraceResult(np.asarray(pts[::-1], float), res.stop, lg)
+            # the ostium on the aortic wall (centred on the walk): its
+            # section holds the aorta too — not moved again
+            keep.append(len(pts) - 1)
+    out = np.asarray(pts, float)
+    if prm.centre:
+        out = recentre_line(vol, dims, out, keep=keep, log=lg)
+    return LmTraceResult(out[::-1].copy(), res.stop, lg)
+
+
+def recentre_line(vol, dims, pts, keep=(), passes: int = 2, log=None):
+    """中心点補正 of a traced line (user 2026-12-16: the auto LM's points
+    were off the lumen centre): every point but those in *keep* (indices;
+    e.g. the LMend, centred already when it was set, which the LAD / LCX
+    lines stop on) goes to the centre of its lumen in the section across
+    the line's course — the 中心点補正 button's search
+    (lumen_centre.centre_in_search, the 250 / 150 HU tiers: not onto a
+    calcification; a lumen wider than a coronary — the aorta at the
+    ostium — moves nothing); the course is read again and it is done
+    once more (*passes*). Returns (N, 3)."""
+    from multi_dicomviewer.core.lumen_centre import (CAP_TIERS,
+                                                     centre_in_search)
+    Q = np.asarray(pts, float).reshape(-1, 3).copy()
+    if len(Q) < 2:
+        return Q
+    fixed = {int(k) % len(Q) for k in keep}
+    idx = [i for i in range(len(Q)) if i not in fixed]
+    moved = 0.0
+    for _ in range(max(1, int(passes))):
+        if not idx:
+            break
+        T = np.gradient(Q, axis=0)
+        try:
+            sub = centre_in_search(vol, tuple(float(d) for d in dims),
+                                   Q[idx], T[idx], cap_tiers=CAP_TIERS)
+        except Exception:                                # noqa: BLE001
+            break
+        sub = np.asarray(sub, float)
+        ok = np.all(np.isfinite(sub), axis=1)
+        step = 0.0
+        for k, i in enumerate(idx):
+            if ok[k]:
+                d = float(np.linalg.norm(sub[k] - Q[i]))
+                step = max(step, d)
+                Q[i] = sub[k]
+        moved = max(moved, step)
+        if step < 0.05:
+            break
+    if log is not None:
+        log.append({"event": "recentre", "points": len(idx),
+                    "moved_max_mm": round(moved, 2)})
+    return Q
 
 
 def _walk_to_ostium(vol, dims, pts, prm, log, step_mm: float = 0.5,

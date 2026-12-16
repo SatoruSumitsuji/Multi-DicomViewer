@@ -3149,7 +3149,21 @@ class MainWindow(QMainWindow):
                 except Exception:                        # noqa: BLE001
                     rv = ""
             if rv and this_spec:
-                this_spec = [e for e in this_spec if e.get("vid") != rv]
+                # its saved line (stale: points deleted since) → the resumed
+                # line as it is now, so the CPR line stays on every pane
+                # (user 2026-12-16); without 3-D points: left out as before
+                live = None
+                if hasattr(v, "_coro_resume_live_pts"):
+                    try:
+                        live = v._coro_resume_live_pts()
+                    except Exception:                    # noqa: BLE001
+                        live = None
+                if live:
+                    this_spec = [dict(e, points=live)
+                                 if e.get("vid") == rv else e
+                                 for e in this_spec]
+                else:
+                    this_spec = [e for e in this_spec if e.get("vid") != rv]
             try:
                 v.set_coronary_overlay(this_spec)
             except Exception:                            # noqa: BLE001
@@ -5584,9 +5598,15 @@ class MainWindow(QMainWindow):
             panes = getattr(viewer, "pane", None) or {}
             anchor = ([panes[k].canvas for k in ("A", "B") if k in panes]
                       or viewer)
+            from multi_dicomviewer.core.coronary_seedtrace import (
+                SeedTraceParams)
+            cc = (bool(viewer._cc_on()) if hasattr(viewer, "_cc_on")
+                  else True)                     # Center Correction (12-16)
             with AutoTrackProgress(self, name=t("LM"), anchor=anchor) as pg:
                 res = trace_lm(vol, dims, np.asarray(lm_end, float),
-                               np.asarray(ao, float), cancel=pg.cancelled)
+                               np.asarray(ao, float),
+                               prm=SeedTraceParams(centre=cc),
+                               cancel=pg.cancelled)
         except Exception as exc:                         # noqa: BLE001
             traceback.print_exc()
             show_result(self, t("LM の自動作成でエラーが発生しました: {e}",

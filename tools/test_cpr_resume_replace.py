@@ -165,6 +165,27 @@ check("… registered under the original file", reg == [ORIG], reg)
 # A line never saved: no question
 asked.clear()
 resume_and_recommit()
+# トレース再開 (user 2026-12-16): the CPR line stays on the images — the
+# tree overlay draws the resumed line in place of its saved one
+v._measures["A"] = [{"type": "polyline", "id": 31, "pane": "A",
+                     "pts": [(0.0, 0.0), (5.0, 5.0)],
+                     "pts3d": [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]}]
+v._cpr_resume_origin = {"path": ORIG, "vid": "v9", "id": 31}
+check("resumed line committed: its points for the overlay",
+      v._coro_resume_live_pts() == [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
+v._measures["A"] = []
+v._draft = {"type": "polyline", "pane": "A", "resume_id": 31,
+            "pts": [(0, 0), (1, 1), (2, 2)],
+            "pts3d": [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]]}
+check("… while being extended (the draft): the draft's points",
+      len(v._coro_resume_live_pts() or []) == 3)
+v._draft = None
+check("… nothing resumed on screen: None", v._coro_resume_live_pts() is None)
+v._cpr_resume_origin = None
+_mw = open(os.path.join(ROOT, "multi_dicomviewer", "ui", "main_window.py"),
+           encoding="utf-8").read()
+check("main window: the hidden vessel's entry gets the live points "
+      "(dropped only without them)", "dict(e, points=live)" in _mw)
 tgt = v._cpr_next_target()
 check("unsaved line: no question, new serial", asked == [] and tgt[1] is True)
 

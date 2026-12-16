@@ -96,6 +96,23 @@ check("right end → opacity 1.0, heat map repainted",
 sl.setValue(0)
 check("left end → opacity 0.0, heat map repainted",
       s._lvv_thick_alpha() == 0.0 and s.applied[-1:] == [0.0], str(s.applied))
+# greyed out unless 壁厚短軸 / 壁厚3D is on (user 2026-12-16)
+check("no 壁厚 on: the slider + its label greyed out",
+      not sl.isEnabled() and not s._terr_thick_alpha_lbl.isEnabled())
+for _m in ("sax", "3d"):
+    s._lvv_thick_mode = _m
+    s._terr_thick_alpha_sync()
+    check(f"壁厚 {_m} on: the slider usable", sl.isEnabled()
+          and s._terr_thick_alpha_lbl.isEnabled())
+s._lvv_thick_mode = None
+s._terr_thick_alpha_sync()
+check("壁厚 off again: greyed out", not sl.isEnabled())
+_mb = open(os.path.join(str(root),
+                        "ct_mode_bar.py"), encoding="utf-8").read()
+_bs = _mb[_mb.index("def _terr_btn_states"):]
+_bs = _bs[:_bs.index("\n    def ", 10)]
+check("every 壁厚 button update (_terr_btn_states) syncs the slider",
+      _bs.count("self._terr_thick_alpha_sync()") == 2)
 s2 = Stub()
 s2._THICK_ALPHA_DEFAULT = 0.55
 check("default per viewer class (Mac 0.55)", s2._lvv_thick_alpha() == 0.55)

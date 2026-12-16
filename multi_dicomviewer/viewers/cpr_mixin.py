@@ -487,6 +487,35 @@ class CPRMixin:
                     return org["vid"]
         return ""
 
+    def _coro_resume_live_pts(self):
+        """The resumed line's 3-D points as they are now (the draft being
+        extended, or the line it was committed as) — drawn in place of the
+        tree vessel's saved line on EVERY pane (user 2026-12-16: after
+        トレース再開 the CPR line vanished from the images: the saved line
+        was dropped and the draft is drawn on its own pane only). None =
+        no resumed line / no 3-D points."""
+        org = getattr(self, "_cpr_resume_origin", None)
+        if not org or not org.get("vid"):
+            return None
+        rid = org.get("id")
+        cands = []
+        d = getattr(self, "_draft", None)
+        if isinstance(d, dict) and d.get("resume_id") == rid:
+            cands.append(d)
+        ms = getattr(self, "_measures", None) or {}
+        for k in ("A", "B"):
+            for m in ms.get(k, []) or []:
+                if isinstance(m, dict) and m.get("id") == rid:
+                    cands.append(m)
+        for m in cands:
+            p3 = m.get("pts3d")
+            if p3 is not None and len(p3) >= 2:
+                try:
+                    return [[float(c) for c in P] for P in p3]
+                except Exception:                        # noqa: BLE001
+                    continue
+        return None
+
     def _cpr_resume_origin_ask(self, m):
         """Saving a resumed line whose original file exists: the original is
         replaced — same file name / tree vessel, the old shape is gone — with
@@ -1419,6 +1448,14 @@ class CPRMixin:
             if c is not None and c.get("src") == which and c.get("src_mi") == mi:
                 self._exit_cpr(keep_view=True)
             self._resume_trace(which, mi, vi)
+            # the tree overlay now: the resumed line in place of its saved
+            # one on every pane (user 2026-12-16)
+            try:
+                sh = self.window()
+                if hasattr(sh, "coronary_overlay_refresh"):
+                    sh.coronary_overlay_refresh()
+            except Exception:                            # noqa: BLE001
+                pass
             return True
         if chosen is acts.get("save"):
             # Overwrite: the line's own file (a loaded / resumed / saved line),
