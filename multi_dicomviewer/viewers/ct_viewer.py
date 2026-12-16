@@ -2236,6 +2236,9 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
         if (self._owner._coro_bg_view_only()
                 and not self._owner._vr_on.get(self._which)):
             return                        # 背景心臓 hidden: no paging
+        if (self._owner._seed_view_locked()
+                and not self._owner._vr_on.get(self._which)):
+            return                        # a series being set: no paging
         if self._owner._vr_on.get(self._which):
             self._owner._vr_zoom(
                 self._which, 1.1 if e.angleDelta().y() > 0 else 1 / 1.1)
@@ -12317,6 +12320,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             return
         if self._coro_bg_view_only() and name not in self._CORO_BG_TOOLS:
             return                        # 背景心臓 hidden: view tools only
+        if self._seed_view_locked() and name not in self._SEED_LOCK_TOOLS:
+            return                        # a series being set (12-16)
         # Rotate/Spin/Paging can't be selected while an LV pass is locked/in SAX
         # (the hotkeys R/S/G are otherwise live).
         if (self._lv_axis_locked() or self._lv_sax_active()) \
@@ -12357,8 +12362,11 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # Thick tool is greyed + inactive.
         epi_edit = (self._lv_current_submode() == "epi")
         bgv = self._coro_bg_view_only()          # 背景心臓 hidden
+        slk = self._seed_view_locked()           # a series being set
 
         def _disabled(n):
+            if slk and n not in self._SEED_LOCK_TOOLS:
+                return True
             base = ((is2d and n in _MPR_ONLY_TOOLS)
                     or (lv_lock and n in _LV_LOCK_DISABLED)
                     or (epi_edit and n in ("THICK", "SPIN"))
@@ -12395,9 +12403,10 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # axis is set head up with the right's planes — a roll would break it
         _se = getattr(self, "_spin_eq_btn", None)
         if _se is not None:
-            _se.setEnabled(not epi_edit)
+            _off = epi_edit or slk               # (a series being set)
+            _se.setEnabled(not _off)
             _se.setStyleSheet("background:#e6e6e6;color:#a8a8a8;"
-                              "border:1px solid #d8d8d8;" if epi_edit
+                              "border:1px solid #d8d8d8;" if _off
                               else self._BTN_DIS)
         # CenterLine button: greyed + unclickable while the LV crosshair is
         # SUPPRESSED (apex placed → tracing); enabled in 2-D too. Re-enables automatically
@@ -23923,11 +23932,35 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             p = self.pane[key]
             old = getattr(p, "seed_marks", None) or []
             pts = self._seed_mark_pts(key)
-            if not old and not pts:
+            bands = self._seed_band_lines(key)   # series + band (12-16)
+            if not old and not pts and not bands:
                 continue
             for a in old:
                 p.ren.RemoveActor(a)
             p.seed_marks = []
+            if bands:
+                dpr = (float(p.canvas.devicePixelRatioF())
+                       if hasattr(p, "canvas") else 1.0)
+                for rgb, wd, xy in bands:
+                    pd = vtkPolyData()
+                    vp = vtkPoints()
+                    ln = vtkCellArray()
+                    ln.InsertNextCell(len(xy))
+                    for k, (x, y) in enumerate(xy):
+                        vp.InsertNextPoint(float(x), float(y), 0.82)
+                        ln.InsertCellPoint(k)
+                    pd.SetPoints(vp)
+                    pd.SetLines(ln)
+                    mp = vtkPolyDataMapper()
+                    mp.SetInputData(pd)
+                    a = vtkActor()
+                    a.SetMapper(mp)
+                    pr = a.GetProperty()
+                    pr.SetColor(*(c / 255.0 for c in rgb))
+                    pr.SetLineWidth(float(wd) * dpr)
+                    pr.SetLighting(False)
+                    p.ren.AddActor(a)
+                    p.seed_marks.append(a)
             if pts:
                 # the dots: real point sprites (the "●" glyph is missing in
                 # VTK's font — only the numbers showed, user 2026-12-11), a
@@ -26066,6 +26099,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
     def _tri_grab(self, which, sx, sy) -> bool:
         """Start a ▲ drag if the press lands on a ▲ handle. The crosshair stays
         fixed; only the ▲ follows the cursor until it snaps to the orthogonal."""
+        if self._seed_view_locked():
+            return False                  # a series being set (12-16)
         if not self._tri_pick(which, sx, sy):
             return False
         self._tri_drag = {"which": which, "ang0": float(self._cross_ang[which]),
@@ -26211,6 +26246,13 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         """Start a CrossLine gesture (overriding the tool) when the press lands
         ON the crosshair; else False so the active tool handles the drag. The
         caught line/mode also lock the vivid highlight for the whole drag.
+        Not while a Draw Line/Point series is being set (12-16)."""
+        if self._seed_view_locked():
+            return False
+        return self._cross_press_impl(which, sx, sy)
+
+    def _cross_press_impl(self, which, sx, sy) -> bool:
+        """(_cross_press.)
 
         The crosshair grab wins over EVERY tool — including SPIN: a press that
         lands on a crossline rotates/moves that line (and couples the other pane

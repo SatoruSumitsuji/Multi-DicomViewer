@@ -2596,5 +2596,11 @@
   "「Landmarks」フォルダの場所を選ばなかったため、点はファイルに保存していません（点は設定されています。次に点を設定するともう一度確認します）": "No se eligió lugar para la carpeta 'Landmarks': el punto no se guardó en un archivo (el punto está fijado; se volverá a preguntar en el siguiente punto)",
   "Draw Point：解析を開始しました（準備中…）": "Draw Point: análisis iniciado (preparando…)",
   "Draw Point：内腔中心線を計算中": "Draw Point: calculando las líneas centrales de la luz",
-  "計算中… {s} 秒": "Calculando… {s} s"
+  "計算中… {s} 秒": "Calculando… {s} s",
+  "範囲内に内腔がない部分があります。設定点の位置変更で修正可能であれば位置変更もしくは点追加をして範囲内に内腔が来るようにしてください": "Una parte de la banda no contiene luz. Si se puede corregir moviendo los puntos, mueva un punto o añada otro para que la luz quede dentro de la banda",
+  "Draw Line/Point": "Draw Line/Point",
+  "点を追加": "Añadir punto",
+  "この一連の点の画面に戻る": "Volver a la imagen de esta serie",
+  "この一連の点は、設定した画像を表示しているときだけ動かせます（点または帯の右クリックで「この一連の点の画面に戻る」）。": "Estos puntos de la serie solo se pueden mover mientras se muestra la imagen en la que se colocaron (clic derecho en un punto o en la banda → «Volver a la imagen de esta serie»).",
+  "一連の点は同じ画像の上に置いてください（Shift を離すと、次の点からは別になります）。": "Coloque los puntos de una serie en la misma imagen (al soltar Shift, el siguiente punto empieza otra)."
 }

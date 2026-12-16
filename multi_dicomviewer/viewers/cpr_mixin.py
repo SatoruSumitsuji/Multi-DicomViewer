@@ -7243,15 +7243,54 @@ class CPRMixin:
         return [P for P, gg in zip(self._seed_pts_get(),
                                    self._seed_grps_get()) if gg == g]
 
-    def _seed_set_grp_pts(self, g, pts) -> None:
-        keep = [(P, gg) for P, gg in zip(self._seed_pts_get(),
-                                         self._seed_grps_get()) if gg != g]
-        self._seed_pts = ([P for P, _g in keep]
-                          + [np.asarray(p, float) for p in pts])
-        self._seed_grps = [gg for _P, gg in keep] + [g] * len(pts)
+    def _seed_set_grp_pts(self, g, pts, sers=None) -> None:
+        """Group *g*'s points replaced by *pts* (their series ids *sers*)
+        IN PLACE — the other groups' points and the set order kept (more
+        points: the rest after the group's last one)."""
+        pts = [np.asarray(p, float) for p in pts]
+        sers = (list(sers) + [None] * len(pts))[:len(pts)] \
+            if sers is not None else [None] * len(pts)
+        P0, G0, S0 = (self._seed_pts_get(), self._seed_grps_get(),
+                      self._seed_sers_get())
+        idx = [k for k, gg in enumerate(G0) if gg == g]
+        oP, oG, oS = [], [], []
+        j = 0
+        last = idx[-1] if idx else None
+        for k in range(len(P0)):
+            if G0[k] != g:
+                oP.append(P0[k]); oG.append(G0[k]); oS.append(S0[k])
+            elif j < len(pts):
+                oP.append(pts[j]); oG.append(g); oS.append(sers[j])
+                j += 1
+            if k == last:
+                while j < len(pts):
+                    oP.append(pts[j]); oG.append(g); oS.append(sers[j])
+                    j += 1
+        while j < len(pts):
+            oP.append(pts[j]); oG.append(g); oS.append(sers[j])
+            j += 1
+        self._seed_pts, self._seed_grps, self._seed_sers = oP, oG, oS
+
+    def _seed_snap(self, g) -> dict:
+        """An undo snapshot of group *g*: its points and series ids."""
+        return {"pts": [P.copy() for P, gg in zip(self._seed_pts_get(),
+                                                  self._seed_grps_get())
+                        if gg == g],
+                "sers": [s for s, gg in zip(self._seed_sers_get(),
+                                            self._seed_grps_get())
+                         if gg == g]}
+
+    def _seed_restore(self, g, e) -> None:
+        if isinstance(e, dict) and "pts" in e:
+            self._seed_set_grp_pts(g, e["pts"], e.get("sers"))
+        else:
+            self._seed_set_grp_pts(g, e)
 
     def _seed_clear(self) -> None:
         self._seed_pts, self._seed_grps = [], []
+        self._seed_sers, self._seed_series = [], {}
+        if getattr(self, "_seed_ser_open", None) is not None:
+            self._seed_ser_close(quiet=True)
         self._seed_hist_clear()
 
     def _seed_hist_clear(self) -> None:
@@ -7271,7 +7310,11 @@ class CPRMixin:
         if (not self._seed_on() or not self._seed_pane_ok(which)
                 or self._seed_group_cur() is None):
             return None
-        return self._seed_hit(which, sx, sy)
+        k = self._seed_hit(which, sx, sy)
+        if k is not None:
+            return k
+        sid = self._seed_band_hit(which, sx, sy)   # a series' band (12-16)
+        return None if sid is None else ("band", sid)
 
     def _seed_menu(self, which, k, sx, sy) -> None:
         """Right-click on a point (user 2026-12-12): 「グループを LAD / LCX /
@@ -7279,6 +7322,9 @@ class CPRMixin:
         削除」; both undone by Ctrl+Z."""
         from PyQt6.QtCore import QPoint
         from PyQt6.QtWidgets import QMenu
+        if isinstance(k, tuple):                 # a series' band (12-16)
+            self._seed_band_menu(which, k[1], sx, sy)
+            return
         cur = self._seed_group_cur()
         menu = QMenu(self)
         acts = {}
@@ -7288,6 +7334,14 @@ class CPRMixin:
             acts[a] = g
         menu.addSeparator()
         a_del = menu.addAction(t("この点を削除"))
+        sers = self._seed_sers_get()
+        sid = sers[k] if 0 <= k < len(sers) else None
+        a_go = None
+        if sid is not None and not (
+                self._seed_ser_on_view(sid)
+                and (self._seed_series_meta().get(sid) or {}).get(
+                    "which") == which):
+            a_go = menu.addAction(t("この一連の点の画面に戻る"))
         try:
             pos = self.pane[which].canvas.mapToGlobal(QPoint(int(sx), int(sy)))
         except Exception:                                # noqa: BLE001
@@ -7298,16 +7352,23 @@ class CPRMixin:
             self._reset_pointer_state()
         if chosen is a_del:
             self._seed_delete(k)
+        elif a_go is not None and chosen is a_go:
+            self._seed_ser_goto(sid)
         elif chosen in acts:
             self._seed_regroup(k, acts[chosen])
 
     def _seed_delete(self, k) -> None:
         pts, grps = self._seed_pts_get(), self._seed_grps_get()
+        sers = self._seed_sers_get()
         if not (0 <= k < len(pts)):
             return
         self._seed_snap_push()
-        del pts[k], grps[k]
-        self._seed_pts, self._seed_grps = pts, grps
+        sid = sers[k]
+        del pts[k], grps[k], sers[k]
+        if sid is not None and sid != getattr(self, "_seed_ser_open", None) \
+                and sers.count(sid) < 2:
+            sers = [None if s == sid else s for s in sers]   # one left
+        self._seed_pts, self._seed_grps, self._seed_sers = pts, grps, sers
         self._seed_count_hint()
         self._seed_redraw()
 
@@ -7317,10 +7378,14 @@ class CPRMixin:
         pts, grps = self._seed_pts_get(), self._seed_grps_get()
         if not (0 <= k < len(pts)) or grps[k] == g:
             return
+        sid = self._seed_sers_get()[k]
+        ks = self._seed_ser_idx(sid) if sid is not None else [k]
         self._seed_hist("_seed_undo").append(
-            {"move": pts[k].copy(), "src": grps[k], "dst": g})
+            {"move": pts[k].copy(), "src": grps[k], "dst": g,
+             "many": [pts[j].copy() for j in ks if j != k]})
         self._seed_hist("_seed_redo").clear()
-        grps[k] = g
+        for j in ks:                             # a series: all its points
+            grps[j] = g
         self._seed_grps = grps
         self._seed_drag = None
         self._seed_count_hint()
@@ -7564,6 +7629,8 @@ class CPRMixin:
             return
         if st != "placing":
             return
+        if getattr(self, "_seed_ser_open", None) is not None:
+            self._seed_ser_close(quiet=True)     # (Shift still held)
         pts = self._seed_pts_get()
         if not pts:                              # nothing set: just off
             self._seed_state = None
@@ -7603,14 +7670,18 @@ class CPRMixin:
         done → the points are cleared; stopped / failed → kept (red)."""
         pts = self._seed_pts_get()
         grps = self._seed_grps_get()
+        series = self._seed_series_for_run()     # Shift series (12-16)
         self._seed_state = None
         self._seed_sync()
         shell = (self._ct_mode_shell() if hasattr(self, "_ct_mode_shell")
                  else None)
         out = None
         if shell is not None and hasattr(shell, "coronary_seed_trace"):
+            kw = {"groups": grps}
+            if series:
+                kw["series"] = series
             try:
-                out = shell.coronary_seed_trace(self, pts, groups=grps)
+                out = shell.coronary_seed_trace(self, pts, **kw)
             except Exception:                            # noqa: BLE001
                 import traceback
                 traceback.print_exc()
@@ -7623,9 +7694,14 @@ class CPRMixin:
 
     def _seed_snap_push(self) -> None:
         g = self._seed_group_cur()
-        self._seed_hist("_seed_undo").append(
-            [p.copy() for p in self._seed_grp_pts(g)])
+        self._seed_hist("_seed_undo").append(self._seed_snap(g))
         self._seed_hist("_seed_redo").clear()
+
+    def _seed_move_many(self, e, frm, to) -> bool:
+        ok = self._seed_move_grp(e["move"], frm, to)
+        for P in e.get("many") or []:
+            self._seed_move_grp(P, frm, to)
+        return ok
 
     def _seed_undo_step(self) -> bool:
         """Ctrl+Z while Draw Point is on: the last point change undone.
@@ -7636,13 +7712,12 @@ class CPRMixin:
         u = self._seed_hist("_seed_undo")
         if u:
             e = u.pop()
-            if isinstance(e, dict):              # a group change: back
-                if self._seed_move_grp(e["move"], e["dst"], e["src"]):
+            if isinstance(e, dict) and "move" in e:  # a group change: back
+                if self._seed_move_many(e, e["dst"], e["src"]):
                     self._seed_hist("_seed_redo").append(e)
             else:
-                self._seed_hist("_seed_redo").append(
-                    [p.copy() for p in self._seed_grp_pts(g)])
-                self._seed_set_grp_pts(g, e)
+                self._seed_hist("_seed_redo").append(self._seed_snap(g))
+                self._seed_restore(g, e)
             self._seed_redraw()
             self._seed_count_hint()
         return True
@@ -7654,13 +7729,12 @@ class CPRMixin:
         r = self._seed_hist("_seed_redo")
         if r:
             e = r.pop()
-            if isinstance(e, dict):              # a group change: again
-                if self._seed_move_grp(e["move"], e["src"], e["dst"]):
+            if isinstance(e, dict) and "move" in e:  # a group change: again
+                if self._seed_move_many(e, e["src"], e["dst"]):
                     self._seed_hist("_seed_undo").append(e)
             else:
-                self._seed_hist("_seed_undo").append(
-                    [p.copy() for p in self._seed_grp_pts(g)])
-                self._seed_set_grp_pts(g, e)
+                self._seed_hist("_seed_undo").append(self._seed_snap(g))
+                self._seed_restore(g, e)
             self._seed_redraw()
             self._seed_count_hint()
         return True
@@ -7818,6 +7892,9 @@ class CPRMixin:
         True when consumed."""
         if not self._seed_on() or not self._seed_pane_ok(which):
             return False
+        shift = self._seed_shift_held()
+        if getattr(self, "_seed_ser_open", None) is not None and not shift:
+            self._seed_ser_close()               # Shift let go meanwhile
         if self._seed_group_cur() is None:       # a group first
             self._seed_count_hint()
             # the point is KEPT and becomes the first point of the group
@@ -7841,6 +7918,17 @@ class CPRMixin:
             return True
         k = self._seed_hit(which, sx, sy)
         if k is not None:
+            sid = self._seed_sers_get()[k]
+            if sid is not None and not (
+                    self._seed_ser_on_view(sid)
+                    and (self._seed_series_meta().get(sid) or {}).get(
+                        "which") == which):
+                # a series is changed on its own image only (12-16)
+                self._seed_ser_refuse(t(
+                    "この一連の点は、設定した画像を表示しているときだけ"
+                    "動かせます（点または帯の右クリックで「この一連の点の"
+                    "画面に戻る」）。"))
+                return True
             self._seed_drag = {"k": k, "which": which,
                                "orig": self._seed_pts_get()[k].copy(),
                                "moved": False, "bad": False}
@@ -7853,20 +7941,39 @@ class CPRMixin:
         if hit is not None:                      # on a line: not set
             self._seed_warn_on_line(hit)
             return True
+        if shift:
+            # Shift + click (user 2026-12-16): a point of the series being
+            # set — on the image it began on (the view is locked meanwhile)
+            sid = getattr(self, "_seed_ser_open", None)
+            if sid is not None and (self._seed_series_meta().get(sid)
+                                    or {}).get("which") != which:
+                self._seed_ser_refuse(t(
+                    "一連の点は同じ画像の上に置いてください（Shift を離すと、"
+                    "次の点からは別になります）。"))
+                return True
+            if sid is None:
+                sid = self._seed_ser_open_new(which)
+            self._seed_add_point(P, which, sid=sid)
+            return True
         self._seed_add_point(P, which)
         return True
 
-    def _seed_add_point(self, P, which) -> None:
+    def _seed_add_point(self, P, which, sid=None) -> None:
         """A new point *P* (set on pane *which*) in the current group
-        (one undo step); the other pane shows its section."""
+        (one undo step); the other pane shows its section. *sid*: the
+        series it belongs to (no section shown, nothing panned — the next
+        point is clicked on the same image)."""
         self._seed_snap_push()
         grps = self._seed_grps_get()
+        sers = self._seed_sers_get()
         pts = self._seed_pts_get()
         pts.append(np.asarray(P, float))
         self._seed_pts = pts
         self._seed_grps = grps + [self._seed_group_cur()]
+        self._seed_sers = sers + [sid]
         self._seed_count_hint()
-        self._seed_show_section(which, len(pts) - 1)
+        if sid is None:
+            self._seed_show_section(which, len(pts) - 1)
         self._seed_redraw()
 
     def _seed_dragging(self) -> bool:
@@ -8041,11 +8148,425 @@ class CPRMixin:
         except Exception:                                # noqa: BLE001
             pass
 
+    # ---- Draw Line/Point series (user 2026-12-16) --------------------------
+    # Shift held + clicks = a 「series」 on ONE image: a spline through its
+    # points with a 5 mm band (core.coronary_drawline); while Shift is
+    # held the view is locked (Paging / Rotation / Spin / Thick / the
+    # crosshair / the wheel; Zoom / Move / WL stay). Shift released → the
+    # series is closed (a stretch with no lumen in its band is told). A
+    # series is shown with its band and can be changed (points dragged, 「点
+    # を追加」) only while its own image is shown; elsewhere dotted, with
+    # 「この一連の点の画面に戻る」.
+    _SEED_LOCK_TOOLS = ("ZOOM", "MOVE", "WL")
+    _SEED_SER_POLL_MS = 80
+    _SEED_BAND_DASH = (1.5, 1.0)        # band edges: dash / gap (mm)
+    _SEED_BAND_DOT = (0.6, 0.9)         # a series off its image (mm)
+
+    def _seed_sers_get(self) -> list:
+        """The series id of each point (parallel to _seed_pts_get; None =
+        a single point)."""
+        n = len(getattr(self, "_seed_pts", None) or [])
+        s = list(getattr(self, "_seed_sers", None) or [])[:n]
+        return s + [None] * (n - len(s))
+
+    def _seed_series_meta(self) -> dict:
+        d = getattr(self, "_seed_series", None)
+        if not isinstance(d, dict):
+            d = {}
+            self._seed_series = d
+        return d
+
+    def _seed_ser_idx(self, sid) -> list:
+        return [k for k, s in enumerate(self._seed_sers_get()) if s == sid]
+
+    def _seed_shift_held(self) -> bool:
+        try:
+            from PyQt6.QtCore import Qt
+            from PyQt6.QtWidgets import QApplication
+            return bool(QApplication.keyboardModifiers()
+                        & Qt.KeyboardModifier.ShiftModifier)
+        except Exception:                                # noqa: BLE001
+            return False
+
+    def _seed_view_sig(self, which) -> dict | None:
+        """The image pane *which* shows: its frame (u, v, n), plane point
+        and slab thickness."""
+        try:
+            u, v, n = (np.asarray(a, float).copy()
+                       for a in self._frame[which])
+            pc = np.asarray(self._pc[which], float).copy()
+        except Exception:                                # noqa: BLE001
+            return None
+        th = float((getattr(self, "_thick", None) or {}).get(which, 0.0)
+                   or 0.0)
+        return {"which": which, "u": u, "v": v, "n": n, "pc": pc,
+                "thick": th}
+
+    def _seed_ser_on_view(self, sid) -> bool:
+        """The series' own image is shown on its pane now (same plane,
+        same slab; zoom / pan do not matter)."""
+        m = self._seed_series_meta().get(sid)
+        if not m:
+            return False
+        cur = self._seed_view_sig(m["which"])
+        if cur is None or not self._seed_pane_ok(m["which"]):
+            return False
+        n0 = m["n"] / (float(np.linalg.norm(m["n"])) or 1.0)
+        n1 = cur["n"] / (float(np.linalg.norm(cur["n"])) or 1.0)
+        if float(abs(n0 @ n1)) < 0.9999:
+            return False
+        if abs(float((cur["pc"] - m["pc"]) @ n0)) > 0.05:
+            return False
+        return abs(cur["thick"] - m["thick"]) <= 0.05
+
+    def _seed_ser_plane(self, sid):
+        from multi_dicomviewer.core.coronary_drawline import Plane
+        m = self._seed_series_meta().get(sid)
+        if not m:
+            return None
+        return Plane.make(m["pc"], m["n"], m["thick"])
+
+    def _seed_view_locked(self) -> bool:
+        """Paging / Rotation & co. greyed: a series is being set (Shift
+        held) or a トレース再開 is adding band points."""
+        return (getattr(self, "_seed_ser_open", None) is not None
+                or bool(getattr(self, "_band_lock", None)))
+
+    def _seed_lock_changed(self) -> None:
+        """The view lock came on / went off: the tools re-greyed (the tool
+        in use before the lock back afterwards)."""
+        locked = self._seed_view_locked()
+        try:
+            if locked:
+                if getattr(self, "_seed_lock_prev_tool", None) is None:
+                    self._seed_lock_prev_tool = getattr(self, "_tool", None)
+                cur = getattr(self, "_tool", None)
+                if cur not in self._SEED_LOCK_TOOLS and hasattr(
+                        self, "_set_tool"):
+                    self._set_tool("MOVE")
+            else:
+                prev = getattr(self, "_seed_lock_prev_tool", None)
+                self._seed_lock_prev_tool = None
+                if prev and prev != getattr(self, "_tool", None) \
+                        and hasattr(self, "_set_tool"):
+                    self._set_tool(prev)
+            if hasattr(self, "_refresh_tool_availability"):
+                self._refresh_tool_availability()
+        except Exception:                                # noqa: BLE001
+            import traceback
+            traceback.print_exc()
+
+    def _seed_ser_open_new(self, which) -> int | None:
+        """A series begun on pane *which* (its image remembered)."""
+        sig = self._seed_view_sig(which)
+        if sig is None:
+            return None
+        sid = int(getattr(self, "_seed_ser_next", 0) or 0) + 1
+        self._seed_ser_next = sid
+        self._seed_series_meta()[sid] = sig
+        self._seed_ser_open = sid
+        self._seed_lock_changed()
+        from PyQt6.QtCore import QTimer
+        tm = getattr(self, "_seed_ser_timer", None)
+        if tm is None:
+            tm = QTimer(self)
+            tm.setInterval(self._SEED_SER_POLL_MS)
+            tm.timeout.connect(self._seed_ser_poll)
+            self._seed_ser_timer = tm
+        tm.start()
+        return sid
+
+    def _seed_ser_poll(self) -> None:
+        if getattr(self, "_seed_ser_open", None) is None:
+            tm = getattr(self, "_seed_ser_timer", None)
+            if tm is not None:
+                tm.stop()
+            return
+        if getattr(self, "_seed_drag", None) is not None:
+            return                               # (a point being dragged)
+        if not self._seed_shift_held():
+            self._seed_ser_close()
+
+    def _seed_ser_close(self, quiet: bool = False) -> None:
+        """Shift released: the series ends (the view unlocked). One point
+        only → a single point. A stretch with no lumen in the band → told
+        (user 2026-12-16)."""
+        sid = getattr(self, "_seed_ser_open", None)
+        self._seed_ser_open = None
+        tm = getattr(self, "_seed_ser_timer", None)
+        if tm is not None:
+            tm.stop()
+        self._seed_lock_changed()
+        if sid is None:
+            return
+        ids = self._seed_ser_idx(sid)
+        if len(ids) < 2:
+            sers = self._seed_sers_get()
+            for k in ids:
+                sers[k] = None                   # a single point
+            self._seed_sers = sers
+            self._seed_series_meta().pop(sid, None)
+            self._seed_redraw()
+            return
+        self._seed_redraw()
+        if not quiet and self._seed_ser_has_gap(sid):
+            self._seed_warn_band_gap()
+
+    def _seed_ser_has_gap(self, sid) -> bool:
+        from multi_dicomviewer.core.coronary_drawline import series_has_gap
+        vol = getattr(self, "_vol", None)
+        dims = getattr(self, "_dims", None)
+        pl = self._seed_ser_plane(sid)
+        ids = self._seed_ser_idx(sid)
+        if vol is None or dims is None or pl is None or len(ids) < 2:
+            return False
+        pts = self._seed_pts_get()
+        try:
+            return bool(series_has_gap(vol, tuple(float(d) for d in dims),
+                                       [pts[k] for k in ids], pl,
+                                       self._seed_ctrl_mm()))
+        except Exception:                                # noqa: BLE001
+            return False
+
+    def _seed_ctrl_mm(self) -> float:
+        try:
+            from multi_dicomviewer.core import settings
+            return float(settings.load_coronary_params().get("cpr_ctrl_mm",
+                                                             3) or 3)
+        except Exception:                                # noqa: BLE001
+            return 3.0
+
+    def _seed_warn_band_gap(self) -> None:
+        msg = t("範囲内に内腔がない部分があります。設定点の位置変更で修正可能で"
+                "あれば位置変更もしくは点追加をして範囲内に内腔が来るように"
+                "してください")
+        self._seed_hint(msg)
+        from PyQt6.QtWidgets import QMessageBox
+        QMessageBox.information(self.window(), t("Draw Line/Point"), msg)
+
+    def _seed_ser_refuse(self, msg) -> None:
+        self._seed_hint(msg)
+
+    def _seed_ser_goto(self, sid) -> bool:
+        """「この一連の点の画面に戻る」: the series' pane back on its image
+        (plane, slab; the other pane re-coupled ⟂ to it)."""
+        m = self._seed_series_meta().get(sid)
+        if not m:
+            return False
+        w = m["which"]
+        try:
+            self._frame[w] = (m["u"].copy(), m["v"].copy(), m["n"].copy())
+            self._pc[w] = m["pc"].copy()
+            th = getattr(self, "_thick", None)
+            if isinstance(th, dict):
+                th[w] = float(m["thick"])
+            self._center = m["pc"].copy()
+            if hasattr(self, "_couple_companion"):
+                self._couple_companion(w, m["u"] / (float(
+                    np.linalg.norm(m["u"])) or 1.0))
+            self._view_initial = False
+            if hasattr(self, "_center_camera"):
+                for k in ("A", "B"):
+                    try:
+                        self._center_camera(k)
+                    except Exception:                    # noqa: BLE001
+                        pass
+            self._refresh()
+        except Exception:                                # noqa: BLE001
+            import traceback
+            traceback.print_exc()
+            return False
+        self._seed_redraw()
+        return True
+
+    def _seed_band_spline(self, sid):
+        """(spline, left edge, right edge) of a series in world mm (on its
+        image plane), or None."""
+        from multi_dicomviewer.core.coronary_drawline import band_edges
+        pl = self._seed_ser_plane(sid)
+        ids = self._seed_ser_idx(sid)
+        if pl is None or len(ids) < 2:
+            return None
+        pts = self._seed_pts_get()
+        P, L, R = band_edges([pts[k] for k in ids], pl)
+        return (P, L, R) if len(P) >= 2 else None
+
+    @staticmethod
+    def _seed_dash(P, on_mm, off_mm) -> list:
+        """A polyline (world mm) cut into dashes [(N, 3) …]."""
+        P = np.asarray(P, float).reshape(-1, 3)
+        if len(P) < 2:
+            return []
+        seg = np.linalg.norm(np.diff(P, axis=0), axis=1)
+        s = np.r_[0.0, np.cumsum(seg)]
+        out, a = [], 0.0
+        per = on_mm + off_mm
+        while a < s[-1]:
+            b = min(a + on_mm, s[-1])
+            ss = np.r_[a, s[(s > a) & (s < b)], b]
+            out.append(np.stack([np.interp(ss, s, P[:, c])
+                                 for c in range(3)], axis=1))
+            a += per
+        return out
+
+    def _seed_band_lines(self, key) -> list:
+        """What pane *key* draws of the series (user 2026-12-16):
+        [(rgb, width px, [(x, y) …])] in its output-plane coords — on the
+        series' own image the spline (solid) and the band's edges
+        (dashed); elsewhere the spline dotted. Only the chosen group's."""
+        if getattr(self, "_seed_state", None) is None \
+                or not self._seed_pane_ok(key):
+            return []
+        g = self._seed_group_cur()
+        sers, grps = self._seed_sers_get(), self._seed_grps_get()
+        sids = []
+        for s, gg in zip(sers, grps):
+            if s is not None and gg == g and s not in sids:
+                sids.append(s)
+        rgb = self._seed_rgb()
+        dim = tuple(int(0.55 * c + 0.45 * 128) for c in rgb)
+        out = []
+
+        def proj(P):
+            q = []
+            for X in P:
+                try:
+                    x, y = self._world3d_to_out(key, X)
+                except Exception:                        # noqa: BLE001
+                    return []
+                q.append((float(x), float(y)))
+            return q
+
+        for sid in sids:
+            b = self._seed_band_spline(sid)
+            if b is None:
+                continue
+            P, L, R = b
+            m = self._seed_series_meta().get(sid) or {}
+            if m.get("which") == key and self._seed_ser_on_view(sid):
+                out.append((rgb, 2.0, proj(P)))
+                for E in (L, R):
+                    for d in self._seed_dash(E, *self._SEED_BAND_DASH):
+                        out.append((rgb, 1.2, proj(d)))
+            else:
+                for d in self._seed_dash(P, *self._SEED_BAND_DOT):
+                    out.append((dim, 1.5, proj(d)))
+        out.extend(self._band_resume_lines(key))
+        return [o for o in out if len(o[2]) >= 2]
+
+    def _band_resume_lines(self, key) -> list:
+        """(トレース再開 band — see _band_resume_*; [] here.)"""
+        f = getattr(self, "_band_resume_draw", None)
+        if callable(f):
+            try:
+                return f(key) or []
+            except Exception:                            # noqa: BLE001
+                return []
+        return []
+
+    def _seed_band_hit(self, which, sx, sy):
+        """A right press near a series' spline on its image (within its
+        band) → its id, else None. Off its image: within 2.5 mm of the
+        dotted spline as projected."""
+        if not self._seed_on() or not self._seed_pane_ok(which):
+            return None
+        P0 = self._seed_raw(which, sx, sy)
+        if P0 is None:
+            return None
+        from multi_dicomviewer.core.coronary_drawline import BAND_R_MM
+        g = self._seed_group_cur()
+        best = None
+        n = np.asarray(self._frame[which][2], float)
+        n = n / (float(np.linalg.norm(n)) or 1.0)
+        for sid in {s for s, gg in zip(self._seed_sers_get(),
+                                       self._seed_grps_get())
+                    if s is not None and gg == g}:
+            b = self._seed_band_spline(sid)
+            if b is None:
+                continue
+            P = b[0]
+            D = P - P0[None]
+            D = D - (D @ n)[:, None] * n[None]     # in the shown plane
+            d = float(np.linalg.norm(D, axis=1).min())
+            if d <= BAND_R_MM and (best is None or d < best[0]):
+                best = (d, sid)
+        return None if best is None else best[1]
+
+    def _seed_band_menu(self, which, sid, sx, sy) -> None:
+        """Right-click on a series' band: 「点を追加」 (on its image: a point
+        where clicked, into its nearest stretch) / 「この一連の点の画面に
+        戻る」 (off its image)."""
+        from PyQt6.QtCore import QPoint
+        from PyQt6.QtWidgets import QMenu
+        on = self._seed_ser_on_view(sid) and \
+            (self._seed_series_meta().get(sid) or {}).get("which") == which
+        menu = QMenu(self)
+        a_add = menu.addAction(t("点を追加"))
+        a_add.setEnabled(on)
+        a_go = menu.addAction(t("この一連の点の画面に戻る"))
+        a_go.setEnabled(not on)
+        try:
+            pos = self.pane[which].canvas.mapToGlobal(QPoint(int(sx), int(sy)))
+        except Exception:                                # noqa: BLE001
+            from PyQt6.QtGui import QCursor
+            pos = QCursor.pos()
+        chosen = menu.exec(pos)
+        if hasattr(self, "_reset_pointer_state"):
+            self._reset_pointer_state()
+        if chosen is a_add:
+            self._seed_ser_insert(which, sid, sx, sy)
+        elif chosen is a_go:
+            self._seed_ser_goto(sid)
+
+    def _seed_ser_insert(self, which, sid, sx, sy) -> bool:
+        """「点を追加」: a point (the lumen picked as a click) into series
+        *sid* between the two points it lies between (else onto the
+        nearer end) — one undo step."""
+        from multi_dicomviewer.core.coronary_drawline import insert_index
+        if not self._seed_ser_on_view(sid):
+            return False
+        P = self._seed_pick(which, sx, sy)
+        if P is None:
+            self._seed_warn_no_lumen()
+            return False
+        ids = self._seed_ser_idx(sid)
+        pts = self._seed_pts_get()
+        j = insert_index([pts[k] for k in ids], P)
+        pos = ids[j] if j < len(ids) else ids[-1] + 1
+        self._seed_snap_push()
+        grps, sers = self._seed_grps_get(), self._seed_sers_get()
+        pts.insert(pos, np.asarray(P, float))
+        grps.insert(pos, grps[ids[0]])
+        sers.insert(pos, sid)
+        self._seed_pts, self._seed_grps, self._seed_sers = pts, grps, sers
+        self._seed_count_hint()
+        self._seed_redraw()
+        return True
+
+    def _seed_series_for_run(self) -> list:
+        """The series for coronary_seed_trace: [{"idx", "plane"}] in the
+        set order (a series of one point is left out: a single point)."""
+        out = []
+        seen = []
+        for s in self._seed_sers_get():
+            if s is not None and s not in seen:
+                seen.append(s)
+        for sid in seen:
+            ids = self._seed_ser_idx(sid)
+            m = self._seed_series_meta().get(sid)
+            if len(ids) < 2 or not m:
+                continue
+            out.append({"idx": ids, "plane": (m["pc"].copy(), m["n"].copy(),
+                                              float(m["thick"]))})
+        return out
+
     def _seed_reset(self) -> None:
         """CoronaryTree left: Draw Point off (its points kept for the next
         Draw Point)."""
         self._seed_state = None
         self._seed_drag = None
+        if getattr(self, "_seed_ser_open", None) is not None:
+            self._seed_ser_close(quiet=True)
 
     def _cpr_vr_build_group(self, row) -> None:
         """[Open VR] <Epi in use> [回転連動] — CoronaryTree support

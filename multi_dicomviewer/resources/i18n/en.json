@@ -1358,5 +1358,11 @@
   "「Landmarks」フォルダの場所を選ばなかったため、点はファイルに保存していません（点は設定されています。次に点を設定するともう一度確認します）": "No place chosen for the 'Landmarks' folder: the point was not saved to a file (the point is set; you are asked again at the next point)",
   "Draw Point：解析を開始しました（準備中…）": "Draw Point: analysis started (preparing…)",
   "Draw Point：内腔中心線を計算中": "Draw Point: computing the lumen centrelines",
-  "計算中… {s} 秒": "Computing… {s} s"
+  "計算中… {s} 秒": "Computing… {s} s",
+  "範囲内に内腔がない部分があります。設定点の位置変更で修正可能であれば位置変更もしくは点追加をして範囲内に内腔が来るようにしてください": "Part of the band holds no lumen. If moving the points can fix it, move a point or add one so that the lumen lies inside the band",
+  "Draw Line/Point": "Draw Line/Point",
+  "点を追加": "Add point",
+  "この一連の点の画面に戻る": "Back to this series' image",
+  "この一連の点は、設定した画像を表示しているときだけ動かせます（点または帯の右クリックで「この一連の点の画面に戻る」）。": "These series points can be moved only while the image they were set on is shown (right-click a point or the band → \"Back to this series' image\").",
+  "一連の点は同じ画像の上に置いてください（Shift を離すと、次の点からは別になります）。": "Put the points of a series on the same image (release Shift and the next point starts anew)."
 }

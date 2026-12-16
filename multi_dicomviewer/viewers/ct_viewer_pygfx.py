@@ -1416,6 +1416,20 @@ class _Overlay(QWidget):
         the order they were set, projected onto the shown plane."""
         v = self._v
         pts = v._seed_mark_pts(key)
+        bands = v._seed_band_lines(key)          # series + band (12-16)
+        if not pts and not bands:
+            return
+        for rgb, wd, xy in bands:
+            path = QPainterPath()
+            for k, (x, y) in enumerate(xy):
+                sx, sy = v._world_to_screen(key, x, y)
+                if k == 0:
+                    path.moveTo(QPointF(sx, sy))
+                else:
+                    path.lineTo(QPointF(sx, sy))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(QColor(*rgb), float(wd)))
+            p.drawPath(path)
         if not pts:
             return
         col = QColor(*v._seed_rgb())                       # its group's
@@ -4796,6 +4810,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
     def _on_wheel(self, key, ev):
         if self._coro_bg_view_only() and not self._vr_on.get(key):
             return                        # 背景心臓 hidden: no paging
+        if self._seed_view_locked() and not self._vr_on.get(key):
+            return                        # a series being set (12-16)
         # rendercanvas: wheel-up gives dy<0; page forward (+1) on wheel-up.
         step = 1 if ev["dy"] < 0 else -1
         # Short-axis: the wheel scrolls the cross-section along the vessel —
@@ -5471,6 +5487,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             return                        # Epi: the left is set head up
         if self._coro_bg_view_only() and name not in self._CORO_BG_TOOLS:
             return                        # 背景心臓 hidden: view tools only
+        if self._seed_view_locked() and name not in self._SEED_LOCK_TOOLS:
+            return                        # a series being set (12-16)
         self._tool = name
         for n, b in self._tool_btns.items():
             b.setChecked(n == name)
@@ -5503,9 +5521,12 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         active_is_vr = bool(self._vr_on.get(active, False)) if vr_mode else False
 
         bgv = self._coro_bg_view_only()          # 背景心臓 hidden
+        slk = self._seed_view_locked()           # a series being set
 
         def _disabled(n):
             if bgv and n not in self._CORO_BG_TOOLS:
+                return True
+            if slk and n not in self._SEED_LOCK_TOOLS:
                 return True
             if vr_mode:
                 # VR review owns the tool set outright (3-D, no 2-D/epi/lv-lock
@@ -5546,9 +5567,10 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # Spin= greyed while the Epi is set (user 2026-12-14)
         _se = getattr(self, "_spin_eq_btn", None)
         if _se is not None:
-            _se.setEnabled(not epi_edit)
+            _off = epi_edit or slk               # (a series being set)
+            _se.setEnabled(not _off)
             _se.setStyleSheet("background:#e6e6e6;color:#a8a8a8;"
-                              "border:1px solid #d8d8d8;" if epi_edit else "")
+                              "border:1px solid #d8d8d8;" if _off else "")
         # CenterLine button: greyed + unclickable while the LV crosshair is
         # SUPPRESSED (apex placed → tracing); enabled in 2-D too; auto-re-enables.
         if getattr(self, "_cl_btn", None) is not None:
@@ -9604,6 +9626,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
     def _tri_grab(self, which, sx, sy) -> bool:
         """Start a ▲ drag if the press lands on a ▲ handle. The crosshair stays
         fixed; only the ▲ follows the cursor until it snaps to the orthogonal."""
+        if self._seed_view_locked():
+            return False                  # a series being set (12-16)
         if not self._tri_pick(which, sx, sy):
             return False
         self._tri_drag = {"which": which, "ang0": float(self._cross_ang[which]),
@@ -9657,7 +9681,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
     def _cross_press(self, which, sx, sy) -> bool:
         """Arm a MOVE/ROTATE crosshair gesture (above the tool) if the press
         lands ON the crosshair; else False. Locks the vivid highlight for the
-        whole drag."""
+        whole drag. Not while a Draw Line/Point series is being set."""
+        if self._seed_view_locked():
+            return False
         caught, line, mode = self._cross_zone(which, sx, sy)
         if not caught:
             return False
