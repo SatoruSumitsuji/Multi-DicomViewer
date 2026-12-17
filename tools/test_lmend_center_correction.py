@@ -278,6 +278,38 @@ out2 = w.install_seed_lines([L1], F, groups=["LAD"], lm_end=LMEND)
 check("a second LAD line on the LMend: not LAD again (one per role)",
       not out2["roles"] and w._tree.vessels[out2["vids"][0]].role
       == "branch")
+# (user 2026-12-17) an LAD / LCX line ending a few mm off the LMend (a
+# series begun just past it, stopped on the LM line): still LAD / LCX, begun
+# ON the LMend; one ending well away: 枝
+w2 = CoronaryTreeWindow(None)
+w2._use_uid("tree-uid2")
+F2 = os.path.join(HOME, "cpr2")
+L4 = SimpleNamespace(ctrl=np.array([[62.0, 48, 20], [56, 42, 20],
+                                    LMEND + [2.5, 2.5, 0]]), seeds=[0])
+L5 = SimpleNamespace(ctrl=np.array([LMEND + [5.0, -5.0, 0], [55, 20, 20],
+                                    [62, 14, 20]]), seeds=[1])
+L6 = SimpleNamespace(ctrl=np.array([LMEND + [3.0, -3.0, 0], [55, 20, 20],
+                                    [62, 14, 20]]), seeds=[2])
+o4 = w2.install_seed_lines([L4, L5, L6], F2,
+                           groups=["LAD", "LCX", "LCX"], lm_end=LMEND)
+v4, v5, v6 = (w2._tree.vessels[x] for x in o4["vids"])
+check("an LAD line ending 3.5 mm off the LMend: role LAD, begun ON the "
+      "LMend (then its own points)",
+      v4.role == "LAD" and np.allclose(np.asarray(v4.ctrl)[0], LMEND)
+      and np.allclose(np.asarray(v4.ctrl)[1], LMEND + [2.5, 2.5, 0])
+      and len(v4.ctrl) == 4, (v4.role, np.asarray(v4.ctrl)[:2]))
+check("… an LCX line 7.1 mm off: 枝; one 4.2 mm off: LCX",
+      v5.role == "branch" and v6.role == "LCX"
+      and np.allclose(np.asarray(v6.ctrl)[0], LMEND), (v5.role, v6.role))
+d_ = np.array([1.0, 0.0, 0.0])
+c_ = w2.start_on_lm([LMEND - 2.0 * d_, LMEND + 3.0 * d_, LMEND + 6.0 * d_],
+                    LMEND)
+check("start_on_lm: a first point behind the LMend (in the LM) dropped — "
+      "no hook back",
+      np.allclose(c_, [LMEND, LMEND + 3.0 * d_, LMEND + 6.0 * d_]), c_)
+c_ = w2.start_on_lm([LMEND + 0.4 * d_, LMEND + 3.0 * d_], LMEND)
+check("… a first point within 1 mm: kept as it is",
+      np.allclose(c_, [LMEND + 0.4 * d_, LMEND + 3.0 * d_]), c_)
 o_lm = w.install_lm_line(r.ctrl, F)
 check("install_lm_line: role LM, named LM, its file",
       w._tree.vessels[o_lm["vid"]].role == "LM"

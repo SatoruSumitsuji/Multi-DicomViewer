@@ -1871,7 +1871,8 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
     def mouseMoveEvent(self, e):
         _o = self._owner
         if _o._seed_dragging():                  # Draw Point: a point dragged
-            if e.buttons():
+            # (「この点を移動」: it follows the cursor, no button held)
+            if e.buttons() or _o._seed_picking():
                 _o._seed_move(self._which, e.position().x(),
                               e.position().y())
             else:
@@ -2043,7 +2044,8 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
     def mouseReleaseEvent(self, e):
         _o = self._owner
         if _o._seed_dragging():                  # Draw Point: drag ended
-            _o._seed_release()
+            if not _o._seed_picking():           # (「この点を移動」: a click
+                _o._seed_release()               # sets it, not a release)
             self._last = None
             return
         if _o._coro_bg_view_only() and (

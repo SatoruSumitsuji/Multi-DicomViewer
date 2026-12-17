@@ -4376,7 +4376,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
     def _on_move(self, key, ev):
         x, y = ev["x"], ev["y"]
         if self._seed_dragging():                # Draw Point: a point dragged
-            if ev.get("buttons"):
+            # (「この点を移動」: it follows the cursor, no button held)
+            if ev.get("buttons") or self._seed_picking():
                 self._seed_move(key, x, y)
             else:
                 self._seed_release()
@@ -4572,7 +4573,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
 
     def _on_up(self, key, ev):
         if self._seed_dragging():                # Draw Point: drag ended
-            self._seed_release()
+            if not self._seed_picking():         # (「この点を移動」: a click
+                self._seed_release()             # sets it, not a release)
             self._reset_pointer_state()
             return
         if self._coro_bg_view_only() and (not self._vr_on.get(key)

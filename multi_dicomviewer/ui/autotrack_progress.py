@@ -114,8 +114,10 @@ class AutoTrackProgress:
         return self
 
     def _move_below_stop(self) -> None:
-        """The progress window centred just under the stop button (or, with
-        no button, under the top of the image area)."""
+        """The progress window just under the stop button, as wide as it
+        and centred on it (user 2026-12-17: it grew to the right as its
+        text changed — the width is fixed, the text wraps), or, with no
+        button, centred under the top of the image area."""
         d = self._dlg
         if d is None:
             return
@@ -123,7 +125,18 @@ class AutoTrackProgress:
             box = self._stop_box
             if box is not None and box.isVisible():
                 g = box.frameGeometry()
-                cx, y = g.center().x(), g.bottom() + 10
+                from PyQt6.QtWidgets import QLabel
+                lab = d.findChild(QLabel)
+                if lab is not None:
+                    lab.setWordWrap(True)
+                extra = d.frameGeometry().width() - d.width()
+                d.setFixedWidth(max(160, g.width() - extra))
+                d.adjustSize()
+                d.move(g.left(), g.bottom() + 10)
+                d.raise_()
+                d.repaint()
+                QApplication.processEvents()
+                return
             else:
                 area = self._area_rect()
                 if area is None:

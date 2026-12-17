@@ -5138,6 +5138,11 @@ class CoronaryTreeWindow(SnapDock):
 
     #: a Draw Point line's end this near the LMend (mm) = it ended there
     LM_END_MM = 1.0
+    #: an LAD / LCX line's end this near the LMend counts as ended on it
+    #: (user 2026-12-17: a series begun just past the LMend stopped on the
+    #: LM line a few mm off — the LAD / LCX came out as LM's 枝); the line
+    #: is then begun ON the LMend
+    LM_JOIN_MM = 5.0
 
     def install_seed_lines(self, lines, folder: str, series=None,
                            src_dir: str = "", groups=None,
@@ -5148,8 +5153,9 @@ class CoronaryTreeWindow(SnapDock):
         the user sets the trunks (LM / LAD / LCX / RCA) and the parents in
         the list. *groups*: each point's Draw Point group → the line's
         seed_group (all its points of one group, else なし). *lm_end*: the
-        LMend — an LAD / LCX line ending on it gets the role (and name)
-        LAD / LCX (user 2026-12-15), when no line has it yet.
+        LMend — an LAD / LCX line ending on it (within LM_JOIN_MM, then
+        begun ON it) gets the role (and name) LAD / LCX (user 2026-12-15),
+        when no line has it yet.
         {"lines", "paths", "vids", "roles"}."""
         b = self._bundle()
         if series:
@@ -5172,10 +5178,11 @@ class CoronaryTreeWindow(SnapDock):
                     and grp not in taken:
                 d0 = float(np.linalg.norm(ctrl[0] - LM))
                 d1 = float(np.linalg.norm(ctrl[-1] - LM))
-                if min(d0, d1) <= self.LM_END_MM:
-                    role = grp                   # ended ON the LMend
+                if min(d0, d1) <= self.LM_JOIN_MM:
+                    role = grp                   # ended at the LMend
                     if d1 < d0:
                         ctrl = ctrl[::-1].copy()     # LMend = proximal
+                    ctrl = self.start_on_lm(ctrl, LM, self.LM_END_MM)
                     taken.add(role)
             name = self._serial_name(folder)
             vid = self._unique_vid()
@@ -5261,6 +5268,22 @@ class CoronaryTreeWindow(SnapDock):
         self.treeChanged.emit()
         self._push_overlay()
         return out
+
+    @staticmethod
+    def start_on_lm(ctrl, LM, tol: float = 1.0):
+        """*ctrl* (its first point at the LMend *LM*) begun ON the LMend:
+        LM put in front unless the first point is within *tol* mm; a first
+        point behind the LMend (the line ran on into the LM — no hook
+        back) dropped."""
+        c = np.asarray(ctrl, float).reshape(-1, 3)
+        LM = np.asarray(LM, float).reshape(3)
+        if len(c) and float(np.linalg.norm(c[0] - LM)) <= tol:
+            return c
+        pts = [LM] + [p for p in c]
+        while len(pts) > 2 and float((pts[1] - pts[0])
+                                     @ (pts[2] - pts[1])) < 0.0:
+            del pts[1]
+        return np.asarray(pts, float)
 
     @staticmethod
     def seed_line_group(ln, groups) -> str:

@@ -35,6 +35,10 @@ import numpy as np
 from multi_dicomviewer.i18n import t
 from multi_dicomviewer.core.centerline import CenterLine
 
+#: 「OK（次回以降は1秒表示）」 chosen in the on-line warning (user
+#: 2026-12-17): from then on, in this session, it closes by itself after 1 s
+_SEED_SESSION = {"line_quick": False}
+
 
 class CPRMixin:
     """Shared short-axis geometry, CoSync query interface and numpy renderer.
@@ -7333,6 +7337,8 @@ class CPRMixin:
         cursor (its index), else None (the right-click goes on as before)."""
         if not self._seed_on():
             return None
+        if self._seed_picking():                 # 「この点を移動」: cancel
+            return ("cancel_move", None)
         sid = getattr(self, "_seed_ser_open", None)
         if sid is not None:                      # a series being set:
             return ("confirm", sid)              # any right-click = 確定
@@ -7346,10 +7352,15 @@ class CPRMixin:
 
     def _seed_menu(self, which, k, sx, sy) -> None:
         """Right-click on a point (user 2026-12-12): 「グループを LAD / LCX /
-        RCA に変更」 (the point then hidden with its new group) or 「この点を
-        削除」; both undone by Ctrl+Z."""
+        RCA に変更」 (the point then hidden with its new group), 「この点を
+        移動」 (user 2026-12-17: it follows the cursor, a click sets it),
+        「この点を削除」 and, for a series' point, 「この一連の点を削除」;
+        all undone by Ctrl+Z."""
         from PyQt6.QtCore import QPoint
         from PyQt6.QtWidgets import QMenu
+        if isinstance(k, tuple) and k[0] == "cancel_move":
+            self._seed_pick_cancel()
+            return
         if isinstance(k, tuple) and k[0] == "confirm":
             self._seed_ser_close()               # 確定 (gap → told)
             return
@@ -7364,14 +7375,19 @@ class CPRMixin:
             a.setEnabled(g != cur)
             acts[a] = g
         menu.addSeparator()
-        a_del = menu.addAction(t("この点を削除"))
         sers = self._seed_sers_get()
         sid = sers[k] if 0 <= k < len(sers) else None
+        here = sid is None or (
+            self._seed_ser_on_view(sid)
+            and (self._seed_series_meta().get(sid) or {}).get(
+                "which") == which)
+        a_mv = menu.addAction(t("この点を移動"))
+        a_mv.setEnabled(here)            # a series: on its own image only
+        a_del = menu.addAction(t("この点を削除"))
+        a_sdel = (menu.addAction(t("この一連の点を削除"))
+                  if sid is not None else None)
         a_go = None
-        if sid is not None and not (
-                self._seed_ser_on_view(sid)
-                and (self._seed_series_meta().get(sid) or {}).get(
-                    "which") == which):
+        if not here:
             a_go = menu.addAction(t("この一連の点の画面に戻る"))
         try:
             pos = self.pane[which].canvas.mapToGlobal(QPoint(int(sx), int(sy)))
@@ -7383,10 +7399,82 @@ class CPRMixin:
             self._reset_pointer_state()
         if chosen is a_del:
             self._seed_delete(k)
+        elif chosen is a_mv:
+            self._seed_pick_start(which, k)
+        elif a_sdel is not None and chosen is a_sdel:
+            self._seed_ser_delete(sid)
         elif a_go is not None and chosen is a_go:
             self._seed_ser_goto(sid)
         elif chosen in acts:
             self._seed_regroup(k, acts[chosen])
+
+    def _seed_picking(self) -> bool:
+        """「この点を移動」 chosen: the point follows the cursor (no button
+        held) until a left click sets it."""
+        dr = getattr(self, "_seed_drag", None)
+        return bool(dr) and bool(dr.get("pick"))
+
+    def _seed_pick_start(self, which, k) -> None:
+        """「この点を移動」 (user 2026-12-17): point *k* follows the cursor
+        on pane *which*; a left click sets it there (no lumen there / on a
+        line → back where it was, with the warning), a right click or
+        Ctrl+Z puts it back."""
+        pts = self._seed_pts_get()
+        if not (0 <= k < len(pts)):
+            return
+        self._seed_drag = {"k": k, "which": which,
+                           "orig": pts[k].copy(),
+                           "moved": False, "bad": False, "pick": True}
+        self._seed_hint(t("点の移動：新しい位置でクリックすると点を置きます"
+                          "（右クリックで取り消し）。"))
+
+    def _seed_pick_drop(self, which, sx, sy) -> None:
+        """The left click of 「この点を移動」: the point set there."""
+        dr = getattr(self, "_seed_drag", None)
+        if dr is None:
+            return
+        if which == dr["which"]:
+            self._seed_move(which, sx, sy)
+        dr["pick"] = False
+        self._seed_release()
+        self._seed_count_hint()
+
+    def _seed_pick_cancel(self) -> None:
+        """「この点を移動」 cancelled: the point back where it was."""
+        dr = getattr(self, "_seed_drag", None)
+        self._seed_drag = None
+        if dr is None:
+            return
+        pts = self._seed_pts_get()
+        if dr.get("moved") and 0 <= dr["k"] < len(pts):
+            pts[dr["k"]] = dr["orig"]
+            self._seed_pts = pts
+            u = self._seed_hist("_seed_undo")
+            if u:
+                u.pop()
+        self._seed_count_hint()
+        self._seed_redraw()
+
+    def _seed_ser_delete(self, sid) -> bool:
+        """「この一連の点を削除」 (user 2026-12-17): every point of series
+        *sid* removed (one undo step)."""
+        ids = set(self._seed_ser_idx(sid))
+        if sid is None or not ids:
+            return False
+        self._seed_snap_push()
+        pts, grps = self._seed_pts_get(), self._seed_grps_get()
+        sers = self._seed_sers_get()
+        keep = [j for j in range(len(pts)) if j not in ids]
+        self._seed_pts = [pts[j] for j in keep]
+        self._seed_grps = [grps[j] for j in keep]
+        self._seed_sers = [sers[j] for j in keep]
+        self._seed_drag = None
+        if getattr(self, "_seed_ser_open", None) == sid:
+            self._seed_ser_close(quiet=True)
+        self._seed_last_pt_sync()
+        self._seed_count_hint()
+        self._seed_redraw()
+        return True
 
     def _seed_delete(self, k) -> None:
         pts, grps = self._seed_pts_get(), self._seed_grps_get()
@@ -7753,6 +7841,9 @@ class CPRMixin:
         True (consumed) whenever Draw Point is on."""
         if not self._seed_on():
             return False
+        if self._seed_picking():                 # 「この点を移動」: back
+            self._seed_pick_cancel()
+            return True
         g = self._seed_group_cur()
         u = self._seed_hist("_seed_undo")
         if u:
@@ -7932,19 +8023,34 @@ class CPRMixin:
         return float(hit[0]), str(hit[1]), float(lim)
 
     def _seed_warn_on_line(self, hit) -> None:
-        """The point is on an existing line: not set (user 2026-12-15)."""
+        """The point is on an existing line: not set (user 2026-12-15).
+        OK, or 「OK（次回以降は1秒表示）」 (user 2026-12-17): from then on
+        (this session) it closes by itself after 1 s, as the no-lumen
+        warning."""
+        from PyQt6.QtCore import QTimer
         from PyQt6.QtWidgets import QMessageBox
         d, name, lim = hit
+        quick = bool(_SEED_SESSION.get("line_quick"))
         box = QMessageBox(
             QMessageBox.Icon.Warning, t("Draw Point"),
             t("この点は既存の線「{n}」の上です（{d} mm。{lim} mm 以内の点は"
               "計算されません）。点は設定しませんでした。この線を延長・修正"
               "する場合は、線を削除してから点を設定してください。",
               n=name, d=f"{d:.1f}", lim=f"{lim:g}"),
-            QMessageBox.StandardButton.Ok, self.window())
+            QMessageBox.StandardButton.NoButton, self.window())
+        b_ok = box.addButton(QMessageBox.StandardButton.Ok)
+        b_quick = None
+        if quick:
+            QTimer.singleShot(self._SEED_WARN_MS, box.accept)
+        else:
+            b_quick = box.addButton(t("OK（次回以降は1秒表示）"),
+                                    QMessageBox.ButtonRole.AcceptRole)
+        box.setDefaultButton(b_ok)
         self._seed_warn_box = box
         try:
             box.exec()
+            if b_quick is not None and box.clickedButton() is b_quick:
+                _SEED_SESSION["line_quick"] = True
         finally:
             self._seed_warn_box = None
 
@@ -7954,6 +8060,9 @@ class CPRMixin:
         True when consumed."""
         if not self._seed_on() or not self._seed_pane_ok(which):
             return False
+        if self._seed_picking():                 # 「この点を移動」: set here
+            self._seed_pick_drop(which, sx, sy)
+            return True
         shift = self._seed_shift_held()
         if self._seed_group_cur() is None:       # a group first
             self._seed_count_hint()
@@ -8050,6 +8159,8 @@ class CPRMixin:
         dr = getattr(self, "_seed_drag", None)
         if dr is None:
             return
+        if dr.get("pick") and which != dr["which"]:
+            return                       # (moved over the other pane)
         P = self._seed_pick(dr["which"], sx, sy)
         dr["bad"] = P is None                    # no lumen here (yet)
         if P is None:
@@ -8588,7 +8699,7 @@ class CPRMixin:
     def _seed_band_menu(self, which, sid, sx, sy) -> None:
         """Right-click on a series' band: 「点を追加」 (on its image: a point
         where clicked, into its nearest stretch) / 「この一連の点の画面に
-        戻る」 (off its image)."""
+        戻る」 (off its image) / 「この一連の点を削除」."""
         from PyQt6.QtCore import QPoint
         from PyQt6.QtWidgets import QMenu
         on = self._seed_ser_on_view(sid) and \
@@ -8598,6 +8709,8 @@ class CPRMixin:
         a_add.setEnabled(on)
         a_go = menu.addAction(t("この一連の点の画面に戻る"))
         a_go.setEnabled(not on)
+        menu.addSeparator()
+        a_del = menu.addAction(t("この一連の点を削除"))   # (user 2026-12-17)
         try:
             pos = self.pane[which].canvas.mapToGlobal(QPoint(int(sx), int(sy)))
         except Exception:                                # noqa: BLE001
@@ -8610,6 +8723,8 @@ class CPRMixin:
             self._seed_ser_insert(which, sid, sx, sy)
         elif chosen is a_go:
             self._seed_ser_goto(sid)
+        elif chosen is a_del:
+            self._seed_ser_delete(sid)
 
     def _seed_ser_insert(self, which, sid, sx, sy) -> bool:
         """「点を追加」: a point (the lumen picked as a click) into series
