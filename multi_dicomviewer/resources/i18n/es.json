@@ -2619,5 +2619,8 @@
   "この点を移動": "Mover este punto",
   "この一連の点を削除": "Eliminar esta serie de puntos",
   "点の移動：新しい位置でクリックすると点を置きます（右クリックで取り消し）。": "Mover el punto: haga clic en la nueva posición para colocarlo (clic derecho para cancelar).",
-  "OK（次回以降は1秒表示）": "OK (a partir de ahora, mostrar 1 s)"
+  "OK（次回以降は1秒表示）": "OK (a partir de ahora, mostrar 1 s)",
+  "「Landmarks」フォルダは以前の保存先です。その上のフォルダ「{f}」を CPR線の保存先にしました": "La carpeta «Landmarks» es la ubicación antigua. La carpeta superior, «{f}», es ahora la carpeta de las líneas CPR",
+  "CPR線の保存先フォルダを選ばなかったため、点はファイルに保存していません（点は設定されています。次に点を設定するともう一度確認します）": "No se eligió una carpeta para las líneas CPR, así que el punto no se guardó en un archivo (el punto está colocado; se volverá a preguntar al colocar el siguiente)",
+  "CPR線の保存先フォルダを選んでください（AoRoute・LMend・LM とCPR線、Draw Point のフォルダをこの中に保存します）": "Elija la carpeta de las líneas CPR (AoRoute, LMend, LM, las líneas CPR y las carpetas de Draw Point se guardan en ella)"
 }

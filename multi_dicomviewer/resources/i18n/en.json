@@ -1381,5 +1381,8 @@
   "この点を移動": "Move this point",
   "この一連の点を削除": "Delete this series of points",
   "点の移動：新しい位置でクリックすると点を置きます（右クリックで取り消し）。": "Moving the point: click at the new position to place it (right-click to cancel).",
-  "OK（次回以降は1秒表示）": "OK (from now on, show for 1 s)"
+  "OK（次回以降は1秒表示）": "OK (from now on, show for 1 s)",
+  "「Landmarks」フォルダは以前の保存先です。その上のフォルダ「{f}」を CPR線の保存先にしました": "The 「Landmarks」 folder is the old save location. The folder above it, \"{f}\", is now the CPR line folder",
+  "CPR線の保存先フォルダを選ばなかったため、点はファイルに保存していません（点は設定されています。次に点を設定するともう一度確認します）": "No CPR line folder was chosen, so the point was not saved to a file (the point is set; you will be asked again when you set the next point)",
+  "CPR線の保存先フォルダを選んでください（AoRoute・LMend・LM とCPR線、Draw Point のフォルダをこの中に保存します）": "Choose the CPR line folder (AoRoute, LMend, LM, the CPR lines and the Draw Point folders are saved in it)"
 }

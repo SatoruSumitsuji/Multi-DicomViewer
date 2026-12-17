@@ -1,7 +1,8 @@
 """AoRoute / LMend / Graft points kept one per JSON file (user
 2026-12-14), so they can be used again later (dropped onto the window).
 
-In a ``Landmarks`` folder beside the CT's CPR lines:
+In the CT's CPR folder (CPR@…, with LM.cpr.json and the DrawPoint_…
+folders — user 2026-12-17; an older ``Landmarks`` folder is still read):
 
 * ``AoRoute.json`` / ``LMend.json`` — written when the button turns from
   red to green; set again → the old file goes to ``_deleted`` first.

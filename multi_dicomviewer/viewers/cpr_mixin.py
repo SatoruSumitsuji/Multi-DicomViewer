@@ -397,17 +397,52 @@ class CPRMixin:
     def _cpr_next_pick_dir(self) -> str:
         """Ask once for the Next folder of this CT (also the folder button)."""
         from PyQt6.QtWidgets import QFileDialog
-        start = (self._cpr_next_dir()
-                 or (self._lv_save_dir() if hasattr(self, "_lv_save_dir") else ""))
         d = QFileDialog.getExistingDirectory(
             self.window(), t("CPR線の保存先フォルダ（連番 01.cpr.json, 02.cpr.json …）"),
-            start)
-        if d:
-            if getattr(self, "_cpr_next_dirs", None) is None:
-                self._cpr_next_dirs = {}
-            self._cpr_next_dirs[self._cpr_series_uid()] = d
+            self._cpr_dir_start())
+        return self._cpr_next_set(d) if d else ""
+
+    def _cpr_dir_start(self) -> str:
+        """The folder the CPR-folder question opens in: the CPR folder, else
+        the LV save folder (beside the CT), else the CT's own folder."""
+        for f in ("_cpr_next_dir", "_lv_save_dir", "_lv_series_dir"):
+            fn = getattr(self, f, None)
+            try:
+                d = (fn() or "") if callable(fn) else ""
+            except Exception:                            # noqa: BLE001
+                d = ""
+            if d:
+                return d
+        return ""
+
+    def _cpr_next_set(self, d) -> str:
+        """*d* = this CT's CPR folder (CPR@…): the CPR lines, AoRoute /
+        LMend / LM and the DrawPoint_… folders all go into it (user
+        2026-12-17). A folder named 「Landmarks」 (the old layout, inside the
+        CPR folder) → the folder above it. The folder set ('' = none)."""
+        import os
+        from multi_dicomviewer.core.coronary_landmark_files import (
+            FOLDER_NAME)
+        d = os.path.normpath(str(d or "")) if d else ""
+        if not d:
+            return ""
+        if os.path.basename(d).lower() == FOLDER_NAME.lower():
+            d = os.path.dirname(d)
+            try:
+                self._cpr_autotrack_hint(t(
+                    "「Landmarks」フォルダは以前の保存先です。その上のフォルダ"
+                    "「{f}」を CPR線の保存先にしました",
+                    f=os.path.basename(d) or d))
+            except Exception:                            # noqa: BLE001
+                pass
+        if getattr(self, "_cpr_next_dirs", None) is None:
+            self._cpr_next_dirs = {}
+        self._cpr_next_dirs[self._cpr_series_uid()] = d
+        try:
             self._cpr_next_dir_refresh()
-        return d or ""
+        except Exception:                                # noqa: BLE001
+            pass
+        return d
 
     def _cpr_next_dir_refresh(self) -> None:
         """The CPR row's 📁 button shows the Next folder (click = change)."""
@@ -7145,48 +7180,35 @@ class CPRMixin:
         return base
 
     def _coro_lm_file_dir(self, create: bool = False) -> str:
-        """The 「Landmarks」 folder of this CT ("" = none): the one chosen
-        for this CT in this session; else the default
-        (_coro_lm_default_base/Landmarks). *create* (a file is about to be
-        written) and none chosen yet → the user is asked WHERE (user
-        2026-12-16: the default shown = the default folder) — ALSO when a
-        Landmarks folder is there already (one left by an earlier session,
-        e.g. in the LV folder, was used without asking); cancelled → ""."""
-        import os
-        from multi_dicomviewer.core.coronary_landmark_files import FOLDER_NAME
-        uid = str(getattr(self, "_loaded_uid", "") or "")
-        picks = getattr(self, "_coro_lm_dir_picks", None)
-        if not isinstance(picks, dict):
-            picks = self._coro_lm_dir_picks = {}
-        if picks.get(uid):
-            return picks[uid]
-        base = self._coro_lm_default_base()
-        default = os.path.join(base, FOLDER_NAME) if base else ""
-        if not create:
-            return default
-        picked = self._coro_lm_ask_dir(base)
+        """The folder this CT's AoRoute / LMend / NoLM / Graft files go
+        into ("" = none): the CPR folder itself (user 2026-12-17: CPR@… —
+        with LM.cpr.json and the DrawPoint_… folders; no 「Landmarks」
+        folder any more). *create* (a file is about to be written) and no
+        CPR folder yet → asked ONCE, as the CPR folder (then used for the
+        CPR lines, LM and Draw Point too); cancelled → ""."""
+        d = self._cpr_next_dir()
+        if d or not create:
+            return d
+        picked = self._coro_lm_ask_dir(self._cpr_dir_start())
         if not picked:
             try:
                 self._cpr_autotrack_hint(t(
-                    "「Landmarks」フォルダの場所を選ばなかったため、点はファイルに"
+                    "CPR線の保存先フォルダを選ばなかったため、点はファイルに"
                     "保存していません（点は設定されています。次に点を設定すると"
                     "もう一度確認します）"))
             except Exception:                            # noqa: BLE001
                 pass
             return ""
-        picked = os.path.normpath(picked)
-        folder = (picked if os.path.basename(picked) == FOLDER_NAME
-                  else os.path.join(picked, FOLDER_NAME))
-        picks[uid] = folder
-        return folder
+        return self._cpr_next_set(picked)
 
     def _coro_lm_ask_dir(self, base: str) -> str:
-        """The folder the 「Landmarks」 folder is made in ('' = cancelled)."""
+        """The CPR folder (CPR@…), asked when a point is first saved
+        ('' = cancelled)."""
         from PyQt6.QtWidgets import QFileDialog
         return QFileDialog.getExistingDirectory(
             self.window(),
-            t("「Landmarks」フォルダを作る場所を選んでください"
-              "（AoRoute・LMend などの点をこの中に保存します）"),
+            t("CPR線の保存先フォルダを選んでください（AoRoute・LMend・LM と"
+              "CPR線、Draw Point のフォルダをこの中に保存します）"),
             base) or ""
 
     def _coro_lm_file_kind(self, kind) -> str:
@@ -7216,7 +7238,15 @@ class CPRMixin:
             folder = self._coro_lm_file_dir()
             if not folder:
                 return []
-            return delete_point(folder, self._coro_lm_file_kind(kind), P)
+            out = delete_point(folder, self._coro_lm_file_kind(kind), P)
+            # (the old layout: its 「Landmarks」 folder inside the CPR one)
+            import os
+            from multi_dicomviewer.core.coronary_landmark_files import (
+                FOLDER_NAME)
+            old = os.path.join(folder, FOLDER_NAME)
+            if os.path.isdir(old):
+                out += delete_point(old, self._coro_lm_file_kind(kind), P)
+            return out
         except Exception:                                # noqa: BLE001
             import traceback
             traceback.print_exc()

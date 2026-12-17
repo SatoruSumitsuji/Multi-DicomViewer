@@ -5,7 +5,8 @@ LCXos): 非表示 and one JSON file per point.
   AortaRoute / LMend / Graft button → that kind 非表示 / 表示 (the
   Graft ×s all at once; on LMend also No-LM); only the drawing —
   Auto-Track still uses them; a point set again is shown
-* each point its own JSON file in 「Landmarks」 beside the CT's CPR lines:
+* each point its own JSON file in the CT's CPR folder (CPR@…; user
+  2026-12-17 — no 「Landmarks」 folder any more; old ones still read):
   AoRoute / LMend when the button turns green (set again → the old
   file to _deleted), a Graft × each time it is placed; deleted / undone →
   _deleted, redone → written again
@@ -135,11 +136,9 @@ v._coronary_sync_ui()
 v._cc_set(False)            # Center Correction off: points as set here
 CPR = os.path.join(HOME, "cpr")
 os.makedirs(CPR, exist_ok=True)
-v._cpr_next_dirs = {v._cpr_series_uid(): CPR}
-LM = os.path.join(CPR, lmf.FOLDER_NAME)
-check("the Landmarks folder: in the CPR lines' folder",
-      v._coro_lm_file_dir() == LM, v._coro_lm_file_dir())
-# ---- where the Landmarks folder is made (user 2026-12-16) -----------------
+CPR = os.path.normpath(CPR)
+# ---- where the point files go (user 2026-12-17: the CPR folder itself —
+# CPR@… with LM.cpr.json and the DrawPoint_… folders; no 「Landmarks」) ----
 ASK = []
 
 
@@ -148,47 +147,55 @@ def _ask(base, ans):
     return ans
 
 
+v._src_dir = os.path.join(HOME, "study", "ct")   # the CT's own folder
+os.makedirs(v._src_dir, exist_ok=True)
+v._cpr_next_dirs = {}
+check("no CPR folder yet: no point folder", v._coro_lm_file_dir() == "")
 v._coro_lm_ask_dir = lambda base: _ask(base, "")             # cancelled
-check("save with no Landmarks folder yet → asked where (default shown)",
-      v._coro_lm_save_file("AoRoute", [1, 2, 3]) == ""
-      and ASK == [CPR] and not os.path.exists(LM), ASK)
-OTHER = os.path.join(HOME, "elsewhere")
-os.makedirs(OTHER, exist_ok=True)
-LM_O = os.path.join(OTHER, lmf.FOLDER_NAME)
-v._coro_lm_ask_dir = lambda base: _ask(base, OTHER)
+check("save with no CPR folder yet → asked (cancelled: nothing written, "
+      "no folder set)",
+      v._coro_lm_save_file("AoRoute", [1, 2, 3]) == "" and len(ASK) == 1
+      and bool(ASK[0]) and v._cpr_next_dir() == "", ASK)
+v._coro_lm_ask_dir = lambda base: _ask(base, CPR)
 p = v._coro_lm_save_file("AoRoute", [1, 2, 3])
-check("another folder chosen → Landmarks made THERE, not in the default",
-      p == os.path.join(LM_O, "AoRoute.json") and os.path.isfile(p)
-      and not os.path.exists(LM) and len(ASK) == 2, (p, ASK))
+check("the CPR folder chosen → AoRoute.json directly in it (no Landmarks "
+      "folder), and it is the CPR lines' folder (LM / Draw Point) too",
+      p == os.path.join(CPR, "AoRoute.json") and os.path.isfile(p)
+      and v._cpr_next_dir() == CPR and len(ASK) == 2
+      and not os.path.exists(os.path.join(CPR, lmf.FOLDER_NAME)), (p, ASK))
 p = v._coro_lm_save_file("LM", [4, 5, 6])
-check("… the next point of this CT: no question, the same folder",
-      p == os.path.join(LM_O, "LMend.json") and len(ASK) == 2, (p, ASK))
-check("… a delete goes to that folder too",
-      v._coro_lm_delete_file("LM") and not os.path.exists(p))
-v._loaded_uid = "another-ct"
-check("another CT: back to the default (asked again on its first save)",
-      v._coro_lm_file_dir() == LM)
-v._coro_lm_ask_dir = lambda base: _ask(base, os.path.join(OTHER, "Landmarks"))
-check("a folder named Landmarks chosen → used as it is (no Landmarks inside)",
-      v._coro_lm_file_dir(create=True) == LM_O)
-v._loaded_uid = "lm-uid"
-v._coro_lm_dir_picks = {}
-shutil.rmtree(OTHER, ignore_errors=True)
-v._coro_lm_ask_dir = lambda base: _ask(base, base)          # the default
-n_ask = len(ASK)
-p = v._coro_lm_save_file("AoRoute", [1, 2, 3])
-check("default accepted → Landmarks in the CPR lines' folder",
-      p == os.path.join(LM, "AoRoute.json") and len(ASK) == n_ask + 1)
-v._coro_lm_dir_picks = {}
-v._coro_lm_ask_dir = lambda base: _ask(base, OTHER)
-p = v._coro_lm_save_file("AoRoute", [1, 2, 3])
-check("a Landmarks folder already there (an earlier session's): STILL "
-      "asked, the folder chosen used (user 12-16: it went into the LV "
-      "folder)", p == os.path.join(OTHER, lmf.FOLDER_NAME, "AoRoute.json")
-      and len(ASK) == n_ask + 2 and ASK[-1] == CPR, (p, ASK))
-shutil.rmtree(OTHER, ignore_errors=True)
-shutil.rmtree(LM, ignore_errors=True)
-v._coro_lm_dir_picks = {}
+check("… the LMend next: no question, the same folder",
+      p == os.path.join(CPR, "LMend.json") and len(ASK) == 2, (p, ASK))
+check("… a delete: into the CPR folder's _deleted",
+      v._coro_lm_delete_file("LM") and not os.path.exists(p)
+      and any(n.startswith("LMend") for n in names(os.path.join(
+          CPR, "_deleted"))))
+OLD = os.path.join(CPR, lmf.FOLDER_NAME)
+po = lmf.save_point(OLD, "LMend", [7, 8, 9], {})
+check("… an old-layout Landmarks/LMend.json goes to _deleted too",
+      po and v._coro_lm_delete_file("LM") and not os.path.exists(po))
+shutil.rmtree(OLD, ignore_errors=True)
+v._cpr_next_dirs = {}
+v._coro_lm_ask_dir = lambda base: _ask(base, OLD)
+check("a folder named Landmarks chosen → the folder above it (CPR@…)",
+      v._coro_lm_file_dir(create=True) == CPR and v._cpr_next_dir() == CPR,
+      v._cpr_next_dir())
+from PyQt6.QtWidgets import QFileDialog  # noqa: E402
+
+_gd = QFileDialog.getExistingDirectory
+FD_ASK = []
+QFileDialog.getExistingDirectory = staticmethod(
+    lambda *a, **k: FD_ASK.append(a[2] if len(a) > 2 else "") or OLD)
+v._cpr_next_dirs = {}
+check("the CPR folder button / question: a Landmarks folder → the one "
+      "above; it opens beside the CT (never blank)",
+      v._cpr_next_pick_dir() == CPR and v._cpr_next_dir() == CPR
+      and FD_ASK and FD_ASK[0], FD_ASK)
+QFileDialog.getExistingDirectory = _gd
+shutil.rmtree(CPR, ignore_errors=True)
+os.makedirs(CPR, exist_ok=True)
+v._cpr_next_dirs = {v._cpr_series_uid(): CPR}
+LM = CPR                                 # the point files' folder
 v._coro_lm_ask_dir = lambda base: _ask(base, base)
 ao_b = v._coro_ao_btn2
 lm_b, gr_b = ao_b.lm_btns
