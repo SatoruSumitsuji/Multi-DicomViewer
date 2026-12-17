@@ -16685,12 +16685,17 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         return copy.deepcopy([m for m in self._measures.get(pane, [])
                               if not m.get("_lv")])
 
-    def _meas_pane_restore(self, pane, snap) -> None:
+    def _meas_pane_restore(self, pane, snap):
         import copy
+        fix = (self._cpr_restore_guard(pane, snap)
+               if hasattr(self, "_cpr_restore_guard") else (lambda: None))
+        if fix is None:
+            return False                 # before the open CPR line: kept
         cur = self._measures.get(pane, [])
         lv_keep = [m for m in cur if m.get("_lv")]     # untouched by general undo
         old_ids = {m.get("id") for m in cur if not m.get("_lv")}
         self._measures[pane] = copy.deepcopy(snap) + lv_keep
+        fix()                            # the CPR line re-pointed
         new_ids = {m.get("id") for m in self._measures[pane] if not m.get("_lv")}
         # Keep the Measure-History side list in step: drop entries whose measure
         # went away, (re)add entries whose measure came back.

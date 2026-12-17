@@ -78,7 +78,9 @@ fself = SimpleNamespace(
     _drawpoint_log_rec=lambda *a: {}, _drawpoint_log_write=lambda *a: None,
     _drawpoint_skip_text=lambda *a: "",
     coronary_overlay_refresh=lambda: CALLS.append("overlay"),
-    refresh_ct_mode_bars=lambda: None)
+    refresh_ct_mode_bars=lambda: None,
+    _seed_lines_install=lambda *a, **k: MainWindow._seed_lines_install(
+        fself, *a, **k))                 # (12-17: shared with Make Line)
 autotrack_progress.show_result = lambda parent, txt, ok=True: TOLD.append(txt)
 res = SimpleNamespace(stop="done", lines=[object()], skipped=[])
 viewer = SimpleNamespace(_coro_lm_get=lambda: {"ostia": {}})

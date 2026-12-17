@@ -1384,5 +1384,15 @@
   "OK（次回以降は1秒表示）": "OK (from now on, show for 1 s)",
   "「Landmarks」フォルダは以前の保存先です。その上のフォルダ「{f}」を CPR線の保存先にしました": "The 「Landmarks」 folder is the old save location. The folder above it, \"{f}\", is now the CPR line folder",
   "CPR線の保存先フォルダを選ばなかったため、点はファイルに保存していません（点は設定されています。次に点を設定するともう一度確認します）": "No CPR line folder was chosen, so the point was not saved to a file (the point is set; you will be asked again when you set the next point)",
-  "CPR線の保存先フォルダを選んでください（AoRoute・LMend・LM とCPR線、Draw Point のフォルダをこの中に保存します）": "Choose the CPR line folder (AoRoute, LMend, LM, the CPR lines and the Draw Point folders are saved in it)"
+  "CPR線の保存先フォルダを選んでください（AoRoute・LMend・LM とCPR線、Draw Point のフォルダをこの中に保存します）": "Choose the CPR line folder (AoRoute, LMend, LM, the CPR lines and the Draw Point folders are saved in it)",
+  "これ以上戻せません（ここから前は、今のCPR線を開く前の操作です）。": "Cannot undo further (the steps before this were made before the current CPR line was opened).",
+  "「Make Line」：点をそのまま通る CPR 線を設定します（各点は半径 0.5 mm・スラブの奥行きの中で最も明るい所に置きます）。": "\"Make Line\": sets a CPR line straight through the points (each point is placed on the brightest spot within 0.5 mm and the slab's depth).",
+  "Make Line": "Make Line",
+  "Make Line：線を作れませんでした（2 点以上必要です）。": "Make Line: no line could be made (2 or more points are needed).",
+  "Make Line：": "Make Line: ",
+  "LM を自動で作れませんでした（{r}）。LMend はそのままです。": "The LM could not be made automatically ({r}). The LMend is kept.",
+  "CT の画像がありません": "no CT images",
+  "AoRoute点がありません": "no AoRoute point",
+  "Coronary Tree を開けませんでした": "the Coronary Tree could not be opened",
+  "CPR線の保存先フォルダが選ばれていません": "no save folder for the CPR lines was chosen"
 }

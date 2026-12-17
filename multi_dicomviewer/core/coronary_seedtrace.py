@@ -1106,3 +1106,97 @@ def _walk_to_ostium(vol, dims, pts, prm, log, step_mm: float = 0.5,
                                                   for x in last],
                 "limit_r": round(lim, 2)})
     return last
+
+
+# ---- Make Line (user 2026-12-17) -------------------------------------------
+# 「Draw Point: no line could be made」 (no lumen: no 250 / 150 HU) →
+# 「Make Line」: the CPR line set from the points as they are, each point on
+# the brightest sample near it.
+FORCE_R_MM = 0.5
+
+
+def force_point(vol, dims, P, normal=None, depth_mm: float = 0.0,
+                radius_mm: float = FORCE_R_MM,
+                step_mm: float = 0.25) -> np.ndarray:
+    """*P* moved to the brightest sample within *radius_mm* of it — with
+    the slab's *normal* (the line of sight), along it ±*depth_mm* too (a
+    *radius_mm* cylinder through the slab). Nothing inside the volume →
+    *P* as it is. Returns (3,) mm."""
+    P = np.asarray(P, float).reshape(3)
+    off = _ball(float(radius_mm), float(step_mm))
+    n = None if normal is None else np.asarray(normal, float).reshape(3)
+    if n is not None and float(np.linalg.norm(n)) > 1e-9 \
+            and float(depth_mm) > 0:
+        n = n / float(np.linalg.norm(n))
+        disc = np.unique(np.round(off - (off @ n)[:, None] * n[None], 6),
+                         axis=0)
+        D = np.arange(-float(depth_mm), float(depth_mm) + 1e-6,
+                      float(step_mm))
+        off = (D[:, None, None] * n[None, None] + disc[None]).reshape(-1, 3)
+    pts = P[None] + off
+    hu = np.asarray(ax._Vol(vol, dims).sample(pts), float)
+    i = int(np.argmax(hu))
+    if not np.isfinite(hu[i]) or hu[i] <= -999.0:
+        return P.copy()
+    return pts[i].copy()
+
+
+def forced_sets(n: int, groups=None, series=None) -> list:
+    """Which points make which Make Line line: [(indices in their order,
+    slab normal or None, half the slab mm)]. Each Draw Line series of
+    ≥ 2 points one line; with no series, each group's (LAD / LCX / RCA /
+    none) points in the set order one line (≥ 2 points). [] = none (a
+    single point cannot make a line)."""
+    from multi_dicomviewer.core import coronary_drawline as dl
+    groups = list(groups or [])
+    out = []
+    for sr in series or []:
+        try:
+            idx = [int(j) for j in (sr.get("idx") or [])]
+        except (TypeError, ValueError, AttributeError):
+            continue
+        idx = [j for j in idx if 0 <= j < n]
+        if len(idx) < 2:
+            continue
+        nv, half = None, 0.0
+        pl = sr.get("plane")
+        try:
+            if not isinstance(pl, dl.Plane):
+                o, nrm, th = pl
+                pl = dl.Plane.make(o, nrm, th)
+            nv, half = np.asarray(pl.normal, float).copy(), float(pl.half)
+        except Exception:                                # noqa: BLE001
+            nv, half = None, 0.0
+        out.append((idx, nv, half))
+    if out:
+        return out
+    by: dict = {}
+    for i in range(int(n)):
+        g = groups[i] if i < len(groups) else ""
+        by.setdefault(g or "", []).append(i)
+    return [(idx, None, 0.0) for idx in by.values() if len(idx) >= 2]
+
+
+def forced_lines(vol, dims, seeds, groups=None, series=None,
+                 ao_root=None) -> list:
+    """Make Line: [SeedLine] from forced_sets — each point on force_point
+    (a series' along its slab's normal too), the line through them as
+    they are (stops "forced"); the end nearer *ao_root* first."""
+    S = [np.asarray(p, float).reshape(3) for p in seeds]
+    out = []
+    for idx, nv, half in forced_sets(len(S), groups, series):
+        C = [force_point(vol, dims, S[j], nv, half) for j in idx]
+        keep = [C[0]]
+        for Q in C[1:]:                          # (two on one sample)
+            if float(np.linalg.norm(Q - keep[-1])) > 1e-3:
+                keep.append(Q)
+        if len(keep) < 2:
+            continue
+        ctrl = np.asarray(keep, float)
+        if ao_root is not None:
+            A = np.asarray(ao_root, float).reshape(3)
+            if np.linalg.norm(ctrl[-1] - A) < np.linalg.norm(ctrl[0] - A):
+                ctrl = ctrl[::-1].copy()
+        out.append(SeedLine(ctrl=ctrl, seeds=list(idx),
+                            stops=("forced", "forced")))
+    return out

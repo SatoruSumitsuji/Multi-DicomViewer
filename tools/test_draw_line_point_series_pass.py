@@ -76,7 +76,8 @@ fself = SimpleNamespace(
     _viewer_next_dir=lambda viewer: HOME,
     _seed_trace_prep=lambda viewer, seeds: ("W", dict(META), "src", [], [],
                                             None, None),
-    _seed_trace_finish=lambda *a: GOT.update(finish=a) or {"ok": 1})
+    _seed_trace_finish=lambda *a, **k: GOT.update(finish=a, fin_kw=k)
+    or {"ok": 1})
 viewer = SimpleNamespace(_vol=np.zeros((4, 4, 4), np.int16),
                          _dims=(0.5, 0.5, 0.5), pane={},
                          _cc_on=lambda: True)
@@ -93,6 +94,8 @@ fin = GOT.get("finish") or ()
 check("… and the DICOM series meta still goes to the registration",
       len(fin) == 10 and fin[8] == META and fin[9] == "src", fin[8:])
 check("… the run's result handed on", out == {"ok": 1}, out)
+check("… and the series too (Make Line, 12-17)",
+      (GOT.get("fin_kw") or {}).get("run_series") is SER, GOT.get("fin_kw"))
 GOT.clear()
 MainWindow.coronary_seed_trace(fself, viewer, seeds, groups=["LAD"] * 3)
 check("no series: None passed (single points)",

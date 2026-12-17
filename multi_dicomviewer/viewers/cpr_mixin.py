@@ -872,6 +872,47 @@ class CPRMixin:
         p3 = self._measures[hit[0]][hit[1]].get("pts3d")
         return hit if p3 and len(p3) >= 2 else None
 
+    def _cpr_restore_guard(self, pane, snap):
+        """Before a measure-list undo / redo step on *pane* (Ctrl+Z /
+        Ctrl+Y): the CPR line open there (its short-axis, or the parked
+        line) must be in *snap* — a step from before the line was opened is
+        refused (user 2026-12-17: Ctrl+Z hid every point of the line and
+        Save&Exit then found no line). Returns a function to call right
+        after the restore (the line re-pointed at its copy), or None =
+        refuse."""
+        c = getattr(self, "_cpr", None)
+        pk = getattr(self, "_cpr_parked", None)
+        m = None
+        if c is not None:
+            if c.get("src") != pane:
+                return lambda: None
+            m = self._cpr_source_measure()
+        elif pk:
+            tgt = self._cpr_parked_target()
+            if tgt is None or tgt[0] != pane:
+                return lambda: None
+            m = self._measures[tgt[0]][tgt[1]]
+        mid = None if m is None else m.get("id")
+        if mid is None:
+            return lambda: None
+        i = next((j for j, q in enumerate(snap or [])
+                  if q.get("id") == mid), None)
+        if i is None or len(snap[i].get("pts3d") or []) < 2:
+            try:
+                self._cpr_autotrack_hint(t(
+                    "これ以上戻せません（ここから前は、今のCPR線を開く前の"
+                    "操作です）。"))
+            except Exception:                            # noqa: BLE001
+                pass
+            return None
+
+        def after():
+            if c is not None:
+                c["src_mi"] = i
+            elif pk:
+                pk["m"] = self._measures[pane][i]
+        return after
+
     def _cpr_can_save(self) -> bool:
         """Save / Save&Exit enabled: a short-axis is built, or a set CPR line
         whose short-axis was left (VR表示 / Draw) is still there."""
@@ -6834,9 +6875,17 @@ class CPRMixin:
             return None
         try:
             return shell.coronary_lm_trace(self, P)
-        except Exception:                                # noqa: BLE001
+        except Exception as exc:                         # noqa: BLE001
             import traceback
             traceback.print_exc()
+            try:                                 # never silent (12-17, Mac)
+                from multi_dicomviewer.ui.autotrack_progress import (
+                    show_result)
+                show_result(self.window(), t(
+                    "LM の自動作成でエラーが発生しました: {e}",
+                    e=f"{type(exc).__name__}: {exc}"), ok=False)
+            except Exception:                            # noqa: BLE001
+                pass
             return None
 
     # ---- CPR線設定 entry: AoRoute点 → LMend / No-LM (user 2026-12-15) ------

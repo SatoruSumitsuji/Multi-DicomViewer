@@ -5406,7 +5406,8 @@ class MainWindow(QMainWindow):
                                 e=f"{type(exc).__name__}: {exc}"), ok=False)
             return None
         return self._seed_trace_finish(viewer, res, seeds, groups, w, ao,
-                                       line_names, folder, ser_meta, src_dir)
+                                       line_names, folder, ser_meta, src_dir,
+                                       run_series=series)
 
     def _seed_trace_prep(self, viewer, seeds):
         """coronary_seed_trace's preparation (inside its progress window):
@@ -5448,9 +5449,14 @@ class MainWindow(QMainWindow):
         return w, series, src_dir, lines, line_names, ao, epi
 
     def _seed_trace_finish(self, viewer, res, seeds, groups, w, ao,
-                           line_names, folder, series, src_dir):
+                           line_names, folder, series, src_dir,
+                           run_series=None):
         """coronary_seed_trace after the calculation: the lines registered
-        and the result told."""
+        and the result told. No line: 「OK」, and 「Make Line」 when the
+        points can make one (user 2026-12-17: a Draw Line series, or a
+        group's ≥ 2 points) — the CPR line then set from the points as
+        they are (core.coronary_seedtrace.forced_lines)."""
+        from multi_dicomviewer.core.coronary_seedtrace import forced_sets
         from multi_dicomviewer.ui.autotrack_progress import show_result
         if res.stop == "cancel":
             show_result(self, t("Draw Point を停止しました（線は登録していません。"
@@ -5464,8 +5470,56 @@ class MainWindow(QMainWindow):
             why = self._drawpoint_skip_text(res, line_names)
             if why:
                 txt += "\n" + why
-            show_result(self, txt, ok=False)
+            if not forced_sets(len(seeds), groups, run_series):
+                show_result(self, txt, ok=False)
+                return None
+            txt += "\n\n" + t(
+                "「Make Line」：点をそのまま通る CPR 線を設定します（各点は"
+                "半径 0.5 mm・スラブの奥行きの中で最も明るい所に置きます）。")
+            if not show_result(self, txt, ok=False, extra=t("Make Line")):
+                return None
+            return self._seed_make_lines(viewer, seeds, groups, run_series,
+                                         w, ao, folder, series, src_dir,
+                                         rec)
+        return self._seed_lines_install(viewer, res, w, folder, series,
+                                        src_dir, groups, rec, line_names)
+
+    def _seed_make_lines(self, viewer, seeds, groups, run_series, w, ao,
+                         folder, series, src_dir, rec):
+        """「Make Line」 (user 2026-12-17): the lines through the points as
+        they are, registered as a Draw Point run's would be."""
+        from multi_dicomviewer.core.coronary_seedtrace import (
+            SeedTraceResult, forced_lines)
+        from multi_dicomviewer.ui.autotrack_progress import show_result
+        try:
+            lines = forced_lines(getattr(viewer, "_vol", None),
+                                 getattr(viewer, "_dims", None), seeds,
+                                 groups=groups, series=run_series,
+                                 ao_root=ao)
+        except Exception as exc:                         # noqa: BLE001
+            traceback.print_exc()
+            show_result(self, t("Draw Point でエラーが発生しました: {e}",
+                                e=f"{type(exc).__name__}: {exc}"), ok=False)
             return None
+        if not lines:
+            show_result(self, t("Make Line：線を作れませんでした（2 点以上"
+                                "必要です）。"), ok=False)
+            return None
+        rec = dict(rec)
+        rec["forced"] = [{"seeds": [int(s) for s in ln.seeds],
+                          "group": w.seed_line_group(ln, groups),
+                          "pts_mm": [[round(float(c), 2) for c in q]
+                                     for q in ln.ctrl]} for ln in lines]
+        res = SeedTraceResult(lines=lines)
+        return self._seed_lines_install(viewer, res, w, folder, series,
+                                        src_dir, groups, rec, [],
+                                        forced=True)
+
+    def _seed_lines_install(self, viewer, res, w, folder, series, src_dir,
+                            groups, rec, line_names, forced=False):
+        """The run's lines into the tree (and 接続), the log written, the
+        result told."""
+        from multi_dicomviewer.ui.autotrack_progress import show_result
         lm_end = None
         try:
             if hasattr(viewer, "_coro_lm_get"):
@@ -5491,6 +5545,8 @@ class MainWindow(QMainWindow):
         except Exception:                                # noqa: BLE001
             pass
         txt = w.seed_lines_text(out, skipped=len(res.skipped))
+        if forced:
+            txt = t("Make Line：") + txt
         if txt_conn:
             txt += "\n" + t("接続：") + txt_conn
         if txt_skip:
@@ -5583,11 +5639,18 @@ class MainWindow(QMainWindow):
         dims = getattr(viewer, "_dims", None)
         ao = viewer._coro_ao_root() if hasattr(viewer, "_coro_ao_root") \
             else None
-        if vol is None or dims is None or lm_end is None or ao is None:
+
+        def why(reason):                         # never silent (12-17, Mac)
+            show_result(self, t("LM を自動で作れませんでした（{r}）。LMend は"
+                                "そのままです。", r=reason), ok=False)
             return None
+        if vol is None or dims is None or lm_end is None:
+            return why(t("CT の画像がありません"))
+        if ao is None:
+            return why(t("AoRoute点がありません"))
         w = self._open_coronary_tree()
         if w is None:
-            return None
+            return why(t("Coronary Tree を開けませんでした"))
         pane = self._pane_of_viewer(viewer)
         uid = (pane.shown_series_uid() or "") if pane is not None else ""
         series = (viewer._lv_series_meta()
@@ -5602,7 +5665,7 @@ class MainWindow(QMainWindow):
         if not base and hasattr(viewer, "_cpr_next_pick_dir"):
             base = viewer._cpr_next_pick_dir()
         if not base:
-            return None
+            return why(t("CPR線の保存先フォルダが選ばれていません"))
         if hasattr(viewer, "_coro_lm_register"):
             viewer._coro_lm_register()           # the LMend for the tracer
         try:

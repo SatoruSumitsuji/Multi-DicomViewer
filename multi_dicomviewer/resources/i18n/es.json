@@ -2622,5 +2622,15 @@
   "OK（次回以降は1秒表示）": "OK (a partir de ahora, mostrar 1 s)",
   "「Landmarks」フォルダは以前の保存先です。その上のフォルダ「{f}」を CPR線の保存先にしました": "La carpeta «Landmarks» es la ubicación antigua. La carpeta superior, «{f}», es ahora la carpeta de las líneas CPR",
   "CPR線の保存先フォルダを選ばなかったため、点はファイルに保存していません（点は設定されています。次に点を設定するともう一度確認します）": "No se eligió una carpeta para las líneas CPR, así que el punto no se guardó en un archivo (el punto está colocado; se volverá a preguntar al colocar el siguiente)",
-  "CPR線の保存先フォルダを選んでください（AoRoute・LMend・LM とCPR線、Draw Point のフォルダをこの中に保存します）": "Elija la carpeta de las líneas CPR (AoRoute, LMend, LM, las líneas CPR y las carpetas de Draw Point se guardan en ella)"
+  "CPR線の保存先フォルダを選んでください（AoRoute・LMend・LM とCPR線、Draw Point のフォルダをこの中に保存します）": "Elija la carpeta de las líneas CPR (AoRoute, LMend, LM, las líneas CPR y las carpetas de Draw Point se guardan en ella)",
+  "これ以上戻せません（ここから前は、今のCPR線を開く前の操作です）。": "No se puede deshacer más (los pasos anteriores se hicieron antes de abrir la línea CPR actual).",
+  "「Make Line」：点をそのまま通る CPR 線を設定します（各点は半径 0.5 mm・スラブの奥行きの中で最も明るい所に置きます）。": "«Make Line»: crea una línea CPR que pasa por los puntos tal cual (cada punto se coloca en el lugar más brillante dentro de 0,5 mm y la profundidad del slab).",
+  "Make Line": "Make Line",
+  "Make Line：線を作れませんでした（2 点以上必要です）。": "Make Line: no se pudo crear ninguna línea (se necesitan 2 o más puntos).",
+  "Make Line：": "Make Line: ",
+  "LM を自動で作れませんでした（{r}）。LMend はそのままです。": "No se pudo crear el LM automáticamente ({r}). El LMend se conserva.",
+  "CT の画像がありません": "no hay imágenes de TC",
+  "AoRoute点がありません": "no hay punto AoRoute",
+  "Coronary Tree を開けませんでした": "no se pudo abrir el Coronary Tree",
+  "CPR線の保存先フォルダが選ばれていません": "no se eligió la carpeta de guardado de las líneas CPR"
 }
