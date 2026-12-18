@@ -12,7 +12,9 @@
   too) — registered like a run's line, logged ("forced"); a single point
   → only OK
 - the LM made after the LMend: never silent — no AoRoute点 / no folder →
-  a note says why
+  a note says why; every attempt appended to LM_log.json in the CPR
+  folder (result, stop, the trace's steps; no patient data) — user
+  2026-12-18
 
 Synthetic CT, fake HOME, no real dialogs. VTK, else pygfx.
 
@@ -244,6 +246,56 @@ check("LM with no folder chosen: a note says why",
       r6 is None and RES["log"] and t("CPR線の保存先フォルダが選ばれていません")
       in RES["log"][-1][0], RES["log"])
 AO_HOLD["dir"] = out_dir
+LMLOG = os.path.join(out_dir, "LM_log.json")
+
+
+def lm_runs():
+    try:
+        return json.load(open(LMLOG, encoding="utf-8")).get("runs") or []
+    except (OSError, ValueError):
+        return []
+
+
+runs = lm_runs()
+check("LM_log.json: the no-AoRoute attempt logged (the folder known); the "
+      "no-folder one not (nowhere to write)",
+      len(runs) == 1 and runs[0]["result"] == "no-aoroute"
+      and runs[0]["lm_end_mm"] == [45.0, 30.0, 20.0]
+      and runs[0]["ao_root_mm"] is None and runs[0].get("app")
+      and runs[0].get("platform") == sys.platform, runs)
+RES["log"].clear()
+r7 = m.coronary_lm_trace(fake, np.array([45.0, 30.0, 20.0]))
+runs = lm_runs()
+last = runs[-1] if runs else {}
+check("LM made: logged 'ok' with its file, stop, length and the trace's "
+      "steps", isinstance(r7, dict) and len(runs) == 2
+      and last.get("result") == "ok" and last.get("file") == "LM.cpr.json"
+      and last.get("stop") == "aorta" and last.get("mm", 0) > 5
+      and len(last.get("ctrl_mm") or []) >= 2
+      and isinstance(last.get("trace"), list) and last["trace"]
+      and last.get("centre") is True
+      and os.path.isfile(os.path.join(out_dir, "LM.cpr.json")),
+      {k: v for k, v in last.items() if k != "trace"})
+RES["log"].clear()
+r8 = m.coronary_lm_trace(fake, np.array([60.0, 50.0, 30.0]))   # faint
+runs = lm_runs()
+last = runs[-1] if runs else {}
+check("no line (the faint vessel): logged 'no-line' with why it stopped",
+      r8 is None and len(runs) == 3 and last.get("result") == "no-line"
+      and last.get("stop") and isinstance(last.get("trace"), list)
+      and RES["log"], {k: v for k, v in last.items() if k != "trace"})
+raw = open(LMLOG, encoding="utf-8").read()
+check("… no patient data in it (no series / patient keys)",
+      '"patient"' not in raw and '"series"' not in raw
+      and '"src_dir"' not in raw)
+MW_MAX = MainWindow.LM_LOG_MAX
+MainWindow.LM_LOG_MAX = 2
+MainWindow._lm_log_write(out_dir, {"result": "x"})
+runs = lm_runs()
+check("… the last LM_LOG_MAX attempts kept",
+      len(runs) == 2 and runs[-1]["result"] == "x"
+      and runs[0]["result"] == "no-line", [r_["result"] for r_ in runs])
+MainWindow.LM_LOG_MAX = MW_MAX
 
 # ====================== Ctrl+Z with a CPR line open ==========================
 srs = LoadedSeries(modality=Modality.CT, volume=np.round(vol0).astype(np.int16),

@@ -5629,7 +5629,9 @@ class MainWindow(QMainWindow):
         then on to the ostium) and registered in the tree as the role
         「LM」 (CoronaryTreeWindow.install_lm_line). The result dict, or
         None (no line: a note says to draw it with Draw Line; the LMend
-        stays)."""
+        stays). Every attempt — made or not, and why — is appended to
+        LM_log.json in the CPR folder (user 2026-12-18: a failed LM on Mac
+        left no trace)."""
         import numpy as np
 
         from multi_dicomviewer.core.coronary_seedtrace import trace_lm
@@ -5640,17 +5642,22 @@ class MainWindow(QMainWindow):
         ao = viewer._coro_ao_root() if hasattr(viewer, "_coro_ao_root") \
             else None
 
-        def why(reason):                         # never silent (12-17, Mac)
+        rec = self._lm_log_rec(lm_end, ao)
+
+        def why(reason, code, folder=None):      # never silent (12-17, Mac)
+            rec.update(result=code)
+            self._lm_log_write(folder if folder is not None
+                               else self._viewer_next_dir(viewer), rec)
             show_result(self, t("LM を自動で作れませんでした（{r}）。LMend は"
                                 "そのままです。", r=reason), ok=False)
             return None
         if vol is None or dims is None or lm_end is None:
-            return why(t("CT の画像がありません"))
+            return why(t("CT の画像がありません"), "no-ct")
         if ao is None:
-            return why(t("AoRoute点がありません"))
+            return why(t("AoRoute点がありません"), "no-aoroute")
         w = self._open_coronary_tree()
         if w is None:
-            return why(t("Coronary Tree を開けませんでした"))
+            return why(t("Coronary Tree を開けませんでした"), "no-tree")
         pane = self._pane_of_viewer(viewer)
         uid = (pane.shown_series_uid() or "") if pane is not None else ""
         series = (viewer._lv_series_meta()
@@ -5665,7 +5672,8 @@ class MainWindow(QMainWindow):
         if not base and hasattr(viewer, "_cpr_next_pick_dir"):
             base = viewer._cpr_next_pick_dir()
         if not base:
-            return why(t("CPR線の保存先フォルダが選ばれていません"))
+            return why(t("CPR線の保存先フォルダが選ばれていません"),
+                       "no-folder", "")
         if hasattr(viewer, "_coro_lm_register"):
             viewer._coro_lm_register()           # the LMend for the tracer
         try:
@@ -5676,6 +5684,7 @@ class MainWindow(QMainWindow):
                 SeedTraceParams)
             cc = (bool(viewer._cc_on()) if hasattr(viewer, "_cc_on")
                   else True)                     # Center Correction (12-16)
+            rec["centre"] = cc
             with AutoTrackProgress(self, name=t("LM"), anchor=anchor) as pg:
                 res = trace_lm(vol, dims, np.asarray(lm_end, float),
                                np.asarray(ao, float),
@@ -5683,20 +5692,37 @@ class MainWindow(QMainWindow):
                                cancel=pg.cancelled)
         except Exception as exc:                         # noqa: BLE001
             traceback.print_exc()
+            rec.update(result="error", error=f"{type(exc).__name__}: {exc}",
+                       traceback=traceback.format_exc()[-4000:])
+            self._lm_log_write(base, rec)
             show_result(self, t("LM の自動作成でエラーが発生しました: {e}",
                                 e=f"{type(exc).__name__}: {exc}"), ok=False)
             return None
+        rec.update(stop=res.stop, trace=res.log)
         if res.ctrl is None:
+            rec["result"] = "no-line"
+            self._lm_log_write(base, rec)
             show_result(self, t("LM を自動で作れませんでした（LMend から大動脈"
                                 "まで内腔を追えませんでした）。LM は Draw Line で"
                                 "引いてください（LMend はそのままです）。"),
                         ok=False)
             return None
-        out = w.install_lm_line(res.ctrl, base, series=series,
-                                src_dir=src_dir)
+        L = float(np.sum(np.linalg.norm(np.diff(res.ctrl, axis=0), axis=1)))
+        rec.update(ctrl_mm=[[round(float(c), 2) for c in q]
+                            for q in res.ctrl], mm=round(L, 1))
+        try:
+            out = w.install_lm_line(res.ctrl, base, series=series,
+                                    src_dir=src_dir)
+        except Exception as exc:                         # noqa: BLE001
+            rec.update(result="error", error=f"{type(exc).__name__}: {exc}",
+                       traceback=traceback.format_exc()[-4000:])
+            self._lm_log_write(base, rec)
+            raise
+        rec.update(result="ok", file=os.path.basename(
+            str(out.get("path") or "")), demoted=len(out.get("demoted") or []))
+        self._lm_log_write(base, rec)
         self.coronary_overlay_refresh()
         self.refresh_ct_mode_bars()
-        L = float(np.sum(np.linalg.norm(np.diff(res.ctrl, axis=0), axis=1)))
         msg = t("LM を作成し、役割「LM」で登録しました（{mm:.1f} mm）。",
                 mm=L)
         if out.get("demoted"):
@@ -5714,6 +5740,58 @@ class MainWindow(QMainWindow):
         except Exception:                                # noqa: BLE001
             pass
         return out
+
+    LM_LOG_NAME = "LM_log.json"
+    LM_LOG_MAX = 30                              # attempts kept
+
+    @staticmethod
+    def _lm_log_rec(lm_end, ao) -> dict:
+        """One LM attempt's record (no patient data)."""
+        from datetime import datetime
+
+        from multi_dicomviewer import __version__
+
+        def r3(p):
+            if p is None:
+                return None
+            try:
+                return [round(float(c), 2) for c in p]
+            except Exception:                            # noqa: BLE001
+                return None
+        return {"saved": datetime.now().isoformat(timespec="seconds"),
+                "app": __version__, "platform": sys.platform,
+                "lm_end_mm": r3(lm_end), "ao_root_mm": r3(ao),
+                "result": ""}
+
+    @classmethod
+    def _lm_log_write(cls, folder, rec) -> str:
+        """*rec* appended to LM_log.json in *folder* ("" → not written;
+        the last LM_LOG_MAX attempts kept). Returns its path or ""."""
+        import json
+        if not folder:
+            return ""
+        p = os.path.join(folder, cls.LM_LOG_NAME)
+        try:
+            os.makedirs(folder, exist_ok=True)
+            d = {}
+            if os.path.isfile(p):
+                try:
+                    with open(p, encoding="utf-8") as f:
+                        d = json.load(f)
+                except (OSError, ValueError):
+                    d = {}
+            runs = list(d.get("runs") or []) if isinstance(d, dict) else []
+            runs.append(rec)
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump({"format": "MDV-LM-log", "version": 1,
+                           "runs": runs[-cls.LM_LOG_MAX:]}, f,
+                          ensure_ascii=False, indent=1,
+                          default=lambda o: o.tolist()
+                          if hasattr(o, "tolist") else str(o))
+            return p
+        except Exception:                                # noqa: BLE001
+            traceback.print_exc()
+            return ""
 
     def coronary_batch_extend(self, viewer, mode: str = "one"):
         """「自動延長」 (mode "one", the button under the images) / 「一括自動延長」
