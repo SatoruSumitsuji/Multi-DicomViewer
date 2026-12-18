@@ -5306,10 +5306,24 @@ class CoronaryTreeWindow(SnapDock):
         the end farther from the LMend) and — when the line passes within
         *join_mm* of the LMend *LM* — cut there (a run on into the LAD /
         LCX dropped) and ended ON the LMend (its last point within *tol*
-        replaced)."""
+        replaced). No point is left level with or past the LMend
+        (coronary_seedtrace.end_on_lmend)."""
         c = np.asarray(ctrl, float).reshape(-1, 3)
         if len(c) < 2:
             return c
+        if LM is not None:
+            from multi_dicomviewer.core.coronary_seedtrace import \
+                end_on_lmend
+            out = CoronaryTreeWindow._lm_to_lmend(c, LM, ao, join_mm, tol)
+            if len(out) >= 2 and np.allclose(out[-1], LM):
+                out = end_on_lmend(out, LM, ao)
+                if len(out) < 2:
+                    return np.asarray(ctrl, float).reshape(-1, 3)
+            return out
+        return CoronaryTreeWindow._lm_to_lmend(c, LM, ao, join_mm, tol)
+
+    @staticmethod
+    def _lm_to_lmend(c, LM, ao, join_mm, tol):
         A = None if ao is None else np.asarray(ao, float).reshape(3)
         if LM is None:
             if A is not None and (float(np.linalg.norm(c[-1] - A))

@@ -2646,5 +2646,6 @@
   "長軸の計測をすべて削除": "Eliminar todas las mediciones del eje largo",
   "長軸の計測：引き抜き速度が分からないため、横方向はフレーム数で表示します（右クリック →「引き抜き速度を設定…」）": "Medición del eje largo: no se conoce la velocidad de retirada, por lo que la longitud a lo largo se muestra en fotogramas (clic derecho → «Establecer velocidad de retirada…»)",
   "引き抜き速度 (mm/s)（フレームレート {f:.1f} fps）": "Velocidad de retirada (mm/s) (frecuencia {f:.1f} fps)",
-  "フレーム間隔 (mm/frame)（フレームレートが分かりません）": "Separación entre fotogramas (mm/fotograma) (frecuencia desconocida)"
+  "フレーム間隔 (mm/frame)（フレームレートが分かりません）": "Separación entre fotogramas (mm/fotograma) (frecuencia desconocida)",
+  "ドラッグで画像を移動します": "Arrastre para mover la imagen"
 }

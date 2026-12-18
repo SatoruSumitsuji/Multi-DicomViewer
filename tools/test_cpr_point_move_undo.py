@@ -15,6 +15,10 @@ import tempfile
 HOME = tempfile.mkdtemp(prefix="mdv_cpr_pmu_")
 os.environ["HOME"] = HOME
 os.environ["USERPROFILE"] = HOME
+# VTK needs the real platform on Windows (offscreen: segfault)
+os.environ["QT_QPA_PLATFORM"] = ("windows" if sys.platform == "win32"
+                                 else os.environ.get("QT_QPA_PLATFORM",
+                                                     "offscreen"))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np  # noqa: E402

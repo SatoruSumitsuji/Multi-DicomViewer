@@ -1008,7 +1008,50 @@ def trace_lm(vol, dims, lm_end, ao_root, prm: SeedTraceParams | None = None,
     out = np.asarray(pts, float)
     if prm.centre:
         out = recentre_line(vol, dims, out, keep=keep, log=lg)
-    return LmTraceResult(out[::-1].copy(), res.stop, lg)
+    n0 = len(out)
+    out = end_on_lmend(out[::-1], P, A)
+    if len(out) < n0:
+        lg.append({"event": "past the LMend dropped",
+                   "points": int(n0 - len(out))})
+    if len(out) < 2:
+        return LmTraceResult(None, res.stop or "lumen", lg)
+    return LmTraceResult(out, res.stop, lg)
+
+
+def end_on_lmend(pts, lm_end, ao=None, margin: float = 1.0):
+    """An LM line (aortic end first) ended ON the LMend (user 2026-12-18:
+    the auto LM's distal end ran on past the LMend): its last point IS the
+    LMend, and every other point must lie at least *margin* mm before it
+    — on the aorta's side, first along the direction to *ao* (the
+    AoRoute点), then along the line's own course into the LMend (from the
+    point ≥ 5 mm back) — a point level with or past the LMend (a hook
+    into the LAD / LCX, a centring that slid over the carina) is dropped.
+    Returns (N, 3)."""
+    Q = np.asarray(pts, float).reshape(-1, 3)
+    P = np.asarray(lm_end, float).reshape(3)
+    if len(Q) == 0:
+        return P[None].copy()
+    Q = Q.copy()
+    Q[-1] = P
+
+    def keep_before(Q, d):
+        n = float(np.linalg.norm(d))
+        if n < 1e-6:
+            return Q
+        d = d / n
+        ok = [i for i in range(len(Q) - 1)
+              if float((Q[i] - P) @ d) >= margin]
+        return np.vstack([Q[ok], P[None]]) if ok else P[None].copy()
+
+    if ao is not None:
+        Q = keep_before(Q, np.asarray(ao, float).reshape(3) - P)
+    back = [i for i in range(len(Q) - 1)
+            if float(np.linalg.norm(Q[i] - P)) >= 5.0]
+    if back:
+        Q = keep_before(Q, Q[back[-1]] - P)
+    elif len(Q) > 1:
+        Q = keep_before(Q, Q[0] - P)
+    return Q
 
 
 def recentre_line(vol, dims, pts, keep=(), passes: int = 2, log=None):

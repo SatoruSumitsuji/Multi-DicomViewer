@@ -187,6 +187,14 @@ class _CoregPane:
         self.zoom_btn.clicked.connect(
             lambda: self.owner._set_drag_mode(
                 "zoom" if self.zoom_btn.isChecked() else "rotate"))
+        # Move (user 2026-12-18): a drag moves the image (Zoom・Move・WL).
+        self.move_btn = QPushButton(t("Move"))
+        self.move_btn.setCheckable(True)
+        self.move_btn.setToolTip(t("ドラッグで画像を移動します"))
+        self.move_btn.setVisible(False)
+        self.move_btn.clicked.connect(
+            lambda: self.owner._set_drag_mode(
+                "move" if self.move_btn.isChecked() else "rotate"))
         self.wl_btn = QPushButton(t("WL"))
         self.wl_btn.setCheckable(True)
         self.wl_btn.setToolTip(t("Drag to change window/level (W)"))
@@ -206,6 +214,7 @@ class _CoregPane:
         self.nav.addWidget(self.master_radio)
         self.nav.addWidget(self.reverse_btn)
         self.nav.addWidget(self.zoom_btn)
+        self.nav.addWidget(self.move_btn)
         self.nav.addWidget(self.wl_btn)
         self.nav.addWidget(self.excl_btn)
         self.nav.addStretch(1)
@@ -222,6 +231,12 @@ class _CoregPane:
             t("Reverse the play/scroll order (distal↔proximal)"))
         self.excl_btn.setText(t("Exclude"))
         self.excl_btn.setToolTip(t(_EXCL_TIP))
+        self.zoom_btn.setText(t("Zoom"))
+        self.zoom_btn.setToolTip(t("Drag to zoom the image (Z)"))
+        self.move_btn.setText(t("Move"))
+        self.move_btn.setToolTip(t("ドラッグで画像を移動します"))
+        self.wl_btn.setText(t("WL"))
+        self.wl_btn.setToolTip(t("Drag to change window/level (W)"))
 
     #: Red outline while 除外 is on (outline, not a filled face — readable).
     _EXCL_ON_CSS = ("QPushButton { border:2px solid #d03030; border-radius:4px;"
@@ -294,11 +309,14 @@ class _CoregPane:
         # angio alike (an angio pane can't spin, but a drag can still zoom or
         # window it). The buttons sit in the nav row, i.e. below the seekbar.
         self.zoom_btn.setVisible(True)
+        self.move_btn.setVisible(True)
         self.wl_btn.setVisible(True)
-        # Angio panes carry the MultiReg overlay; IVUS panes do not but get
-        # MultiSync-style drag-to-rotate of the cross-section.
+        # Angio panes carry the MultiReg overlay; IVUS panes do not. Every
+        # pane turns with a drag (user 2026-12-18: the angio too) — on an
+        # angio its overlay (guide, markers) turns with the image.
         self.canvas.set_coreg_visible(not self.is_ivus)
-        self.canvas.set_free_rotation_enabled(self.is_ivus)
+        self.canvas.set_free_rotation_enabled(True)
+        self.canvas.set_rotate_overlays(not self.is_ivus)
         # Carry the source IVUS's display rotation (angio panes don't rotate).
         # Landmark 按分 later overrides it, but the initial view matches.
         if self.is_ivus and rotation:
@@ -339,9 +357,12 @@ class _CoregPane:
         self._reversed = False
         self.reverse_btn.setVisible(False)
         self.zoom_btn.setVisible(True)
+        self.move_btn.setVisible(True)
         self.wl_btn.setVisible(True)
         self.canvas.set_coreg_visible(True)
-        self.canvas.set_free_rotation_enabled(False)
+        # turns with a drag too (user 2026-12-18), its guide with it
+        self.canvas.set_free_rotation_enabled(True)
+        self.canvas.set_rotate_overlays(True)
         self.title.setText(spec.get("label", "CT long-axis"))
         self.cur = 0
         self.slider.blockSignals(True)
@@ -370,10 +391,12 @@ class _CoregPane:
         self._reversed = False
         self.reverse_btn.setVisible(True)         # flip the synthetic pull-back
         self.reverse_btn.setChecked(False)
-        self.zoom_btn.setVisible(True)            # Zoom / WL drag modes
+        self.zoom_btn.setVisible(True)            # Zoom / Move / WL drag modes
+        self.move_btn.setVisible(True)
         self.wl_btn.setVisible(True)
         self.canvas.set_coreg_visible(False)      # no guide overlay
         self.canvas.set_free_rotation_enabled(True)   # rotation 按分, IVUS-style
+        self.canvas.set_rotate_overlays(False)
         self.title.setText(spec.get("label", "CT short-axis"))
         start = max(0, min(int(spec.get("start", 0)), self.total - 1))
         self.cur = start
@@ -545,10 +568,12 @@ class CoregWindow(QMainWindow):
         and sync the Zoom/WL button states. Applies to IVUS and angio panes
         alike; rotate only actually spins the IVUS-like ones (angio has no
         free rotation), but zoom / wl work everywhere."""
-        self._drag_mode = mode if mode in ("rotate", "zoom", "wl") else "rotate"
+        self._drag_mode = (mode if mode in ("rotate", "zoom", "move", "wl")
+                           else "rotate")
         for p in self.panes:
             p.canvas.set_drag_mode(self._drag_mode)
             p.zoom_btn.setChecked(self._drag_mode == "zoom")
+            p.move_btn.setChecked(self._drag_mode == "move")
             p.wl_btn.setChecked(self._drag_mode == "wl")
 
     def _toggle_drag_mode(self, mode: str) -> None:
@@ -1723,7 +1748,7 @@ class CoregWindow(QMainWindow):
             except (TypeError, ValueError):
                 pass
             p.show_frame(int(pd.get("frame", p.cur)))
-            if p.is_ivus and pd.get("rotation") is not None:
+            if pd.get("rotation") is not None:     # (the angio's too)
                 p.canvas.set_free_rotation(float(pd["rotation"]))
         master = data.get("master")
         if isinstance(master, int) and master in mapping:

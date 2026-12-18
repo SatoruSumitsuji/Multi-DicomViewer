@@ -1408,5 +1408,6 @@
   "長軸の計測をすべて削除": "Delete all long-axis measurements",
   "長軸の計測：引き抜き速度が分からないため、横方向はフレーム数で表示します（右クリック →「引き抜き速度を設定…」）": "Long-axis measure: the pull-back speed is not known, so the length along is shown in frames (right-click → \"Set pull-back speed…\")",
   "引き抜き速度 (mm/s)（フレームレート {f:.1f} fps）": "Pull-back speed (mm/s) (frame rate {f:.1f} fps)",
-  "フレーム間隔 (mm/frame)（フレームレートが分かりません）": "Frame spacing (mm/frame) (frame rate not known)"
+  "フレーム間隔 (mm/frame)（フレームレートが分かりません）": "Frame spacing (mm/frame) (frame rate not known)",
+  "ドラッグで画像を移動します": "Drag to move the image"
 }

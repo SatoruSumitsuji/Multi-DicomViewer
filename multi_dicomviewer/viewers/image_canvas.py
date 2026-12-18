@@ -393,8 +393,12 @@ class ImageCanvas(QWidget):
         self._free_rot_drag: float | None = None
         # When free-drag is enabled (IVUS-like panes), the drag can Rotate
         # (default), Zoom, or adjust W/L — the CoReg window toggles this.
-        self._drag_mode: str = "rotate"             # "rotate" | "zoom" | "wl"
+        self._drag_mode: str = "rotate"   # "rotate" | "zoom" | "move" | "wl"
         self._manual_last: tuple[float, float] | None = None
+        # The overlays turn with the free rotation (MultiReg angio / CT
+        # long-axis panes, user 2026-12-18): image ↔ widget maps rotate
+        # about the image centre, so the guide, markers and clicks follow.
+        self._rot_overlays: bool = False
 
     # ---------------------------------------------------------------- public
     def set_hq_cine(self, on: bool) -> None:
@@ -698,13 +702,28 @@ class ImageCanvas(QWidget):
         y = (ch - dh) // 2 + int(round(self._pan[1]))
         return QRect(x, y, dw, dh)
 
+    def _ov_rot(self, r, x, y, sign):
+        """(x, y) widget px turned by ±the free rotation about the drawn
+        image's centre — only on a pane whose overlays turn with it."""
+        if not (self._rot_overlays and self._free_rot):
+            return x, y
+        a = math.radians(self._free_rot) * sign
+        c = r.center()
+        cx, cy = float(c.x()), float(c.y())   # as the image is painted
+        dx, dy = x - cx, y - cy
+        ca, sa = math.cos(a), math.sin(a)
+        return cx + ca * dx - sa * dy, cy + sa * dx + ca * dy
+
     def _widget_to_image(self, p: QPoint) -> tuple[float, float] | None:
         r = self._draw_rect()
-        if not r.isValid() or not r.contains(p):
+        if not r.isValid():
+            return None
+        px, py = self._ov_rot(r, p.x(), p.y(), -1)
+        if not r.contains(QPoint(int(round(px)), int(round(py)))):
             return None
         w, h = self._img_size
-        fx = (p.x() - r.x()) / r.width() * w
-        fy = (p.y() - r.y()) / r.height() * h
+        fx = (px - r.x()) / r.width() * w
+        fy = (py - r.y()) / r.height() * h
         return (fx, fy)
 
     def _widget_to_image_f(self, x: float, y: float) -> tuple[float, float]:
@@ -715,6 +734,7 @@ class ImageCanvas(QWidget):
         w, h = self._img_size
         if not r.isValid():
             return (0.0, 0.0)
+        x, y = self._ov_rot(r, x, y, -1)
         return ((x - r.x()) / r.width() * w, (y - r.y()) / r.height() * h)
 
     def _image_to_widget(self, pt: tuple[float, float]) -> QPoint:
@@ -726,8 +746,8 @@ class ImageCanvas(QWidget):
         w, h = self._img_size
         if not r.isValid():
             return (0.0, 0.0)
-        return (r.x() + pt[0] / w * r.width(),
-                r.y() + pt[1] / h * r.height())
+        return self._ov_rot(r, r.x() + pt[0] / w * r.width(),
+                            r.y() + pt[1] / h * r.height(), 1)
 
     # ----------------------------------------------------- IVUS centre helpers
     def _view_xform(self):
@@ -1724,6 +1744,13 @@ class ImageCanvas(QWidget):
         # the centre marker follows the image (raw_to_view) and the viewer
         # turns the cut line with it (free_rotation_dragged).
         if not self.meas_type:
+            if self._drag_mode == "move":
+                # Move (MultiReg, user 2026-12-18): an empty drag moves the
+                # image, as the middle button / Ctrl+drag does.
+                self._panning = True
+                self._pan_anchor = (sx, sy)
+                self.setCursor(Qt.CursorShape.ClosedHandCursor)
+                return
             if self._drag_mode in ("zoom", "wl"):
                 # Zoom / WL drag works on ANY pane (IVUS + angio), even where
                 # free rotation is disabled — an empty drag zooms or windows.
@@ -2063,9 +2090,10 @@ class ImageCanvas(QWidget):
         if not used_lanczos and allow_heavy:
             p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         if self._free_rot:
-            # Rotate the displayed image about the draw-rect centre (the
-            # overlays below stay unrotated, which is fine: free rotation is
-            # only enabled on the overlay-free IVUS panes).
+            # Rotate the displayed image about the draw-rect centre. The
+            # overlays below stay unrotated on the IVUS panes; on a pane
+            # with _rot_overlays (MultiReg angio / CT long axis) they turn
+            # with it through the image ↔ widget maps (_ov_rot).
             c = r.center()
             p.save()
             p.translate(c.x(), c.y())
@@ -2515,13 +2543,22 @@ class ImageCanvas(QWidget):
 
     def set_free_rotation_enabled(self, on: bool) -> None:
         """Enable MultiSync-style drag-to-rotate of the displayed image
-        (IVUS panes in the CoReg window)."""
+        (the panes of the CoReg window)."""
         self._free_rot_on = bool(on)
 
+    def set_rotate_overlays(self, on: bool) -> None:
+        """The overlays (guide, markers, measures) and the clicks turn with
+        the free rotation (MultiReg angio / CT long-axis panes)."""
+        on = bool(on)
+        if on != self._rot_overlays:
+            self._rot_overlays = on
+            self.update()
+
     def set_drag_mode(self, mode: str) -> None:
-        """What a free-drag does on an IVUS-like pane: 'rotate' (default),
-        'zoom', or 'wl' (window/level via the wl_dragged signal)."""
-        self._drag_mode = mode if mode in ("rotate", "zoom", "wl") else "rotate"
+        """What a free-drag does on a CoReg pane: 'rotate' (default),
+        'zoom', 'move' (pan) or 'wl' (window/level via wl_dragged)."""
+        self._drag_mode = (mode if mode in ("rotate", "zoom", "move", "wl")
+                           else "rotate")
         self._free_rot_drag = None
         self._manual_last = None
 

@@ -4742,7 +4742,26 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
     def _reset_pointer_state(self):
         """Clear stale drag/gesture flags and release any stuck Qt mouse grab —
         the recovery for a lost pointer-up that otherwise leaves the canvas
-        holding the grab, diverting clicks away from the toolbar buttons."""
+        holding the grab, diverting clicks away from the toolbar buttons.
+        A point drag that pointer-up would have ended is finished as the
+        release does — one Ctrl+Z step, the CPR line rebuilt (user
+        2026-12-18: a map-pane edit-point move could not be undone on the
+        Mac: the step was dropped here)."""
+        if not getattr(self, "_ptr_finishing", False):
+            self._ptr_finishing = True
+            try:
+                if (getattr(self, "_edit", None) is not None
+                        and getattr(self, "_meas_drag", False)
+                        and self._meas_on):
+                    self._measure_release()
+                if (getattr(self, "_cpr", None) is not None
+                        and getattr(self, "_cpr_drag", None) is not None):
+                    self._cpr_drag_end()
+            except Exception:                            # noqa: BLE001
+                import traceback
+                traceback.print_exc()
+            finally:
+                self._ptr_finishing = False
         self._drag_btn = None
         self._cross_grab = False
         self._tri_drag = None
