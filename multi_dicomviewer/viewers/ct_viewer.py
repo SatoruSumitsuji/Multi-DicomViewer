@@ -21448,26 +21448,16 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 self.window(), t("LV EF"),
                 t("No {p} border to save yet.").format(p=pas.capitalize()))
             return
-        # No valid volume yet → ask whether to save without it or compute first.
+        # No valid volume yet → Calc Vol first (computed + the red region
+        # shown), then the Save dialog — one click (user 2026-12-18: was a
+        # 「Volなし / Volあり」 question, or a Calc Vol click before Save).
         vol_key = "vol_endo_ml" if pas == "endo" else "vol_epi_ml"
         has_vol = bool(self._lv.get("vol_done")
                        and self._lv.get(vol_key) is not None)
         if not has_vol:
-            box = QMessageBox(self.window())
-            box.setWindowTitle(t("LV Volume"))
-            box.setIcon(QMessageBox.Icon.Question)
-            box.setText(t("Save without volume data?"))
-            b_no = box.addButton(t("Save without volume"),
-                                 QMessageBox.ButtonRole.AcceptRole)
-            b_yes = box.addButton(t("Calculate volume, then save"),
-                                  QMessageBox.ButtonRole.ActionRole)
-            box.addButton(QMessageBox.StandardButton.Cancel)
-            box.exec()
-            clicked = box.clickedButton()
-            if clicked is b_yes:
-                self._lv_compute_volume()      # runs CalcVol (blocks on its dialog)
-            elif clicked is not b_no:
-                return                         # Cancel / closed → abort the save
+            self._lv_compute_volume(quiet=True)   # (blocks on its progress)
+            if self._lv is None or self._lv.get("model") is not m:
+                return                            # left the LV mode meanwhile
         suffix = ".EndoLv.json" if pas == "endo" else ".EpiLv.json"
         d = self._lv_save_dir()
         fname = self._lv_default_stem() + suffix

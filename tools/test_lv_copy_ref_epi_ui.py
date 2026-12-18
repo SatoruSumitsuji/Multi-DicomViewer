@@ -336,6 +336,39 @@ def run(cls, tag):
           ((saved.get("series") or {}).get("series_uid") or "") != "1.2.3.ref"
           and "5" != (saved.get("series") or {}).get("series_number")
           and saved.get("epi_tent") is True)
+
+    # Save with no volume yet (user 2026-12-18): no 「Volなし / Volあり」
+    # question — Calc Vol runs (the volume + the red region shown), then the
+    # Save dialog: one click
+    if os.path.exists(SAVE_PATH):
+        os.remove(SAVE_PATH)
+    v._lv["vol_done"] = False
+    v._lv.pop("vol_epi_ml", None)
+    boxes, calls = [], []
+    _exec0 = QMessageBox.exec
+    QMessageBox.exec = lambda self: boxes.append(self.text()) or 0
+    _real = v._lv_compute_volume
+    v._lv_compute_volume = (lambda *a, **k:
+                            (calls.append(1), _real(*a, **k))[1])
+    try:
+        v._lv_save()
+        app.processEvents()
+    finally:
+        QMessageBox.exec = _exec0
+        del v._lv_compute_volume
+    saved = (json.loads(Path(SAVE_PATH).read_text(encoding="utf-8"))
+             if os.path.exists(SAVE_PATH) else {})
+    check(f"{tag}: Save, no volume yet → no question asked",
+          not any("Vol" in (b or "") or "volume" in (b or "")
+                  for b in boxes), boxes)
+    check(f"{tag}: … Calc Vol ran once, its result shown",
+          len(calls) == 1 and v._lv.get("vol_done")
+          and v._lv.get("vol_epi_ml") is not None, (calls, v._lv.get("vol_done")))
+    check(f"{tag}: … then saved, with the volume",
+          (saved.get("volume") or {}).get("epi_ml") is not None
+          and abs(float(saved["volume"]["epi_ml"])
+                  - float(v._lv["vol_epi_ml"])) < 1e-6,
+          str(saved.get("volume")))
     v.close()
     app.processEvents()
 

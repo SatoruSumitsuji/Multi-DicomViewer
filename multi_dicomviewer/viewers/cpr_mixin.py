@@ -757,7 +757,7 @@ class CPRMixin:
 
     def _cpr_show_resume_point(self) -> bool:
         """After SaveEdit: the short-axis on the remembered トレース再開
-        point (once). True when moved there."""
+        point (once), the long axis centred on it. True when moved there."""
         P = getattr(self, "_cpr_resume_show", None)
         self._cpr_resume_show = None
         c = getattr(self, "_cpr", None)
@@ -774,6 +774,9 @@ class CPRMixin:
             else:
                 return False
             self._cpr_sync_bar()
+            # the right long axis on it too — the green (selected) point at
+            # the image centre (user 2026-12-18: only the short axis moved)
+            self._cpr_center_map_on_current()
             self._refresh()
             return True
         except Exception:                                # noqa: BLE001
