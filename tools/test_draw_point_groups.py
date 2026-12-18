@@ -223,11 +223,11 @@ check("No-LM: Draw Point on without a note",
       len(INFO) == n_info and v._seed_on(), INFO[n_info:])
 
 # ---- the group buttons ----------------------------------------------------------
-check("Draw Point on: [LAD] [LCX] [RCA] shown right of it (never elided), "
-      "none chosen",
+check("Draw Point on: [LM] [LAD] [LCX] [RCA] shown right of it (never "
+      "elided), none chosen",
       all(b.isVisible() and not b.isChecked() for b in G.values())
       and [b.text() for b in G.values()]
-      == ["LAD", "LCX", "RCA"],
+      == ["LM", "LAD", "LCX", "RCA"],
       [(b.isVisible(), b.isChecked(), b.text(), b.width()) for b in G.values()])
 P1 = trunk[40]
 v.sync_center_on(P1)
@@ -244,13 +244,13 @@ n_box = len(LMBOX)
 v._seed_press("B", x1, y1)
 app.processEvents()
 check("no group chosen: a click sets no point", v._seed_pts_get() == [])
-check("… a warning window asks for LAD / LCX / RCA (its buttons + "
+check("… a warning window asks for LM / LAD / LCX / RCA (its buttons + "
       "キャンセル); キャンセル → still none (the click dropped)",
-      len(LMBOX) == n_box + 1 and "LAD / LCX / RCA" in LMBOX[-1]
+      len(LMBOX) == n_box + 1 and "LM / LAD / LCX / RCA" in LMBOX[-1]
       and v._seed_group_cur() is None and v._seed_pts_get() == []
       and getattr(v, "_seed_pending", None) is None, LMBOX[n_box:])
 check("… the window says the point becomes the group's first point",
-      t("LAD / LCX / RCA のどれかを選んでください。"
+      t("LM / LAD / LCX / RCA のどれかを選んでください。"
         "置いた点は、選んだグループの最初の点になります。") == LMBOX[-1],
       LMBOX[-1])
 PICK["text"] = "LCX"
@@ -353,10 +353,10 @@ check("… not on a hidden RCA point (the right-click goes on as before)",
       == "LAD")
 MENU["want"] = t("グループを {g} に変更", g="LCX")
 v._seed_menu("B", k, xa, ya)
-check("menu: LAD / LCX / RCA (its own greyed) + 「この点を削除」; → LCX: "
-      "the point now LCX and hidden",
-      MENU["seen"][-1][:3] == [t("グループを {g} に変更", g=g)
-                               for g in ("LAD", "LCX", "RCA")]
+check("menu: LM / LAD / LCX / RCA (its own greyed) + 「この点を削除」; → "
+      "LCX: the point now LCX and hidden",
+      MENU["seen"][-1][:4] == [t("グループを {g} に変更", g=g)
+                               for g in ("LM", "LAD", "LCX", "RCA")]
       and MENU["seen"][-1][-1] == t("この点を削除")
       and sorted(v._seed_grps_get()) == ["LAD", "LCX", "RCA"]
       and len(v._seed_mark_pts("B")) == 1, MENU["seen"][-1])

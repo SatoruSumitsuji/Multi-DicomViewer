@@ -191,12 +191,14 @@ finally:
     ea.refine_epi_short_axis = orig_refine
     ea.move_epi_section = orig_move
 
-# the instructions now say it is automatic (and are translated)
-for k in ("SAX 表示中は、長軸で Epi の点を動かす・追加・削除するたびに自動で"
-          "適用されます（このボタンは手動での再適用）。既定の 8 断面に加えて、"
-          "編集した点がある高さの断面も短軸スプライン補正の対象にするので、"
-          "手補正がそのまま反映されます（純幾何・HU 不使用）。"
-          "何度でも再適用できます。",):
+# the instructions say it is automatic while ON (user 2026-12-18: an ON /
+# OFF switch — tools/test_lv_sax_spline_switch.py) and are translated
+for k in ("オン（既定）：SAX 表示中は、長軸で Epi の点を動かす・追加・削除するたびに"
+          "自動で短軸スプライン補正します（既定の 8 断面に加えて、編集した点がある"
+          "高さの断面も対象にするので、手補正がそのまま反映されます。純幾何・HU 不使用）。"
+          "オフ：自動では補正しません。オフのときに1断面だけ補正するには、左の長軸画像を"
+          "右クリックして「この断面だけスプライン補正」を選びます。オンに戻すと、その場で"
+          "1回補正します。",):
     from multi_dicomviewer import i18n
     i18n.set_language("en") if hasattr(i18n, "set_language") else None
     check("the button's help text is translated", t(k) != k, t(k)[:60])

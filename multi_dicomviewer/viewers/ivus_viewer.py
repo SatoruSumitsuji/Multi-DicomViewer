@@ -36,7 +36,7 @@ from multi_dicomviewer.core.image_export import export_image_as, safe_basename
 from multi_dicomviewer.core.settings import load_ivus_color, save_ivus_color
 from multi_dicomviewer.i18n import t
 from multi_dicomviewer.viewers.long_axis_canvas import (
-    LongAxisCanvas, build_long_axis,
+    LongAxisCanvas, build_long_axis, pullback_mm_per_frame,
 )
 from multi_dicomviewer.viewers.xa_viewer import (
     XAViewer, _AutoHideLabel, _Prefetcher, apply_window,
@@ -261,6 +261,14 @@ class IVUSViewer(XAViewer):
         self.long_axis.export_requested.connect(self._on_export_long_axis)
         # Right-click on a long-axis keyframe ▼/▲ → remove that manual centre.
         self.long_axis.keyframe_remove.connect(self._on_la_keyframe_remove)
+        # Long-axis measure (user 2026-12-18): the Line / Polyline tool works
+        # on the strip too; mm along the pull-back from the DICOM pull-back
+        # rate, or the speed the user sets (per series, this session).
+        self._la_pitch_user: dict[str, float] = {}
+        self._la_spacing = None
+        self._la_fps = 0.0
+        self.long_axis.pitch_requested.connect(self._on_la_pitch_requested)
+        self.long_axis.measures_changed.connect(self._update_hideall_btn)
         # Hook the cross-section canvases for the rotation-centre marker.
         # Also enable CoSync-style free drag-rotation of the cross-section: an
         # empty left-drag on the image body spins it about the centre (lowest
@@ -574,6 +582,11 @@ class IVUSViewer(XAViewer):
     # =========================================================== plumbing
     def load_series(self, loaded, title: str) -> None:
         super().load_series(loaded, title)
+        # Long-axis measure: a new series → its own scales, no measures yet.
+        self._la_spacing = getattr(loaded, "spacing_mm", None)
+        self._la_fps = float(getattr(loaded, "cine_fps", 0.0) or 0.0)
+        self.long_axis.clear_measures()
+        self._la_apply_calibration()
         # Build per-plane center arrays — default = image centre, which
         # is the catheter centre on a calibrated IVUS frame.
         self._la_centers = []
@@ -1179,6 +1192,81 @@ class IVUSViewer(XAViewer):
         current frame), so removing a point on the strip behaves exactly
         like removing it on the cross-section's red centre marker."""
         self._on_center_reset(scope, frame)
+
+    # ------------------------------------------- long-axis measure (12-18)
+    def _la_mm_per_frame(self):
+        """mm per frame along the pull-back: the speed the user set for this
+        series, else the DICOM header's (pullback_mm_per_frame), else None."""
+        uid = getattr(self, "_loaded_uid", "") or ""
+        if uid in self._la_pitch_user:
+            return self._la_pitch_user[uid]
+        return pullback_mm_per_frame(getattr(self, "_header", None),
+                                     self._la_fps)
+
+    def _la_apply_calibration(self) -> None:
+        sp = self._la_spacing
+        mm_row = None
+        if sp:
+            try:
+                mm_row = 0.5 * (float(sp[0]) + float(sp[1]))
+            except (TypeError, ValueError, IndexError):
+                mm_row = None
+        self.long_axis.set_calibration(self._la_mm_per_frame(), mm_row)
+
+    def _on_la_pitch_requested(self) -> None:
+        """The strip's 「引き抜き速度を設定…」: the pull-back speed in mm/s
+        (with the series' frame rate), or the mm per frame when the frame
+        rate is not known."""
+        from PyQt6.QtWidgets import QInputDialog
+        cur = self._la_mm_per_frame()
+        fps = float(self._la_fps or 0.0)
+        title = t("引き抜き速度を設定")
+        if fps > 0:
+            v, ok = QInputDialog.getDouble(
+                self, title,
+                t("引き抜き速度 (mm/s)（フレームレート {f:.1f} fps）", f=fps),
+                (cur * fps) if cur else 0.5, 0.01, 100.0, 2)
+            mpf = (v / fps) if ok and v > 0 else None
+        else:
+            v, ok = QInputDialog.getDouble(
+                self, title,
+                t("フレーム間隔 (mm/frame)（フレームレートが分かりません）"),
+                cur if cur else 0.1, 0.0001, 10.0, 4)
+            mpf = v if ok and v > 0 else None
+        if mpf is None:
+            return
+        self._la_pitch_user[getattr(self, "_loaded_uid", "") or ""] = mpf
+        self._la_apply_calibration()
+
+    def _set_measure_type(self, key: str):
+        super()._set_measure_type(key)
+        self.long_axis.set_measure_type(key)     # Line / Polyline on the strip
+
+    def _toggle_measure(self):
+        super()._toggle_measure()
+        if not self._meas_btn.isChecked():
+            self.long_axis.set_measure_type("")
+
+    def _clear_measurements(self):
+        super()._clear_measurements()
+        la = getattr(self, "long_axis", None)
+        if la is not None:
+            la.clear_measures()
+        self._update_hideall_btn()
+
+    def _toggle_hide_all(self):
+        super()._toggle_hide_all()
+        la = getattr(self, "long_axis", None)
+        if la is not None:
+            la.set_measures_hidden(getattr(self.canvas, "_results_hidden",
+                                           False))
+
+    def _update_hideall_btn(self):
+        super()._update_hideall_btn()
+        btn = getattr(self, "_hideall_btn", None)
+        la = getattr(self, "long_axis", None)
+        if btn is not None and la is not None and la.measures:
+            btn.setEnabled(True)
 
     def _on_export_long_axis(self, fmt_key) -> None:
         """Right-click export on the long-axis strip. Still image (PNG/JPEG/

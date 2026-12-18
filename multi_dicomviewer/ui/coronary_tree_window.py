@@ -3946,6 +3946,18 @@ class CoronaryTreeWindow(SnapDock):
         box.exec()
         ch = box.clickedButton()
         if ch is b_calc:
+            # This target's colour off first (user 2026-12-18: the old
+            # territory stayed tinted while the new one was computed — なし,
+            # then the new colour once it is ready). The marker stays.
+            was_hidden = bool(self._targets[i].get("hidden"))
+            if not was_hidden:
+                self._targets[i]["hidden"] = True
+                try:
+                    self._push_territory()
+                    from PyQt6.QtWidgets import QApplication
+                    QApplication.processEvents()
+                finally:
+                    self._targets[i]["hidden"] = False
             # Recompute the territory at the new point, THEN redraw (behind a busy
             # window) — only now, after the user asked for it.
             _mask, ml = self._territory.territory(vid, idx)
@@ -5155,7 +5167,11 @@ class CoronaryTreeWindow(SnapDock):
         seed_group (all its points of one group, else なし). *lm_end*: the
         LMend — an LAD / LCX line ending on it (within LM_JOIN_MM, then
         begun ON it) gets the role (and name) LAD / LCX (user 2026-12-15),
-        when no line has it yet.
+        when no line has it yet. A line of the group LM (user 2026-12-18:
+        the LM drawn by hand when the auto LM could not be made) gets the
+        role LM — its aorta end first, ended ON the LMend (lm_to_lmend) —
+        and a line with the role LM from before goes back to 枝 (as
+        install_lm_line).
         {"lines", "paths", "vids", "roles"}."""
         b = self._bundle()
         if series:
@@ -5168,13 +5184,26 @@ class CoronaryTreeWindow(SnapDock):
         LM = (None if lm_end is None
               else np.asarray(lm_end, float).reshape(3))
         taken = {getattr(v, "role", "") for v in tree.vessels.values()}
+        lm_old = [vid for vid, v in tree.vessels.items()
+                  if getattr(v, "role", "") == "LM"]
+        lm_done = False
+        ao = getattr(tree, "ao_root", None)
         for ln in lines or []:
             ctrl = np.asarray(getattr(ln, "ctrl", ln), float).reshape(-1, 3)
             if len(ctrl) < 2:
                 continue
             grp = self.seed_line_group(ln, groups)
             role = ""
-            if LM is not None and grp in ("LAD", "LCX") \
+            if grp == "LM" and not lm_done:
+                ctrl = self.lm_to_lmend(ctrl, LM, ao, self.LM_JOIN_MM,
+                                        self.LM_END_MM)
+                role = "LM"
+                lm_done = True
+                for ov in lm_old:                # the old LM → 枝 (kept)
+                    if ov in tree.vessels:
+                        tree.set_role(ov, "branch")
+                        out.setdefault("demoted", []).append(ov)
+            elif LM is not None and grp in ("LAD", "LCX") \
                     and grp not in taken:
                 d0 = float(np.linalg.norm(ctrl[0] - LM))
                 d1 = float(np.linalg.norm(ctrl[-1] - LM))
@@ -5268,6 +5297,60 @@ class CoronaryTreeWindow(SnapDock):
         self.treeChanged.emit()
         self._push_overlay()
         return out
+
+    @staticmethod
+    def lm_to_lmend(ctrl, LM=None, ao=None, join_mm: float = 5.0,
+                    tol: float = 1.0):
+        """A Draw Point line of the group LM as the LM (user 2026-12-18):
+        the aorta end first (the end nearer *ao*, the AoRoute点; without it
+        the end farther from the LMend) and — when the line passes within
+        *join_mm* of the LMend *LM* — cut there (a run on into the LAD /
+        LCX dropped) and ended ON the LMend (its last point within *tol*
+        replaced)."""
+        c = np.asarray(ctrl, float).reshape(-1, 3)
+        if len(c) < 2:
+            return c
+        A = None if ao is None else np.asarray(ao, float).reshape(3)
+        if LM is None:
+            if A is not None and (float(np.linalg.norm(c[-1] - A))
+                                  < float(np.linalg.norm(c[0] - A))):
+                c = c[::-1].copy()
+            return c
+        LM = np.asarray(LM, float).reshape(3)
+        best = None
+        for j in range(len(c) - 1):              # nearest spot on the line
+            a, b = c[j], c[j + 1]
+            ab = b - a
+            L2 = float(ab @ ab)
+            u = 0.0 if L2 <= 0 else max(0.0, min(1.0, float((LM - a) @ ab)
+                                                 / L2))
+            Q = a + u * ab
+            d = float(np.linalg.norm(LM - Q))
+            if best is None or d < best[0]:
+                best = (d, j, Q)
+        d, j, Q = best
+        if d > join_mm:                          # not at the LMend: as it is
+            if float(np.linalg.norm(c[0] - LM)) < float(np.linalg.norm(
+                    c[-1] - LM)):
+                c = c[::-1].copy()
+            return c
+        head = [p for p in c[:j + 1]] + [Q]      # c[0] … the LMend spot
+        tail = [p for p in c[j + 1:]][::-1] + [Q]  # c[-1] … the LMend spot
+
+        def _arc(ps):
+            return sum(float(np.linalg.norm(ps[i + 1] - ps[i]))
+                       for i in range(len(ps) - 1))
+
+        if A is not None:
+            keep = head if (float(np.linalg.norm(head[0] - A))
+                            <= float(np.linalg.norm(tail[0] - A))) else tail
+        else:
+            keep = head if _arc(head) >= _arc(tail) else tail
+        pts = [p for p in keep[:-1]
+               if float(np.linalg.norm(p - LM)) > tol] + [LM]
+        if len(pts) < 2:
+            return c
+        return np.asarray(pts, float)
 
     @staticmethod
     def start_on_lm(ctrl, LM, tol: float = 1.0):

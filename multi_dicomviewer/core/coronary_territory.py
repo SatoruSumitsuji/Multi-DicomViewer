@@ -55,7 +55,7 @@ def normalize_role(role):
 
 
 #: Draw Point groups (user 2026-12-13); "" = なし
-SEED_GROUPS = ("LAD", "LCX", "RCA")
+SEED_GROUPS = ("LM", "LAD", "LCX", "RCA")     # (+ LM: user 2026-12-18)
 
 
 def seed_group_of(val) -> str:

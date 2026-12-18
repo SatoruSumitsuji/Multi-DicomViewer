@@ -7325,8 +7325,11 @@ class CPRMixin:
     # one chosen with the buttons right of Draw Point (none at first, one
     # at a time); only the chosen group's points are shown (and grabbed);
     # Ctrl+Z / Ctrl+Y undo / redo within the chosen group.
-    _SEED_GROUPS = ("LAD", "LCX", "RCA")
-    _SEED_GRP_RGB = {"LAD": (111, 168, 220), "LCX": (191, 144, 0),
+    # (user 2026-12-18) + LM: when the auto LM could not be made, the LM's
+    # CPR line is drawn by hand — its line gets the role LM
+    _SEED_GROUPS = ("LM", "LAD", "LCX", "RCA")
+    _SEED_GRP_RGB = {"LM": (229, 57, 53),
+                     "LAD": (111, 168, 220), "LCX": (191, 144, 0),
                      "RCA": (147, 196, 125)}     # = the tree's ROOT_COLORS
 
     def _seed_grps_get(self) -> list:
@@ -7621,7 +7624,7 @@ class CPRMixin:
             return
         from PyQt6.QtWidgets import QMessageBox
         box = QMessageBox(QMessageBox.Icon.Warning, t("Draw Point"),
-                          t("LAD / LCX / RCA のどれかを選んでください。"
+                          t("LM / LAD / LCX / RCA のどれかを選んでください。"
                             "置いた点は、選んだグループの最初の点になります。"),
                           QMessageBox.StandardButton.NoButton, self.window())
         btns = {box.addButton(g, QMessageBox.ButtonRole.ActionRole): g
@@ -7652,18 +7655,18 @@ class CPRMixin:
             return
         if g is None:
             self._seed_hint(t(
-                "Draw Line/Point：LAD / LCX / RCA のどれかを選んでから、冠動脈の"
+                "Draw Line/Point：LM / LAD / LCX / RCA のどれかを選んでから、冠動脈の"
                 "上をクリックして点を置いてください（Shift+クリックで一連の点を"
                 "始め、右クリックで確定・ドラッグで移動・Ctrl+Z で取り消し）。"
                 "置き終わったら Draw Line/Point をもう一度押します。"))
             return
         n = {x: len(self._seed_grp_pts(x)) for x in self._SEED_GROUPS}
         self._seed_hint(t(
-            "Draw Line/Point：{g} {n} 点（LAD {a}・LCX {b}・RCA {c}。Shift+"
+            "Draw Line/Point：{g} {n} 点（LM {d}・LAD {a}・LCX {b}・RCA {c}。Shift+"
             "クリックで一連の点を始め、右クリックで確定。選んでいないグループの"
             "点は非表示。"
             "終わったら Draw Line/Point をもう一度押してください）",
-            g=g, n=n[g], a=n["LAD"], b=n["LCX"], c=n["RCA"]))
+            g=g, n=n[g], a=n["LAD"], b=n["LCX"], c=n["RCA"], d=n["LM"]))
 
     def _seed_lm_ok(self) -> bool:
         """Draw Point starts once the LMend is set or 「No-LM」 chosen (user
@@ -7688,7 +7691,7 @@ class CPRMixin:
         b = FitButton(t("Draw Line/Point"))
         b.setCheckable(True)
         b.setHelpToolTip(t(
-            "Draw Line/Point：右の LAD / LCX / RCA でグループを選び、冠動脈の"
+            "Draw Line/Point：右の LM / LAD / LCX / RCA でグループを選び、冠動脈の"
             "上をクリックして点を置きます。1点だけのクリックは、その点から内腔"
             "中心線を両方向に延ばします。Shift+クリックで「一連の点」を始め、"
             "同じ画像の上で続けてクリックして右クリックで確定します。点を通る"
@@ -7702,12 +7705,13 @@ class CPRMixin:
             "グループ変更・削除、Ctrl+Z で取り消し。置き終わったらもう一度"
             "押すと確認が出て、Yes で置いた順に計算します（既存の中心線・"
             "大動脈・急に太くなる所・LMend で停止）。LMend で止まった LAD・"
-            "LCX の線は役割 LAD・LCX で登録され、計算のあと自動で「接続」まで"
+            "LCX の線は役割 LAD・LCX、LM グループの線は役割 LM で登録され、"
+            "計算のあと自動で「接続」まで"
             "行います"))
         b.clicked.connect(lambda _=False: self._seed_btn_clicked())
         row.addWidget(b)
         self._cpr_pt_btn = b
-        # [LAD] [LCX] [RCA] right of it, shown while Draw Point is on
+        # [LM] [LAD] [LCX] [RCA] right of it, shown while Draw Point is on
         from PyQt6.QtWidgets import QButtonGroup
         self._seed_grp_bg = QButtonGroup(self)
         self._seed_grp_bg.setExclusive(True)
@@ -7720,7 +7724,7 @@ class CPRMixin:
                 f"QPushButton:checked{{background:rgb({r},{gg},{bb});"
                 "color:black;font-weight:bold;}")
             gb.setHelpToolTip(t(
-                "Draw Point のグループ：選んだグループ（LAD / LCX / RCA）に点を"
+                "Draw Point のグループ：選んだグループ（LM / LAD / LCX / RCA）に点を"
                 "置きます。同時に選べるのは1つで、選んでいないグループの点は"
                 "表示しません"))
             # never elided (Mac squeezed them to 「L」「L」「R」)
@@ -9551,6 +9555,56 @@ class CPRMixin:
         self._cpr_sync_bar()
         self._refresh()
 
+    # ---- short-axis edit-point move: one Ctrl+Z step (user 2026-12-18: a
+    #      point moved on the short axis could not be undone) ----
+    def _cpr_drag_snap_once(self) -> None:
+        """Before the FIRST move of a short-axis edit-point drag (a grab, or
+        the click that jumps the point): the line's pane as it was, for the
+        undo step _cpr_drag_end records."""
+        c = getattr(self, "_cpr", None)
+        ci = getattr(self, "_cpr_drag", None)
+        if c is None or ci is None:
+            return
+        b = getattr(self, "_cpr_drag_before", None)
+        if b is not None and b[0] == ci and b[1] == c.get("src"):
+            return
+        try:
+            self._cpr_drag_before = (ci, c.get("src"),
+                                     self._meas_pane_snap(c.get("src")))
+        except Exception:                                # noqa: BLE001
+            self._cpr_drag_before = None
+
+    def _cpr_drag_record(self) -> None:
+        """The short-axis drag as one undo step — only when a point moved."""
+        b = getattr(self, "_cpr_drag_before", None)
+        self._cpr_drag_before = None
+        c = getattr(self, "_cpr", None)
+        if b is None or c is None or b[1] != c.get("src"):
+            return
+        _ci, pane, before = b
+        try:
+            now = self._meas_pane_snap(pane)
+        except Exception:                                # noqa: BLE001
+            return
+        def _same(a, b):
+            if len(a) != len(b):
+                return False
+            for ma, mb in zip(a, b):
+                pa, pb = ma.get("pts3d"), mb.get("pts3d")
+                if (pa is None) != (pb is None):
+                    return False
+                if pa is None:
+                    continue
+                pa = np.asarray(pa, float)
+                pb = np.asarray(pb, float)
+                if pa.shape != pb.shape or not np.allclose(pa, pb):
+                    return False
+            return True
+
+        if _same(now, before):
+            return                               # a click: nothing moved
+        self._meas_record(pane, before)
+
     # ---- marker-drag release (grab / move stay per-backend: coordinate + actor
     #      coupled) ----
     def _cpr_drag_end(self):
@@ -9568,6 +9622,7 @@ class CPRMixin:
                 self._cpr_man_set(m_, p3_[ci], True)
         except Exception:                                # noqa: BLE001
             pass
+        self._cpr_drag_record()                  # Ctrl+Z puts it back
         self._cpr_rebuild()
         idxs = self._cpr_ctrl_indices()
         if 0 <= ci < len(idxs):

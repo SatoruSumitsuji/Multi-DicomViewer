@@ -36,6 +36,7 @@ from PyQt6.QtCore import Qt, QRectF
 from PyQt6.QtGui import QColor, QImage, QKeySequence, QPainter, QShortcut
 from PyQt6.QtWidgets import (
     QApplication,
+    QBoxLayout,
     QButtonGroup,
     QCheckBox,
     QFileDialog,
@@ -554,10 +555,39 @@ class CoregWindow(QMainWindow):
         """Z / W: toggle into *mode*, or back to rotate if already in it."""
         self._set_drag_mode("rotate" if self._drag_mode == mode else mode)
 
+    #: The side panel's fixed width (px).
+    _PANEL_W = 300
+
+    def _io_row_fits(self) -> bool:
+        """Do 「Save MultiReg…」 and 「Load MultiReg…」 fit side by side in
+        the panel at their full text width (the style's own button size —
+        the Mac's buttons are wider than Windows' for the same text)?"""
+        avail = self._PANEL_W
+        for lay in (getattr(self, "_panel_lay", None),
+                    getattr(self, "_cbox_lay", None)):
+            if lay is not None:
+                m = lay.contentsMargins()
+                avail -= m.left() + m.right()
+        avail -= 8                               # the group box frame
+        sp = self._io_row.spacing()
+        need = (self._save_btn.sizeHint().width() + max(0, sp)
+                + self._load_btn.sizeHint().width())
+        return need <= avail
+
+    def _fit_io_row(self) -> None:
+        """Side by side when both fit, else one under the other — never a
+        clipped label (user 2026-12-18, Mac)."""
+        row = getattr(self, "_io_row", None)
+        if row is None:
+            return
+        row.setDirection(QBoxLayout.Direction.LeftToRight
+                         if self._io_row_fits()
+                         else QBoxLayout.Direction.TopToBottom)
+
     # ------------------------------------------------------------- build
     def _build_panel(self) -> QWidget:
         panel = QWidget()
-        panel.setFixedWidth(300)
+        panel.setFixedWidth(self._PANEL_W)
         v = QVBoxLayout(panel)
 
         # Guide section — one Trace/Clear row per angio pane (filled later).
@@ -583,8 +613,14 @@ class CoregWindow(QMainWindow):
         cv.addWidget(self._clear_all_btn)
         # Persist MultiReg points + guide traces to a file, and reload them
         # (also imports a legacy MultiSync .txt as IVUS-only sync points).
-        io_row = QHBoxLayout()
+        # (user 2026-12-18: on the Mac the two side by side cut off their
+        # text's left end — they go one under the other when they do not fit,
+        # _fit_io_row)
+        io_row = QBoxLayout(QBoxLayout.Direction.LeftToRight)
         io_row.setContentsMargins(0, 0, 0, 0)
+        self._io_row = io_row
+        self._panel_lay = v
+        self._cbox_lay = cv
         self._save_btn = QPushButton(t("Save MultiReg…"))
         self._save_btn.setToolTip(
             t("Save the MultiReg points and guide traces to a file"))
@@ -597,6 +633,7 @@ class CoregWindow(QMainWindow):
         self._load_btn.clicked.connect(self._load_coreg)
         io_row.addWidget(self._load_btn)
         cv.addLayout(io_row)
+        self._fit_io_row()
         # Record the co-registration in motion: scrub the master IVUS end to
         # end, each frame driving the followers + the angio markers, and write
         # the composite of every pane to an MP4.
@@ -666,6 +703,7 @@ class CoregWindow(QMainWindow):
         self._load_btn.setToolTip(
             t("Load MultiReg points / guide traces from a file "
               "(or import a MultiSync .txt)"))
+        self._fit_io_row()
         self._mp4_btn.setText(t("Export MP4…"))
         self._mp4_btn.setToolTip(
             t("Scrub the master IVUS start→end and record every pane "

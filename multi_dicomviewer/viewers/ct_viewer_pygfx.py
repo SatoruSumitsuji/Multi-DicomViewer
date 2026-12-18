@@ -4188,6 +4188,13 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 target = self._compares[ci]
                 QTimer.singleShot(0, lambda t=target: self._compare_delete_menu(t))
                 return
+            # SAX long-axis pane: 「この断面だけスプライン補正」 (user 2026-12-18)
+            if self._lv_sax_spline_menu_ok(key):
+                self._reset_pointer_state()
+                QTimer.singleShot(
+                    0, lambda k=key, sx=x, sy=y:
+                    self._lv_sax_spline_menu(k, sx, sy))
+                return
             if self._meas_on:
                 return                        # right-click in measure mode = no-op
         # LV apex points: place the two apex vertices (apex phase) or grab an
@@ -14993,11 +15000,21 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # 短軸スプライン補正: purely geometric circumferential smoothing of the
         # current Epi contour (includes hand edits), no HU. Shared core.
         self._lv_saxspl_btn = FitButton(t("スプライン補正"))
+        # (user 2026-12-18) an ON / OFF switch: ON (default) = the spline
+        # follows every Epi edit in SAX; OFF = no automatic spline — one
+        # section is corrected from the long-axis pane's right-click
+        # 「この断面だけスプライン補正」. Turning it ON corrects once at once.
+        self._lv_saxspl_btn.setCheckable(True)
+        self._lv_saxspl_btn.setChecked(bool(getattr(self, "_lv_saxspl_auto",
+                                                    True)))
         self._lv_saxspl_btn.setHelpToolTip(
-            t("SAX 表示中は、長軸で Epi の点を動かす・追加・削除するたびに自動で適用されます（このボタンは手動での再適用）。既定の 8 断面に加えて、"
-              "編集した点がある高さの断面も短軸スプライン補正の対象にするので、手補正が"
-              "そのまま反映されます（純幾何・HU 不使用）。何度でも再適用できます。"))
-        self._lv_saxspl_btn.clicked.connect(self._lv_sax_spline)
+            t("オン（既定）：SAX 表示中は、長軸で Epi の点を動かす・追加・削除するたびに"
+              "自動で短軸スプライン補正します（既定の 8 断面に加えて、編集した点がある"
+              "高さの断面も対象にするので、手補正がそのまま反映されます。純幾何・HU 不使用）。"
+              "オフ：自動では補正しません。オフのときに1断面だけ補正するには、左の長軸画像を"
+              "右クリックして「この断面だけスプライン補正」を選びます。オンに戻すと、その場で"
+              "1回補正します。"))
+        self._lv_saxspl_btn.clicked.connect(self._lv_saxspl_toggle)
         self._lv_stl_btn = FitButton(t("STL"))
         self._lv_stl_btn.clicked.connect(self._lv_export_stl)
         self._lv_redo_btn = FitButton(t("Clear"))
@@ -18399,8 +18416,14 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 "QPushButton{background:#c4c4c4;color:#303030;}" + self._BTN_DIS)
         if getattr(self, "_lv_saxspl_btn", None) is not None:
             self._lv_saxspl_btn.setEnabled(_epi_ok)
+            # ON / OFF switch (user 2026-12-18): orange while ON
+            self._lv_saxspl_btn.blockSignals(True)
+            self._lv_saxspl_btn.setChecked(
+                bool(getattr(self, "_lv_saxspl_auto", True)))
+            self._lv_saxspl_btn.blockSignals(False)
             self._lv_saxspl_btn.setStyleSheet(
-                ("QPushButton{background:#e0a030;color:black;}" + self._BTN_DIS)
+                ("QPushButton:checked{background:#e0a030;color:black;}"
+                 + self._BTN_DIS)
                 if lv["model"].epi_hu_done else self._BTN_DIS)
         # Fit MV needs a traced border AND a common MV plane to converge onto.
         if getattr(self, "_lv_fit_mv_btn", None) is not None:
@@ -21449,7 +21472,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         """True when a finished edit of border *m* on pane *key* should be
         followed by the short-axis spline at once: the Epi border on the
         long-axis pane while the SAX display is up, after the first spline
-        (the sections exist)."""
+        (the sections exist) — and the スプライン補正 switch ON."""
+        if not getattr(self, "_lv_saxspl_auto", True):
+            return False                         # OFF: no automatic spline
         lv = self._lv
         if (lv is None or m is None or key != lv.get("pane")
                 or not self._lv_sax_active() or self._vol is None):
@@ -21488,6 +21513,117 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             return False
         self._lv_invalidate_volume()
         self._lv_after_spline(model)
+        return True
+
+    # ---- スプライン補正 ON / OFF + 「この断面だけ」 (user 2026-12-18) ----
+    def _lv_saxspl_ready(self) -> bool:
+        """The SAX display is up with an Epi the spline can work on (an
+        axis and ≥ 3 sections)."""
+        lv = self._lv
+        if lv is None or not self._lv_sax_active() or self._vol is None:
+            return False
+        model = lv.get("model")
+        return bool(model is not None
+                    and getattr(model, "epi_axis", None) is not None
+                    and len(getattr(model, "epi_contours", {})) >= 3)
+
+    def _lv_saxspl_toggle(self, checked=None) -> None:
+        """The スプライン補正 button: ON = the spline follows every Epi edit
+        (and corrects once now, one Ctrl+Z step); OFF = no automatic
+        spline."""
+        b = getattr(self, "_lv_saxspl_btn", None)
+        on = bool(b.isChecked() if b is not None and checked is None
+                  else checked)
+        self._lv_saxspl_auto = on
+        if on and self._lv_saxspl_ready():
+            model = self._lv["model"]
+            self._lv_capture_current()
+            undo = self._lv_section_snap(model)
+            if self._lv_auto_spline_run(model):
+                redo = self._lv_section_snap(model)
+                self._undo_record(lambda s=undo: self._lv_section_restore(s),
+                                  lambda s=redo: self._lv_section_restore(s))
+        try:
+            self._lv_sync_buttons()
+        except Exception:                                # noqa: BLE001
+            pass
+
+    def _lv_sax_spline_menu_ok(self, which) -> bool:
+        """A right-click on the SAX long-axis pane (the left one) offers
+        「この断面だけスプライン補正」."""
+        return bool(self._lv_saxspl_ready()
+                    and which == self._lv.get("pane"))
+
+    def _lv_sax_spline_menu(self, which, sx=None, sy=None) -> bool:
+        """The long-axis pane's right-click in SAX: 「この断面だけスプライン
+        補正」 (and the still-image export, when not measuring)."""
+        if not self._lv_sax_spline_menu_ok(which):
+            return False
+        from PyQt6.QtWidgets import QMenu
+        from PyQt6.QtGui import QCursor
+        menu = QMenu(self)
+        a_one = menu.addAction(t("この断面だけスプライン補正"))
+        a_exp = None
+        if not self._meas_on and sx is not None:
+            menu.addSeparator()
+            a_exp = menu.addAction(t("画像を書き出す…"))
+        ch = menu.exec(QCursor.pos())
+        if ch is a_one:
+            self._lv_spline_this_section()
+        elif a_exp is not None and ch is a_exp:
+            self._export_pane(which, sx, sy)
+        return True
+
+    def _lv_spline_this_section(self) -> bool:
+        """短軸スプライン補正 of the long-axis section shown (its two walls)
+        only: the spline is computed from every section as they are, and
+        only this one takes its result — the others stay as they are. One
+        Ctrl+Z step. True = applied."""
+        if not self._lv_saxspl_ready():
+            return False
+        from PyQt6.QtWidgets import QApplication
+        from PyQt6.QtCore import Qt as _Qt
+        lv = self._lv
+        model = lv["model"]
+        angs = model.plane_angles()
+        if not angs:
+            return False
+        phi = float(angs[int(lv.get("plane_idx") or 0) % len(angs)])
+
+        def _da(a, b):                           # a section: φ ≡ φ+180
+            d = abs((float(a) - float(b)) % 180.0)
+            return min(d, 180.0 - d)
+
+        QApplication.setOverrideCursor(_Qt.CursorShape.WaitCursor)
+        try:
+            self._lv_capture_current()
+            undo = self._lv_section_snap(model)
+            from multi_dicomviewer.core import lv_epi_autocontour as ea
+            try:
+                stats = ea.refine_epi_short_axis(
+                    self._vol, self._dims, model, keep_edits=True,
+                    mv_plane=self._lv_mv_plane(),
+                    tent_point=self._lv_tent_point())
+            except Exception:                            # noqa: BLE001
+                stats = {}
+            if stats.get("planes"):
+                for k, pts in undo["planes"].items():   # the others: as before
+                    if _da(k, phi) > 1e-3:
+                        model.set_long_axis_contour(k, pts, which="epi")
+            try:
+                model.build()
+            except Exception:                            # noqa: BLE001
+                pass
+        finally:
+            QApplication.restoreOverrideCursor()
+        if not stats.get("planes"):
+            self._lv_section_restore(undo)
+            return False
+        self._lv_invalidate_volume()
+        self._lv_after_spline(model)
+        redo = self._lv_section_snap(model)
+        self._undo_record(lambda s=undo: self._lv_section_restore(s),
+                          lambda s=redo: self._lv_section_restore(s))
         return True
 
     def _lv_record_border_or_spline(self, before, key, mi) -> None:
@@ -22862,6 +22998,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         ci = self._cpr_drag
         if not p3 or not (0 <= ci < len(p3)):
             return
+        self._cpr_drag_snap_once()           # (Ctrl+Z: before it)
         o, u, vv, n = self._cpr_frame()
         du, dv = self._cpr_screen_to_offset(sx, sy)   # section camera, not MPR
         dn = float(np.dot(np.asarray(p3[ci], float) - o, n))     # keep depth
