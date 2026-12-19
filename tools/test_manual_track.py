@@ -7,7 +7,11 @@ removed):
 - ManualTrack: Measure + Polyline armed (橙枠), the points as clicked — no
   Auto-Track — Center Correction (on) centring each; the right-click (or
   the button again with 2 points or more) confirms, and the saved line is
-  connected (the tree's 接続);
+  connected (the tree's 接続, 3 mm);
+- its FIRST point with no other line within 3 mm → 「接続先がありませんが
+  いいですか？」: OK keeps it, 位置調整 drops it (placed again); a point on
+  a line (≤ 3 mm) → not asked;
+- the 接続 limit is 3 mm everywhere.
 
 VTK viewer, else the pygfx one. Fake HOME, a made-up CT, no real dialogs.
 
@@ -43,6 +47,7 @@ assert str(settings.SETTINGS_DIR).startswith(HOME), settings.SETTINGS_DIR
 from multi_dicomviewer.core.dicom_io import LoadedSeries  # noqa: E402
 from multi_dicomviewer.core.study_model import Modality  # noqa: E402
 from multi_dicomviewer.i18n import t  # noqa: E402
+from multi_dicomviewer.ui import coronary_tree_window as ctw  # noqa: E402
 try:
     from multi_dicomviewer.viewers import ct_viewer as ctv
 except Exception:                                        # noqa: BLE001
@@ -56,6 +61,10 @@ def check(name, ok, info=""):
     if not ok:
         fails.append(name)
 
+
+check("接続 limit: 3 mm (the button, the automatic 接続, ManualTrack)",
+      ctw.CONNECT_TOL_MM == 3.0
+      and ctv.CTViewer._MANUAL_PARENT_MM == ctw.CONNECT_TOL_MM)
 
 # a bright vessel (400 HU, radius 1.5 mm) along x at y=20, z=15 mm
 vol = np.full((60, 80, 120), -80, np.int16)
@@ -128,21 +137,37 @@ def click(P):
     app.processEvents()
 
 
-Shell.near = (1.2, "LAD")
+asked = []
+answer = [False]
+v._manual_ask_no_parent = lambda: asked.append(1) or answer[0]
+Shell.near = None                        # no line anywhere
 _u, _v, _n = (np.asarray(a, float) for a in v._axes_for(pane))
 side = _u if abs(_u[0]) < abs(_v[0]) else _v
 side = side - side[0] * np.array([1.0, 0, 0])
 side /= np.linalg.norm(side)
 P1 = np.array([10.0, 20.0, 15.0]) + 1.0 * side   # 1 mm off the vessel axis
 click(P1)
-check("first point: kept", v._draft is not None
+check("first point, no line within 3 mm → asked", asked == [1])
+check("… 位置調整: the point dropped (placed again)", v._draft is None
+      and v._coro_manual_on())
+asked.clear()
+answer[0] = True
+click(P1)
+check("… OK: the point kept", asked == [1] and v._draft is not None
       and len(v._draft["pts3d"]) == 1)
 Q = np.asarray(v._draft["pts3d"][0], float)
 check("… Center Correction (on): put on the lumen centre",
       np.hypot(Q[1] - 20.0, Q[2] - 15.0) < 0.3, Q)
+v._draft = None
+asked.clear()
+Shell.near = (1.2, "LAD")                # on a line (≤ 3 mm)
+click(P1)
+check("first point on a line (≤ 3 mm) → not asked", not asked
+      and len(v._draft["pts3d"]) == 1)
 click(np.array([20.0, 20.0, 15.0]))
 click(np.array([30.0, 20.0, 15.0]))
-check("… second / third points added", len(v._draft["pts3d"]) == 3)
+check("… second / third points: never asked", not asked
+      and len(v._draft["pts3d"]) == 3)
 check("… no Auto-Track: the points as clicked (3)",
       len(v._draft["pts"]) == 3)
 

@@ -1427,6 +1427,7 @@
   "全非表示": "Hide All",
   "一覧の全ての CPR 線を表示します（全ての CT）": "Show every CPR line in the list (all CTs)",
   "一覧の全ての CPR 線を非表示にします（全ての CT）": "Hide every CPR line in the list (all CTs)",
+  " 未接続 {u} 本（{tol:g}mm以内に幹/枝がありません。近い枝を先に接続するか、右クリックで親を指定）。": " {u} not connected (no trunk / branch within {tol:g} mm — connect a nearby branch first, or set the parent by right-click).",
   "AutoTrack でエラーが発生しました: {e}": "An error occurred in AutoTrack: {e}",
   "AutoTrack のグループ：選んだグループ（LM / LAD / LCX / RCA）に点を置きます。同時に選べるのは1つで、選んでいないグループの点は表示しません": "AutoTrack group: points are set in the chosen group (LM / LAD / LCX / RCA). Only one can be chosen at a time; the points of the groups not chosen are not shown",
   "AutoTrack の点のグループ（混在・AutoTrack 以外の線は「なし」）。線の右クリック ▸ グループ で変更": "The group of the AutoTrack points (mixed groups and lines not from AutoTrack: None). Change it with right-click on a line ▸ Group",
@@ -1448,7 +1449,11 @@
   "ManualTrack で描画中です。右クリックで線を確定してから AutoTrack を押してください。": "Drawing with ManualTrack. Confirm the line with a right-click, then press AutoTrack.",
   "ManualTrack：冠動脈の上を近位から順にクリックして点を置き、右クリックで確定します（Rotation・Paging は Alt+ドラッグ）": "ManualTrack: click points on the coronary artery from proximal on, then right-click to confirm (Rotation / Paging with Alt+drag)",
   "ManualTrack：押してから冠動脈の上を近位から順にクリックして点を置きます（Auto-Track はしません。Center Correction がオンなら、置いた点を内腔の中心へ寄せます）。Rotation・Paging は Alt+ドラッグで使えます。右クリックで確定すると保存・登録して短軸を開き、近くの線（3 mm 以内）に接続します。最初の点の 3 mm 以内に他の線がないときは確認が出ます（位置調整で置き直せます）。もう一度押すと終了します（2点以上あれば確定）": "ManualTrack: press it, then click points on the coronary artery from proximal on (no Auto-Track; with Center Correction on, each point is moved to the lumen centre). Rotation / Paging work with Alt+drag. Right-click confirms: the line is saved and registered, its short axis opens and it is connected to a nearby line (within 3 mm). When no other line is within 3 mm of the first point you are asked (Adjust position lets you place it again). Press again to finish (confirmed when there are 2 points or more)",
+  "ManualTrack：最初の点を、接続する線（3 mm 以内）の上に置き直してください": "ManualTrack: place the first point again on the line to connect to (within 3 mm)",
   "No-LM（LM なし）にしました。AutoTrack を使えます。": "Set to No-LM (no LM). AutoTrack can be used.",
+  "位置調整": "Adjust position",
+  "接続先がありませんがいいですか？（最初の点の {mm:g} mm 以内に他の線がありません。このままでは確定後に接続されません）": "There is nothing to connect to — is that OK? (No other line within {mm:g} mm of the first point; as it is, the line will not be connected once confirmed)",
   "短軸で線を開いています。Save&Exit / Exit で閉じてから AutoTrack を押してください。": "A line is open in the short axis. Close it with Save&Exit / Exit, then press AutoTrack.",
-  "自動トレース：オンのとき、トレース再開で描き足した線を確定すると、点と点の間を造影された血管の中心に沿って自動でつなぎます（ManualTrack で新しく引いた線には使いません）": "Auto trace: when on, confirming a line extended with Resume trace joins its points along the centre of the contrast-filled vessel (not used for a new ManualTrack)"
+  "自動トレース：オンのとき、トレース再開で描き足した線を確定すると、点と点の間を造影された血管の中心に沿って自動でつなぎます（ManualTrack で新しく引いた線には使いません）": "Auto trace: when on, confirming a line extended with Resume trace joins its points along the centre of the contrast-filled vessel (not used for a new ManualTrack)",
+  "読み込んだ枝を最近接端点で接続 (3mm以内)": "Connect the loaded branches by their nearest end (within 3 mm)"
 }

@@ -1185,7 +1185,7 @@ class CPRMixin:
             traceback.print_exc()
             ok = False
         if ok and m.get("_manual_track"):
-            self._manual_connect()               # ManualTrack: 接続
+            self._manual_connect()               # ManualTrack: 接続 (3 mm)
         if not ok and getattr(self, "_cpr", None) is None                 and not getattr(self, "_coronary_mpr_pending", False):
             # not saved (folder not chosen …): the line stays confirmed
             # (SaveNext stores it) and Draw is armed for the next one
@@ -1860,6 +1860,64 @@ class CPRMixin:
                 "ManualTrack：冠動脈の上を近位から順にクリックして点を置き、"
                 "右クリックで確定します（Rotation・Paging は Alt+ドラッグ）"))
         self._coronary_sync_ui()
+
+    #: ManualTrack: no other line this near (mm) its first point → asked
+    #: (the 接続 tolerance, coronary_tree_window.CONNECT_TOL_MM)
+    _MANUAL_PARENT_MM = 3.0
+
+    def _manual_first_point_check(self, d) -> None:
+        """After a click added a point to draft *d*: ManualTrack's FIRST point
+        of a new line with no other line within 3 mm → asked (after this
+        click), 「接続先がありませんがいいですか？」 OK / 位置調整."""
+        if not (isinstance(d, dict) and self._coro_manual_on()
+                and d.get("type") == "polyline" and not d.get("resume_id")
+                and not d.get("_end_add")
+                and len(d.get("pts3d") or []) == 1):
+            return
+        P = np.asarray(d["pts3d"][0], float)
+        shell = (self._ct_mode_shell() if hasattr(self, "_ct_mode_shell")
+                 else None)
+        if shell is None or not hasattr(shell, "coronary_line_near"):
+            return
+        try:
+            hit = shell.coronary_line_near(self, P)
+        except Exception:                                # noqa: BLE001
+            hit = None
+        if hit and hit[0] is not None \
+                and float(hit[0]) <= self._MANUAL_PARENT_MM:
+            return                               # a line to connect to
+        from PyQt6.QtCore import QTimer
+        QTimer.singleShot(0, lambda _d=d: self._manual_no_parent_run(_d))
+
+    def _manual_no_parent_run(self, d) -> None:
+        if getattr(self, "_draft", None) is not d \
+                or len(d.get("pts3d") or []) != 1:
+            return                               # changed meanwhile
+        if self._manual_ask_no_parent():
+            return                               # OK: kept (unconnected)
+        pane = d.get("pane")
+        self._draft = None                       # 位置調整: placed again
+        if pane in ("A", "B"):
+            self._redraw_meas(pane)
+        self._cpr_autotrack_hint(t(
+            "ManualTrack：最初の点を、接続する線（3 mm 以内）の上に置き直して"
+            "ください"))
+
+    def _manual_ask_no_parent(self) -> bool:
+        """「接続先がありませんがいいですか？」 → True = OK (as it is), False =
+        位置調整 (the point dropped, placed again)."""
+        from PyQt6.QtWidgets import QMessageBox
+        box = QMessageBox(
+            QMessageBox.Icon.Question, t("ManualTrack"),
+            t("接続先がありませんがいいですか？（最初の点の {mm:g} mm 以内に"
+              "他の線がありません。このままでは確定後に接続されません）",
+              mm=self._MANUAL_PARENT_MM),
+            QMessageBox.StandardButton.NoButton, self.window())
+        b_ok = box.addButton(QMessageBox.StandardButton.Ok)
+        box.addButton(t("位置調整"), QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(b_ok)
+        box.exec()
+        return box.clickedButton() is b_ok
 
     def _manual_connect(self) -> str:
         """A ManualTrack line saved: the Coronary Tree's 接続 (3 mm, no

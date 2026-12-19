@@ -11400,6 +11400,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                     P = np.asarray(Pa, float)
                     d["pts"][-1] = (ax0, ay0)
             d.setdefault("pts3d", []).append(P)
+            self._manual_first_point_check(d)    # ManualTrack: a parent?
         if d["type"] in ("line", "ellipse") and len(d["pts"]) >= 2:
             self._commit_draft()
         elif d["type"] == "angle" and len(d["pts"]) >= 3:

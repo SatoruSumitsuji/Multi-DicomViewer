@@ -16510,6 +16510,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                     P = np.asarray(Pa, float)
                     d["pts"][-1] = (ax0, ay0)
             d.setdefault("pts3d", []).append(P)
+            self._manual_first_point_check(d)    # ManualTrack: a parent?
         if d["type"] in ("line", "ellipse") and len(d["pts"]) >= 2:
             if d["type"] == "ellipse":       # Ctrl on this click → 正円
                 d["circle"] = bool(getattr(self, "_meas_circle", False))

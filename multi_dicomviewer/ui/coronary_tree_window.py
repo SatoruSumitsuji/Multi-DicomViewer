@@ -136,8 +136,11 @@ _SGRP_ROLE = Qt.ItemDataRole.UserRole + 3
 #: dense enough for a coronary vessel; territory granularity, not correctness.
 _CPR_STEP_MM = 0.5
 #: 接続 (auto-connect) snap tolerance: a branch endpoint within this distance of
-#: an existing vessel attaches to it. Was 3 mm; widened to 5 mm per user request.
-_CONNECT_TOL_MM = 5.0
+#: an existing vessel attaches to it. Was 3 mm; widened to 5 mm per user request;
+#: 3 mm again (user 2026-12-19: ONE limit — the 接続 button, the automatic 接続
+#: after AutoTrack / ManualTrack and ManualTrack's first-point check alike).
+_CONNECT_TOL_MM = 3.0
+CONNECT_TOL_MM = _CONNECT_TOL_MM
 
 #: Vessel list columns: Vessel, Role, Excl., Branches, AutoTrace, FinTrace,
 #: Myocardium. Excl. (除外) = a checkbox: that line is left out of the
@@ -690,7 +693,7 @@ class CoronaryTreeWindow(SnapDock):
                "出しません。終わった線の状況は △（自動延長済み・未確認）になります。"
                "1本ずつ確認・修正し、状況を ◯ にしてください（ダブルクリック）"),
              self._batch_all_clicked, False),
-            (t("接続"), t("読み込んだ枝を最近接端点で接続 (5mm以内)"),
+            (t("接続"), t("読み込んだ枝を最近接端点で接続 (3mm以内)"),
              self._connect, False),
             (t("保存"), t("冠動脈ツリーを .corotree.json に保存"),
              self._save_as, False),
@@ -1670,9 +1673,9 @@ class CoronaryTreeWindow(SnapDock):
         if bridged:
             msg += t("（{b} 本は合流点まで線を延長）", b=bridged)
         if res["unconnected"]:
-            msg += t(" 未接続 {u} 本（5mm以内に幹/枝がありません。近い枝を"
-                     "先に接続するか、右クリックで親を指定）。",
-                     u=len(res["unconnected"]))
+            msg += t(" 未接続 {u} 本（{tol:g}mm以内に幹/枝がありません。近い"
+                     "枝を先に接続するか、右クリックで親を指定）。",
+                     u=len(res["unconnected"]), tol=_CONNECT_TOL_MM)
         self._hint.setText(msg)
         return msg
 
