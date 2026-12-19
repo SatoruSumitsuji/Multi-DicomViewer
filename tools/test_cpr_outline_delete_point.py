@@ -105,8 +105,10 @@ QMenu.exec = _exec
 v._outline_right("B", mi, sx + 3, sy + 2)
 QMenu.exec = _orig
 tx = seen.get("texts", [])
-i_add = tx.index(t("Add point")) if t("Add point") in tx else -1
-check("「点の削除」 right below 「点の追加」",
+# (a CPR line's 「点の追加」 is 「途中点の追加」 since 2026-12-19)
+ADD = t("途中点の追加")
+i_add = tx.index(ADD) if ADD in tx else -1
+check("「点の削除」 right below 「(途中)点の追加」",
       i_add >= 0 and i_add + 1 < len(tx) and tx[i_add + 1] == t("Delete point"),
       tx)
 m = v._measures["B"][mi]
