@@ -18,7 +18,7 @@ core
   role and name LAD / LCX (only when no line has it); install_lm_line →
   role LM, an older LM line back to 枝
 viewer (VTK, else pygfx)
-- 「LMend」「Graft」 right of AortaRoute; Auto hidden; 中心点補正 a switch
+- 「LMend」「Graft」 right of AoRoute; Auto hidden; 中心点補正 a switch
   (on by default, remembered)
 - CPR線設定 entry: the AoRoute点 asked first, then the LMend window
   (「LMend設定」 / 「No-LM」); LMend設定 → the button waits (red); set at
@@ -361,7 +361,7 @@ v._coronary_sync_ui()
 app.processEvents()
 
 LB = [b for b in v._coro_lm_btns if b is not None][-2:]
-check("「LMend」「Graft」 right of AortaRoute",
+check("「LMend」「Graft」 right of AoRoute",
       [b.text() for b in LB] == ["LMend", "Graft"],
       [b.text() for b in LB])
 check("Auto hidden (kept)", v._cpr_auto_btn is not None

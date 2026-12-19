@@ -2875,6 +2875,21 @@ class CoronaryTreeWindow(SnapDock):
         if keep and keep in self._by_uid:
             self._active_uid = keep
 
+    def note_lm_dir(self, series_uid: str, folder: str) -> None:
+        """The folder *series_uid*'s AoRoute / LMend / Graft files are in
+        (the CPR folder) — kept with its bundle for this session, so a CT
+        opened again checks them (user 2026-12-19)."""
+        u = self.uid_for_series(series_uid)
+        b = self._by_uid.get(u) if u else None
+        if b is not None and folder:
+            b["lm_dir"] = str(folder)
+
+    def lm_dir_for_series(self, series_uid: str) -> str:
+        """The point files' folder noted for *series_uid*'s CT ("")."""
+        u = self.uid_for_series(series_uid)
+        b = self._by_uid.get(u) if u else None
+        return str((b or {}).get("lm_dir") or "")
+
     def uid_for_series(self, series_uid: str) -> str:
         """Which loaded-CT bundle a pane's shown SeriesUID belongs to (base match,
         tolerating the "#…" suffix); "" if none. Lets the shell push each pane the

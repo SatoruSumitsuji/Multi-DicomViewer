@@ -1232,12 +1232,12 @@
   "Draw Point を停止しました（線は登録していません。点はそのまま残っています）。": "Draw Point stopped (no lines were registered; the points are kept).",
   "（時間の上限に達したため、残りの点は計算していません）": "(The time limit was reached; the remaining points were not processed.)",
   "Draw Point でエラーが発生しました: {e}": "An error occurred in Draw Point: {e}",
-  "まず AoRoute点を設定してください（センターライン交点を大動脈基部に合わせて、赤い「AortaRoute」を押します）。設定すると{n}を続けます。": "Set the AoRoute point first (put the centreline crossing on the aortic root and press the red \"AortaRoute\"). {n} then continues.",
+  "まず AoRoute点を設定してください（センターライン交点を大動脈基部に合わせて、赤い「AoRoute」を押します）。設定すると{n}を続けます。": "Set the AoRoute point first (put the centreline crossing on the aortic root and press the red \"AoRoute\"). {n} then continues.",
   "点 {k}/{n} から内腔中心線を延長中": "Extending the lumen centreline from point {k}/{n}",
-  "センターライン交点を大動脈基部（冠動脈入口部の高さの大動脈の中心）に合わせて、赤い「AortaRoute」ボタンを押してください。": "Put the centreline crossing on the aortic root (the centre of the aorta at the level of the coronary ostia), then press the red \"AortaRoute\" button.",
-  "AoRoute点の位置を変更するには、AortaRouteボタンをクリックして赤にし、センターライン交点を大動脈基部に合わせてから、もう一度ボタンを押してください。": "To move the AoRoute point, click the AortaRoute button (it turns red), put the centreline crossing on the aortic root, then press the button again.",
+  "センターライン交点を大動脈基部（冠動脈入口部の高さの大動脈の中心）に合わせて、赤い「AoRoute」ボタンを押してください。": "Put the centreline crossing on the aortic root (the centre of the aorta at the level of the coronary ostia), then press the red \"AoRoute\" button.",
+  "AoRoute点の位置を変更するには、AoRouteボタンをクリックして赤にし、センターライン交点を大動脈基部に合わせてから、もう一度ボタンを押してください。": "To move the AoRoute point, click the AoRoute button (it turns red), put the centreline crossing on the aortic root, then press the button again.",
   "AoRoute点を設定してください：": "Set the AoRoute point: ",
-  "AortaRoute": "AortaRoute",
+  "AoRoute": "AoRoute",
   "AoRoute点（大動脈基部）を設定します。赤のときに、センターライン交点を大動脈基部（冠動脈入口部の高さの大動脈の中心）に合わせてこのボタンを押すと、その位置に設定されます。幹（LM / LAD / LCX / RCA）は、この点に近い端を近位とします。緑 = 設定済み（押すと赤に戻り、設定し直せます）・赤 = 設定待ち。": "Sets the AoRoute point (the aortic root). While red, put the centreline crossing on the aortic root (the centre of the aorta at the level of the coronary ostia) and press this button: it is set there. The end of a trunk (LM / LAD / LCX / RCA) nearer this point is proximal. Green = set (press to turn it red and set it again); red = waiting.",
   "Draw Point：冠動脈の上をクリックして点を置きます（5 mm SlabMIP の視線上で最も HU 値が高い点）。点はドラッグで移動、Ctrl+Z で取り消しです。置き終わったらもう一度押すと確認が出て、Yes で各点から内腔中心線を両方向に延ばします（AoRoute点に近い点から順に。既存の中心線・大動脈・急に太くなる所で停止）。できた線は Coronary Tree タブの血管リストに入るので、幹と親を設定してください": "Draw Point: click on the coronaries to place points (the brightest point on the 5 mm slab MIP's line of sight). Drag a point to move it; Ctrl+Z undoes. When done, press again: after a confirmation, Yes grows a lumen centreline from each point in both directions (the point nearest the AoRoute point first; it stops at existing centrelines, the aorta and sudden widenings). The lines go into the vessel list of the Coronary Tree tab: set the trunks and parents there",
   "これらのPointから内腔中心線を設定していいですか？（{n} 点）": "Set lumen centrelines from these points? ({n} points)",
@@ -1409,5 +1409,8 @@
   "長軸の計測：引き抜き速度が分からないため、横方向はフレーム数で表示します（右クリック →「引き抜き速度を設定…」）": "Long-axis measure: the pull-back speed is not known, so the length along is shown in frames (right-click → \"Set pull-back speed…\")",
   "引き抜き速度 (mm/s)（フレームレート {f:.1f} fps）": "Pull-back speed (mm/s) (frame rate {f:.1f} fps)",
   "フレーム間隔 (mm/frame)（フレームレートが分かりません）": "Frame spacing (mm/frame) (frame rate not known)",
-  "ドラッグで画像を移動します": "Drag to move the image"
+  "ドラッグで画像を移動します": "Drag to move the image",
+  "AoRoute点削除": "Delete AoRoute point",
+  "LMend点削除": "Delete LMend point",
+  "AoRoute点を削除しました。": "AoRoute point deleted."
 }

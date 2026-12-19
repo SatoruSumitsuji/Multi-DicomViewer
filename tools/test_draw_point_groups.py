@@ -2,7 +2,7 @@
 """Draw Point groups and the LM check (user 2026-12-12).
 
 - Draw Point starts once the LMend is set or No-LM chosen (user 12-15; was
-  LADos + LCXos); 「AortaRoute」「LMend」「Graft」 buttons: set at the
+  LADos + LCXos); 「AoRoute」「LMend」「Graft」 buttons: set at the
   centreline crossing, the LMend moved when set again, several Graft ×
   (Ctrl+Z / Ctrl+Y, right-click delete); registered for Auto-Track
 - [LAD] [LCX] [RCA] right of Draw Point, shown only while it is on; none
@@ -146,12 +146,12 @@ QMessageBox.exec = _exec_pick
 INFO = []
 QMessageBox.information = staticmethod(
     lambda *a, **k: INFO.append(str(a[2] if len(a) > 2 else "")))
-check("the AoRoute button reads 「AortaRoute」",
-      all(getattr(b, "_full_text", b.text()) == t("AortaRoute")
+check("the AoRoute button reads 「AoRoute」",
+      all(getattr(b, "_full_text", b.text()) == t("AoRoute")
           for b in v._coro_ao_btns),
       [b.text() for b in v._coro_ao_btns])
 LB = v._coro_lm_btns[-2:]                        # the detail row's
-check("「LMend」「Graft」 right of AortaRoute, never elided",
+check("「LMend」「Graft」 right of AoRoute, never elided",
       [b.text() for b in LB] == ["LMend", "Graft"],
       [b.text() for b in LB])
 check("group buttons hidden while Draw Point is off",

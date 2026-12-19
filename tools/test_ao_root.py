@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Ao 基部点 (user 2026-12-02): entering CoronaryTreeモード asks for one
 point on the aortic root (2026-12-11: like the MV-AoV point — the
-centreline crossing onto it, then the red 「AortaRoute」; a left-click on the
+centreline crossing onto it, then the red 「AoRoute」; a left-click on the
 image no longer sets it); a trunk's
 (LM / LAD / LCX / RCA) end nearer it is PROXIMAL — the order the points
 were placed in no longer matters (an RCA stored distal → proximal gave a
@@ -137,9 +137,9 @@ v._ct_switch_inplace("coronary")
 QTest.qWait(100)
 check("CoronaryTreeモード: the Ao point asked for (a message + click armed)",
       getattr(v, "_coro_ao_pick", False) and len(boxes) == 1, boxes)
-check("… the 「AortaRoute」 button shows it (pressed = red)",
+check("… the 「AoRoute」 button shows it (pressed = red)",
       v._coro_ao_btn.isChecked()
-      and v._coro_ao_btn.text() == t("AortaRoute"))
+      and v._coro_ao_btn.text() == t("AoRoute"))
 cv = v.canvas_b
 LB = Qt.MouseButton.LeftButton
 p = QPointF(cv.width() * 0.5, cv.height() * 0.5)

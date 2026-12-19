@@ -4821,6 +4821,21 @@ class MainWindow(QMainWindow):
         return w.set_ao_root(uid, P, ct_dir=meta.get("src_dir") or None,
                              series=meta or None)
 
+    def coronary_note_lm_dir(self, viewer, folder: str) -> None:
+        """*viewer*'s CT's point files are in *folder* (kept with its tree)."""
+        w = getattr(self, "_corotree_win", None)
+        uid = self._viewer_series_uid(viewer)
+        if w is not None and uid and hasattr(w, "note_lm_dir"):
+            w.note_lm_dir(uid, folder)
+
+    def coronary_lm_dir(self, viewer) -> str:
+        """The folder *viewer*'s CT's point files were noted in ("")."""
+        w = getattr(self, "_corotree_win", None)
+        uid = self._viewer_series_uid(viewer)
+        if w is None or not uid or not hasattr(w, "lm_dir_for_series"):
+            return ""
+        return w.lm_dir_for_series(uid)
+
     # ---- LMend / Graft (user 2026-12-14; LMend 12-15): kept with the tree
     def coronary_landmarks(self, viewer):
         """{"ostia", "grafts", "no_lm"} of *viewer*'s CT, or None."""
@@ -5852,7 +5867,7 @@ class MainWindow(QMainWindow):
                     try:
                         self.statusBar().showMessage(t(
                             "まず AoRoute点を設定してください（センターライン"
-                            "交点を大動脈基部に合わせて、赤い「AortaRoute」を"
+                            "交点を大動脈基部に合わせて、赤い「AoRoute」を"
                             "押します）。設定すると{n}を続けます。", n=name),
                             60000)
                     except Exception:                    # noqa: BLE001
@@ -7207,7 +7222,12 @@ class MainWindow(QMainWindow):
         each point back on the CT of its series UID (kept with its tree;
         a CT shown now draws them at once). The number of points read."""
         from multi_dicomviewer.core import coronary_landmark_files as lmf
-        recs = [r for r in (lmf.read_file(p) for p in paths) if r]
+        recs = []
+        for p in paths:
+            r = lmf.read_file(p)
+            if r:
+                r["_path"] = p                   # (its folder noted below)
+                recs.append(r)
         if not recs:
             return 0
         w = self._open_coronary_tree()
@@ -7233,6 +7253,10 @@ class MainWindow(QMainWindow):
                 w.set_ao_root(uid, ao, **kw)
             if hasattr(w, "set_landmarks"):
                 w.set_landmarks(uid, ostia, grafts, no_lm=no_lm, **kw)
+            if hasattr(w, "note_lm_dir"):        # (checked on a re-open)
+                src = str(rs[0].get("_path") or "")
+                if src:
+                    w.note_lm_dir(uid, os.path.dirname(src))
             n += len(rs)
         for p in self._panes:                    # the CT shown: drawn now
             try:
@@ -11679,6 +11703,7 @@ class MainWindow(QMainWindow):
                 v.set_anonymized(self._anon)
                 self._migrate_tag_idents(v)
                 v.set_tag_keywords(self._effective_kw(v))
+                self._push_overlay_hidden(v)
             if series.modality == Modality.XA:
                 self._cur_xa = series
             # Resumed viewer keeps the Plane (Bi/Lt/Rt) side it was left on
@@ -11862,6 +11887,14 @@ class MainWindow(QMainWindow):
             v.set_anonymized(self._anon)
             self._migrate_tag_idents(v)
             v.set_tag_keywords(self._effective_kw(v))
+            self._push_overlay_hidden(v)
+        # A CT opened again: an AoRoute / LMend kept with its tree whose file
+        # was deleted from the CPR folder meanwhile goes too (user 2026-12-19)
+        if v is not None and hasattr(v, "_coro_lm_sync_files"):
+            try:
+                v._coro_lm_sync_files()
+            except Exception:                            # noqa: BLE001
+                traceback.print_exc()
         if loaded.modality == Modality.XA:
             self._cur_xa = series
         # The viewer itself defaults a freshly loaded biplane/dual series to
@@ -12003,6 +12036,7 @@ class MainWindow(QMainWindow):
         if hasattr(viewer, "set_tag_keywords"):
             viewer.set_anonymized(self._anon)
             viewer.set_tag_keywords(self._effective_kw(viewer))
+            self._push_overlay_hidden(viewer)
         # Play-range markers → remember each series' MP4 export range.
         if hasattr(viewer, "play_range_changed"):
             viewer.play_range_changed.connect(self._on_play_range_changed)
@@ -12212,6 +12246,17 @@ class MainWindow(QMainWindow):
             if header is not None:
                 kws = default_overlay_keywords(header)
         return kws
+
+    def _push_overlay_hidden(self, viewer) -> None:
+        """A new / re-shown viewer gets the shown-hidden state of the DICOM
+        tag overlay too: an empty keyword list can't hide the pygfx CT viewer
+        (it falls back to its default 6 tags — user 2026-12-19: a Mac CT
+        dropped while DICOM Info was off showed 6 tags; DICOM Info on → all)."""
+        if viewer is not None and hasattr(viewer, "set_overlay_hidden"):
+            try:
+                viewer.set_overlay_hidden(self._overlay_hidden)
+            except Exception:                            # noqa: BLE001
+                traceback.print_exc()
 
     def _apply_overlay_hidden(self, hidden: bool) -> None:
         """Core: push the (possibly empty) overlay to every viewer.

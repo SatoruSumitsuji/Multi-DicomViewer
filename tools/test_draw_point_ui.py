@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Draw Line / Draw Point on the CPR row (user 2026-12-11).
 
-- the row: AortaRoute, LMend, Graft, Draw Line, Draw Point; both
+- the row: AoRoute, LMend, Graft, Draw Line, Draw Point; both
   Draw greyed until the
   AoRoute点 is set; entering CoronaryTreeモード arms nothing
 - Draw Point: red while points are set; a click on a vessel sets a point
@@ -144,7 +144,7 @@ def _row_of(btn, lay):
 lay = _row_of(v._cpr_draw_btn, v._cpr_wrap.layout())
 order = [lay.itemAt(i).widget() for i in range(lay.count())]
 i_ao = order.index(v._coro_ao_btn2)
-check("row: AortaRoute, LMend, Graft, Draw Line, Draw Point",
+check("row: AoRoute, LMend, Graft, Draw Line, Draw Point",
       order[i_ao + 1:i_ao + 3] == list(v._coro_ao_btn2.lm_btns)
       and order[i_ao + 3] is v._cpr_draw_btn
       and order[i_ao + 4] is v._cpr_pt_btn

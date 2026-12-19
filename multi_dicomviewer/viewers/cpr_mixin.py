@@ -6425,11 +6425,11 @@ class CPRMixin:
     #: the centreline crossing onto the aortic root, then the red button;
     #: a click on the image no longer sets it)
     _AO_HOW = ("センターライン交点を大動脈基部（冠動脈入口部の高さの大動脈の中心）"
-               "に合わせて、赤い「AortaRoute」ボタンを押してください。")
+               "に合わせて、赤い「AoRoute」ボタンを押してください。")
 
     def _coro_ao_require(self, force: bool = False) -> bool:
         """CoronaryTreeモード: the Ao 基部点 must be set — when it is not (or
-        *force*: the 「AortaRoute」 button, to set it again) the button turns
+        *force*: the 「AoRoute」 button, to set it again) the button turns
         red and waits: the centreline crossing is put on the aortic root,
         then the button pressed again sets it there (user 2026-12-11; the
         click on the image is gone). True when it is set already."""
@@ -6489,7 +6489,7 @@ class CPRMixin:
         self._coro_ao_hovering = on
         if not on or was:
             return
-        msg = t("AoRoute点の位置を変更するには、AortaRouteボタンをクリックして赤にし、センターライン交点を大動脈基部に合わせてから、もう一度ボタンを押してください。")
+        msg = t("AoRoute点の位置を変更するには、AoRouteボタンをクリックして赤にし、センターライン交点を大動脈基部に合わせてから、もう一度ボタンを押してください。")
         try:
             from PyQt6.QtGui import QCursor
             from PyQt6.QtWidgets import QToolTip
@@ -6508,7 +6508,7 @@ class CPRMixin:
         return False
 
     def _coro_ao_set_at_crossing(self) -> bool:
-        """The red 「AortaRoute」 pressed: the AoRoute点 is set at the
+        """The red 「AoRoute」 pressed: the AoRoute点 is set at the
         centreline crossing (as the MV-AoV point). True when set."""
         c = getattr(self, "_center", None)
         if c is None:
@@ -6626,12 +6626,12 @@ class CPRMixin:
                    "QPushButton:checked{background:#c0392b;color:white;}")
 
     def _coro_ao_make_btn(self, row):
-        """The 「AortaRoute」 button (user 2026-12-02; 2026-12-11 like the
+        """The 「AoRoute」 button (user 2026-12-02; 2026-12-11 like the
         MV-AoV point): red = waiting — the centreline crossing onto the
         aortic root, then this button again sets it there; green = set
         (pressed: red again, to set it anew)."""
         from multi_dicomviewer.ui.study_browser import FitButton
-        b = FitButton(t("AortaRoute"))
+        b = FitButton(t("AoRoute"))
         b.setCheckable(True)
         b.setStyleSheet(self._AO_BTN_PICK)
         b.setHelpToolTip(t(
@@ -6669,13 +6669,13 @@ class CPRMixin:
             b.blockSignals(True)
             b.setChecked(picking)
             b.blockSignals(False)
-            b.setText(t("AortaRoute"))
+            b.setText(t("AoRoute"))
             b.setStyleSheet(self._AO_BTN_SET if have else self._AO_BTN_PICK)
 
     # ---- LMend / Graft (user 2026-12-14; LMend 12-15) --------------------
-    # Right of 「AortaRoute」: 「LMend」 (the LM's end = its bifurcation, one
+    # Right of 「AoRoute」: 「LMend」 (the LM's end = its bifurcation, one
     # point; set again = moved; until 12-15 「LADos」「LCXos」, two points)
-    # and 「Graft」 (a red ×, several): like AortaRoute — pressed (red), the
+    # and 「Graft」 (a red ×, several): like AoRoute — pressed (red), the
     # centreline crossing put on the place, pressed again. Set → the LM is
     # traced from it toward the AoRoute点 and registered as 「LM」. 「No-LM」
     # (no LM: LAD / LCX leave the aorta apart) instead of an LMend. Every
@@ -7124,7 +7124,7 @@ class CPRMixin:
 
     # ---- 非表示 / one JSON file per point (user 2026-12-14) ---------------
     # Right-click on a mark → 「非表示」 (that one); right-click on the
-    # AortaRoute / LMend / Graft button → all of that kind 非表示 /
+    # AoRoute / LMend / Graft button → all of that kind 非表示 /
     # 表示. Only the drawing: every Auto-Track still uses them. A point set
     # again is shown. Each point is also kept as its own JSON file in
     # 「Landmarks」 beside the CT's CPR lines (core.coronary_landmark_files):
@@ -7162,7 +7162,7 @@ class CPRMixin:
             pass
 
     def _coro_lm_btn_menu(self, kind, gpos=None) -> None:
-        """Right-click on the AortaRoute / LMend / Graft button: that kind
+        """Right-click on the AoRoute / LMend / Graft button: that kind
         非表示 / 表示 (the Graft ×s all at once); on LMend also No-LM."""
         from PyQt6.QtWidgets import QMenu
         hidden = self._coro_lm_is_hidden(kind)
@@ -7175,6 +7175,13 @@ class CPRMixin:
                    else t("{m} を非表示", m=nm))
         menu = QMenu(self)
         act = menu.addAction(txt)
+        # 「AoRoute点削除」「LMend点削除」 (user 2026-12-19: no way to delete
+        # them) — only while set
+        a_del = None
+        if kind == "AoRoute" and self._coro_ao_root() is not None:
+            a_del = menu.addAction(t("AoRoute点削除"))
+        elif kind == "LM" and "LM" in self._coro_lm_get()["ostia"]:
+            a_del = menu.addAction(t("LMend点削除"))
         a_nolm = None
         if kind == "LM":                         # LMend ↔ No-LM (12-15)
             nolm = bool(self._coro_lm_get().get("no_lm"))
@@ -7187,6 +7194,11 @@ class CPRMixin:
         hit = menu.exec(gpos)
         if hit is act:
             self._coro_lm_set_hidden(kind, not hidden)
+        elif a_del is not None and hit is a_del:
+            if kind == "AoRoute":
+                self._coro_ao_delete()
+            else:
+                self._coro_lm_delete(("LM", 0))
         elif a_nolm is not None and hit is a_nolm:
             self._coro_lm_set_no_lm(bool(a_nolm.data()))
 
@@ -7202,6 +7214,116 @@ class CPRMixin:
             self._coro_ao_redraw_mark()
         else:
             self._coro_lm_redraw()
+
+    def _coro_ao_delete(self) -> bool:
+        """「AoRoute点削除」: the AoRoute点 gone — from its tree, this
+        viewer and the CPR folder (AoRoute.json to _deleted). True when
+        there was one."""
+        if self._coro_ao_root() is None:
+            return False
+        self._coro_ao_local = None
+        shell = (self._ct_mode_shell() if hasattr(self, "_ct_mode_shell")
+                 else None)
+        if shell is not None and hasattr(shell, "coronary_set_ao_root"):
+            try:
+                shell.coronary_set_ao_root(self, None)
+            except Exception:                            # noqa: BLE001
+                import traceback
+                traceback.print_exc()
+        self._coro_lm_delete_file("AoRoute")
+        self._coro_ao_after_change()
+        try:
+            self._cpr_autotrack_hint(t("AoRoute点を削除しました。"))
+        except Exception:                                # noqa: BLE001
+            pass
+        return True
+
+    def _coro_ao_after_change(self) -> None:
+        self._coro_ao_sync_btn()
+        try:
+            self._coronary_sync_ui()
+        except Exception:                                # noqa: BLE001
+            pass
+        self._coro_ao_redraw_mark()
+        try:
+            self._refresh()
+        except Exception:                                # noqa: BLE001
+            pass
+
+    def _coro_lm_known_dir(self) -> str:
+        """The folder this CT's point files are in: the CPR folder, else
+        the one noted with its tree ("" = unknown)."""
+        d = ""
+        try:
+            d = self._cpr_next_dir() or ""
+        except Exception:                                # noqa: BLE001
+            d = ""
+        if d:
+            return d
+        shell = (self._ct_mode_shell() if hasattr(self, "_ct_mode_shell")
+                 else None)
+        if shell is not None and hasattr(shell, "coronary_lm_dir"):
+            try:
+                d = shell.coronary_lm_dir(self) or ""
+            except Exception:                            # noqa: BLE001
+                d = ""
+        return d
+
+    def _coro_lm_note_dir(self, folder) -> None:
+        shell = (self._ct_mode_shell() if hasattr(self, "_ct_mode_shell")
+                 else None)
+        if folder and shell is not None and hasattr(shell,
+                                                    "coronary_note_lm_dir"):
+            try:
+                shell.coronary_note_lm_dir(self, folder)
+            except Exception:                            # noqa: BLE001
+                pass
+
+    def _coro_lm_sync_files(self) -> list:
+        """A CT opened (again): the AoRoute / LMend kept with its tree in
+        this session but whose file is no longer in the CPR folder (deleted
+        there by hand) goes too (user 2026-12-19: deleted files, the points
+        still shown). The folder unknown / gone → nothing changes. Returns
+        the kinds dropped."""
+        import os
+        from multi_dicomviewer.core.coronary_landmark_files import (
+            FOLDER_NAME, folder_files, read_file)
+        folder = self._coro_lm_known_dir()
+        if not folder or not os.path.isdir(folder):
+            return []
+        try:
+            uid = str(self._cpr_series_uid() or "").split("#", 1)[0]
+        except Exception:                                # noqa: BLE001
+            uid = ""
+        kinds = set()
+        for d in (folder, os.path.join(folder, FOLDER_NAME)):
+            if not os.path.isdir(d):
+                continue
+            for p in folder_files(d):
+                r = read_file(p) or {}
+                ru = str((r.get("series") or {}).get("series_uid", "")
+                         or "").split("#", 1)[0]
+                if not uid or not ru or ru == uid:
+                    kinds.add(str(r.get("kind") or ""))
+        dropped = []
+        if self._coro_ao_root() is not None and "AoRoute" not in kinds:
+            self._coro_ao_local = None
+            shell = (self._ct_mode_shell()
+                     if hasattr(self, "_ct_mode_shell") else None)
+            if shell is not None and hasattr(shell, "coronary_set_ao_root"):
+                try:
+                    shell.coronary_set_ao_root(self, None)
+                except Exception:                        # noqa: BLE001
+                    import traceback
+                    traceback.print_exc()
+            dropped.append("AoRoute")
+            self._coro_ao_after_change()
+        d = self._coro_lm_get()
+        if "LM" in d["ostia"] and not kinds & {"LMend", "LADos", "LCXos"}:
+            d["ostia"].pop("LM", None)
+            self._coro_lm_put(d["ostia"], d["grafts"])
+            dropped.append("LMend")
+        return dropped
 
     def _coro_lm_hide_mark(self, hit) -> None:
         """「非表示」 on a mark: an ostium (its kind), one Graft ×."""
@@ -7274,6 +7396,7 @@ class CPRMixin:
             folder = self._coro_lm_file_dir(create=True)
             if not folder:
                 return ""
+            self._coro_lm_note_dir(folder)       # checked on a re-open
             series = (self._lv_series_meta()
                       if hasattr(self, "_lv_series_meta") else {}) or {}
             return save_point(folder, self._coro_lm_file_kind(kind), P,

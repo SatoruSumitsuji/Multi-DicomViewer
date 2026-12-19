@@ -2,7 +2,7 @@
 LCXos): 非表示 and one JSON file per point.
 
 * right-click on a mark → 「削除」「非表示」 (that one); right-click on the
-  AortaRoute / LMend / Graft button → that kind 非表示 / 表示 (the
+  AoRoute / LMend / Graft button → that kind 非表示 / 表示 (the
   Graft ×s all at once; on LMend also No-LM); only the drawing —
   Auto-Track still uses them; a point set again is shown
 * each point its own JSON file in the CT's CPR folder (CPR@…; user
@@ -263,7 +263,7 @@ check("… 非表示 on LMend: hidden", ("LM", 0) not in kinds())
 MENU["pick"] = 0
 v._coro_lm_btn_menu("LM")
 check("LMend button right-click: 「LMend を表示」(+ No-LM) → shown",
-      MENU["texts"] == [t("{m} を表示", m="LMend"),
+      MENU["texts"] == [t("{m} を表示", m="LMend"), t("LMend点削除"),
                         t("No-LM（LM なし）にする")]
       and ("LM", 0) in kinds(), MENU["texts"])
 v._coro_lm_btn_menu("Graft")
@@ -283,8 +283,8 @@ lm_b.click()
 check("… set again: shown", ("LM", 0) in kinds())
 check("AoRoute + drawn", v._coro_ao_mark_pt("B") is not None)
 v._coro_lm_btn_menu("AoRoute")
-check("AortaRoute button right-click: 「AoRoute を非表示」 → the + hidden",
-      MENU["texts"] == [t("{m} を非表示", m="AoRoute")]
+check("AoRoute button right-click: 「AoRoute を非表示」 → the + hidden",
+      MENU["texts"] == [t("{m} を非表示", m="AoRoute"), t("AoRoute点削除")]
       and v._coro_ao_mark_pt("B") is None, MENU["texts"])
 v._coro_lm_btn_menu("AoRoute")
 check("… again → shown", v._coro_ao_mark_pt("B") is not None)
@@ -313,6 +313,68 @@ v._coro_lm_menu("B", ("LM", 0), 10, 10)
 check("LMend deleted: LMend.json to _deleted",
       not os.path.exists(os.path.join(LM, "LMend.json")))
 
+# ---- 「AoRoute点削除」「LMend点削除」 on the buttons (user 2026-12-19) ----
+v._center = B.copy()
+lm_b.click()
+lm_b.click()                                     # the LMend again
+MENU["pick"] = 1                                 # 「LMend点削除」
+v._coro_lm_btn_menu("LM")
+check("LMend button right-click: 「LMend点削除」 → gone, LMend.json to "
+      "_deleted",
+      MENU["texts"][1:2] == [t("LMend点削除")]
+      and "LM" not in v._coro_lm_get()["ostia"]
+      and ("LM", 0) not in kinds()
+      and not os.path.exists(os.path.join(LM, "LMend.json")), MENU["texts"])
+MENU["pick"] = -1                                # (nothing chosen)
+v._coro_lm_btn_menu("LM")
+check("… not set: no 「LMend点削除」",
+      t("LMend点削除") not in MENU["texts"], MENU["texts"])
+MENU["pick"] = 1                                 # 「AoRoute点削除」
+v._coro_lm_btn_menu("AoRoute")
+check("AoRoute button right-click: 「AoRoute点削除」 → gone (its + too, the "
+      "button red again), AoRoute.json to _deleted",
+      MENU["texts"] == [t("{m} を非表示", m="AoRoute"), t("AoRoute点削除")]
+      and v._coro_ao_root() is None and v._coro_ao_mark_pt("B") is None
+      and not os.path.exists(os.path.join(LM, "AoRoute.json"))
+      and "2e8b57" not in ao_b.styleSheet(), MENU["texts"])
+MENU["pick"] = -1
+v._coro_lm_btn_menu("AoRoute")
+check("… not set: no 「AoRoute点削除」",
+      t("AoRoute点削除") not in MENU["texts"], MENU["texts"])
+MENU["pick"] = 0
+
+# ---- the files deleted by hand, the CT opened again (user 2026-12-19) -----
+v._center = A.copy()
+v._coro_ao_set(A)
+v._center = B.copy()
+lm_b.click()
+lm_b.click()
+check("both files there: the CT opened again keeps both points",
+      v._coro_lm_sync_files() == [] and v._coro_ao_root() is not None
+      and "LM" in v._coro_lm_get()["ostia"])
+os.remove(os.path.join(LM, "AoRoute.json"))
+os.remove(os.path.join(LM, "LMend.json"))
+dropped = v._coro_lm_sync_files()
+check("AoRoute.json / LMend.json deleted by hand, the CT opened again → "
+      "both points gone (not drawn)",
+      sorted(dropped) == ["AoRoute", "LMend"] and v._coro_ao_root() is None
+      and "LM" not in v._coro_lm_get()["ostia"]
+      and v._coro_ao_mark_pt("B") is None and ("LM", 0) not in kinds(),
+      dropped)
+v._center = A.copy()
+v._coro_ao_set(A)                                # AoRoute.json again
+v._cpr_next_dirs = {}
+_sh0 = v._ct_mode_shell
+check("the folder unknown → nothing changes",
+      v._coro_lm_sync_files() == [] and v._coro_ao_root() is not None)
+os.remove(os.path.join(LM, "AoRoute.json"))
+v._ct_mode_shell = lambda: SimpleNamespace(coronary_lm_dir=lambda vv: CPR)
+check("a new viewer (no CPR folder yet): the folder noted with its tree "
+      "is checked",
+      v._coro_lm_sync_files() == ["AoRoute"] and v._coro_ao_root() is None)
+v._ct_mode_shell = _sh0
+v._cpr_next_dirs = {v._cpr_series_uid(): CPR}
+
 # ---- dropped back -----------------------------------------------------------
 from multi_dicomviewer.ui.main_window import MainWindow  # noqa: E402
 
@@ -340,6 +402,10 @@ check("the files dropped: the points back (AoRoute, Graft; old LADos + "
 m._open_landmark_files([pg])
 got = w.landmarks_for_series("drop-uid")
 check("… dropped again: the Graft × not doubled", len(got["grafts"]) == 1)
+check("… their folder noted with the tree (checked when the CT is opened "
+      "again)",
+      os.path.normcase(w.lm_dir_for_series("drop-uid"))
+      == os.path.normcase(SRC), w.lm_dir_for_series("drop-uid"))
 pn = lmf.save_point(SRC, "NoLM", None, SER2)
 m._open_landmark_files([pn])
 got = w.landmarks_for_series("drop-uid")
@@ -367,6 +433,8 @@ check("the Landmarks folder dropped: its points back (_deleted not read)",
 src = (ROOT / "multi_dicomviewer/ui/main_window.py").read_text("utf-8")
 check("a folder of point files only is not DICOM-scanned",
       "a folder of point files only: not DICOM-scanned" in src)
+check("a CT opened: its point files checked (_coro_lm_sync_files)",
+      "v._coro_lm_sync_files()" in src)
 
 print("ALL PASS" if not fails else f"{len(fails)} FAILED: {fails}")
 sys.stdout.flush()

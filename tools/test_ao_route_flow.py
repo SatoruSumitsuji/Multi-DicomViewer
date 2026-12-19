@@ -5,7 +5,7 @@ AoRoute点: once set (green + / button green), the cursor over the green +
 says how to move it (the button first); the button pressed → red, the +
 hidden, no dialog. Set like the MV-AoV point (user 2026-12-11): a click on
 the image does NOT set it any more — the centreline crossing is put on the
-aortic root and the red 「AortaRoute」 pressed → set at the crossing, the +
+aortic root and the red 「AoRoute」 pressed → set at the crossing, the +
 back, the button green again.
 
 軽量化: a refresh paints each pane ONCE (it painted the Coronary Tree panes
@@ -230,16 +230,16 @@ check("pick: the same line as before (on / near / off a line)",
 # ---- AoRoute点 flow ---------------------------------------------------------
 btn = v._coro_ao_btn2
 mk = v._coro_ao_mark_pt("B")
-check("set: the green + shown, the button green 「AortaRoute」",
+check("set: the green + shown, the button green 「AoRoute」",
       mk is not None and v.pane["B"].ao_mark.GetVisibility()
-      and btn.text() == t("AortaRoute") and "2e8b57" in btn.styleSheet()
+      and btn.text() == t("AoRoute") and "2e8b57" in btn.styleSheet()
       and not btn.isChecked())
 sx, sy = v._world_to_qt("B", *mk)
 tips.clear()
 v._coro_ao_hover("B", sx + 40, sy + 40)
 check("hover: away from the + → nothing", tips == [])
 v._coro_ao_hover("B", sx + 3, sy - 2)
-msg = t("AoRoute点の位置を変更するには、AortaRouteボタンをクリックして赤に"
+msg = t("AoRoute点の位置を変更するには、AoRouteボタンをクリックして赤に"
         "し、センターライン交点を大動脈基部に合わせてから、もう一度ボタンを"
         "押してください。")
 check("hover: over the + → how to move it", tips == [msg], tips)

@@ -2463,12 +2463,12 @@
   "Draw Point を停止しました（線は登録していません。点はそのまま残っています）。": "Draw Point detenido (no se registró ninguna línea; los puntos se conservan).",
   "（時間の上限に達したため、残りの点は計算していません）": "(Se alcanzó el límite de tiempo; los puntos restantes no se procesaron.)",
   "Draw Point でエラーが発生しました: {e}": "Se produjo un error en Draw Point: {e}",
-  "まず AoRoute点を設定してください（センターライン交点を大動脈基部に合わせて、赤い「AortaRoute」を押します）。設定すると{n}を続けます。": "Defina primero el punto AoRoute (coloque el cruce de las líneas centrales en la raíz aórtica y pulse el botón rojo \"AortaRoute\"). Después continúa {n}.",
+  "まず AoRoute点を設定してください（センターライン交点を大動脈基部に合わせて、赤い「AoRoute」を押します）。設定すると{n}を続けます。": "Defina primero el punto AoRoute (coloque el cruce de las líneas centrales en la raíz aórtica y pulse el botón rojo \"AoRoute\"). Después continúa {n}.",
   "点 {k}/{n} から内腔中心線を延長中": "Extendiendo la línea central de la luz desde el punto {k}/{n}",
-  "センターライン交点を大動脈基部（冠動脈入口部の高さの大動脈の中心）に合わせて、赤い「AortaRoute」ボタンを押してください。": "Coloque el cruce de las líneas centrales en la raíz aórtica (el centro de la aorta a la altura de los ostium coronarios) y pulse el botón rojo \"AortaRoute\".",
-  "AoRoute点の位置を変更するには、AortaRouteボタンをクリックして赤にし、センターライン交点を大動脈基部に合わせてから、もう一度ボタンを押してください。": "Para mover el punto AoRoute, pulse el botón AortaRoute (se vuelve rojo), coloque el cruce de las líneas centrales en la raíz aórtica y pulse el botón de nuevo.",
+  "センターライン交点を大動脈基部（冠動脈入口部の高さの大動脈の中心）に合わせて、赤い「AoRoute」ボタンを押してください。": "Coloque el cruce de las líneas centrales en la raíz aórtica (el centro de la aorta a la altura de los ostium coronarios) y pulse el botón rojo \"AoRoute\".",
+  "AoRoute点の位置を変更するには、AoRouteボタンをクリックして赤にし、センターライン交点を大動脈基部に合わせてから、もう一度ボタンを押してください。": "Para mover el punto AoRoute, pulse el botón AoRoute (se vuelve rojo), coloque el cruce de las líneas centrales en la raíz aórtica y pulse el botón de nuevo.",
   "AoRoute点を設定してください：": "Defina el punto AoRoute: ",
-  "AortaRoute": "AortaRoute",
+  "AoRoute": "AoRoute",
   "AoRoute点（大動脈基部）を設定します。赤のときに、センターライン交点を大動脈基部（冠動脈入口部の高さの大動脈の中心）に合わせてこのボタンを押すと、その位置に設定されます。幹（LM / LAD / LCX / RCA）は、この点に近い端を近位とします。緑 = 設定済み（押すと赤に戻り、設定し直せます）・赤 = 設定待ち。": "Define el punto AoRoute (raíz aórtica). Mientras está en rojo, coloque el cruce de las líneas centrales en la raíz aórtica (el centro de la aorta a la altura de los ostium coronarios) y pulse este botón: se fija allí. El extremo de un tronco (LM / LAD / LCX / RCA) más cercano a este punto es el proximal. Verde = definido (púlselo para volver a rojo y definirlo de nuevo); rojo = en espera.",
   "Draw Point：冠動脈の上をクリックして点を置きます（5 mm SlabMIP の視線上で最も HU 値が高い点）。点はドラッグで移動、Ctrl+Z で取り消しです。置き終わったらもう一度押すと確認が出て、Yes で各点から内腔中心線を両方向に延ばします（AoRoute点に近い点から順に。既存の中心線・大動脈・急に太くなる所で停止）。できた線は Coronary Tree タブの血管リストに入るので、幹と親を設定してください": "Draw Point: haga clic sobre las coronarias para colocar puntos (el punto más brillante en la línea de visión del MIP de 5 mm). Arrastre un punto para moverlo; Ctrl+Z deshace. Al terminar, pulse de nuevo: tras confirmar, Sí extiende una línea central de la luz desde cada punto en ambos sentidos (primero el punto más cercano al punto AoRoute; se detiene en líneas centrales existentes, la aorta y ensanchamientos bruscos). Las líneas se añaden a la lista de vasos de la pestaña Coronary Tree: defina allí los troncos y los padres",
   "これらのPointから内腔中心線を設定していいですか？（{n} 点）": "¿Crear las líneas centrales de la luz a partir de estos puntos? ({n} puntos)",
@@ -2647,5 +2647,8 @@
   "長軸の計測：引き抜き速度が分からないため、横方向はフレーム数で表示します（右クリック →「引き抜き速度を設定…」）": "Medición del eje largo: no se conoce la velocidad de retirada, por lo que la longitud a lo largo se muestra en fotogramas (clic derecho → «Establecer velocidad de retirada…»)",
   "引き抜き速度 (mm/s)（フレームレート {f:.1f} fps）": "Velocidad de retirada (mm/s) (frecuencia {f:.1f} fps)",
   "フレーム間隔 (mm/frame)（フレームレートが分かりません）": "Separación entre fotogramas (mm/fotograma) (frecuencia desconocida)",
-  "ドラッグで画像を移動します": "Arrastre para mover la imagen"
+  "ドラッグで画像を移動します": "Arrastre para mover la imagen",
+  "AoRoute点削除": "Eliminar punto AoRoute",
+  "LMend点削除": "Eliminar punto LMend",
+  "AoRoute点を削除しました。": "Punto AoRoute eliminado."
 }
