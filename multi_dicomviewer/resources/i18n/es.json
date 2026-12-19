@@ -2650,5 +2650,15 @@
   "ドラッグで画像を移動します": "Arrastre para mover la imagen",
   "AoRoute点削除": "Eliminar punto AoRoute",
   "LMend点削除": "Eliminar punto LMend",
-  "AoRoute点を削除しました。": "Punto AoRoute eliminado."
+  "AoRoute点を削除しました。": "Punto AoRoute eliminado.",
+  "遠位点の追加": "Añadir puntos distales",
+  "最遠位点を表示し、その先に点を追加します（3 mm の自動設定なし・Rotation / Paging も使えます）。右クリック、または SaveEdit / SaveNext / SaveExit で確定します": "Muestra el punto más distal y añade puntos más allá (sin puntos automáticos de 3 mm; Rotation / Paging disponibles). Confirme con clic derecho o SaveEdit / SaveNext / SaveExit",
+  "途中点の追加": "Añadir un punto intermedio",
+  "CPR線を削除": "Eliminar línea CPR",
+  "遠位点の追加：最遠位点の先に点を追加してください（Rotation・Paging は Alt+ドラッグ）。右クリック、または SaveEdit / SaveNext / SaveExit で確定します": "Añadir puntos distales: añada puntos más allá del punto más distal (Rotation / Paging: Alt+arrastrar). Confirme con clic derecho o SaveEdit / SaveNext / SaveExit",
+  "この点含め以降の遠位点全削除": "Eliminar este punto y todos los distales",
+  "この編集点と、それより遠位（先）の編集点をすべて削除します（Ctrl+Z で戻せます）": "Elimina este punto de edición y todos los distales a él (Ctrl+Z los restaura)",
+  "この点を含め遠位の編集点 {n} 点を削除しました（Ctrl+Z で戻せます）": "Se eliminaron {n} puntos de edición, este y los distales (Ctrl+Z los restaura)",
+  "保存先から無くなったファイルのデータ（CPR線 {n} 本・点 {p} 個）は読み込みません": "No se cargan los datos de archivos que ya no están en su carpeta ({n} líneas CPR, {p} puntos)",
+  "保存先から無くなった .cpr.json の線 {n} 本は読み込みません。": "No se cargan {n} líneas cuyo .cpr.json ya no está en su carpeta."
 }

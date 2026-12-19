@@ -115,6 +115,28 @@ check("Alt+drag: no lasso, zooms this pane only",
 lasso, zoomed = drag(SH)
 check("Shift+drag (no Alt): still the line-ends lasso", lasso)
 
+# 赤枠 (Measure off — user 2026-12-19: 赤枠なのに Alt+ was needed: the
+# Shift+drag for both panes drew the lasso once the LM line was there)
+v._meas_on = False
+v._update_active_frames()
+f = v._frames[v._active_pane].styleSheet()
+check("Measure off: the frame is red (no Alt needed)", "#ff2020" in f, f)
+lasso, zoomed = drag(SH)
+check("赤枠 Shift+drag off the line ends: no lasso — zooms BOTH panes",
+      not lasso and zoomed == {"A": True, "B": True}, (lasso, zoomed))
+lasso, zoomed = drag(Qt.KeyboardModifier.NoModifier)
+check("赤枠 plain drag: zooms this pane (no Alt)",
+      not lasso and zoomed == {"A": True, "B": False}, (lasso, zoomed))
+x0, y0 = cv.width() * 0.3, cv.height() * 0.3
+v._coro_line_ends = lambda: [("v1", "last", None)]
+v._coro_end_screen = lambda which, P: (x0, y0)
+lasso, zoomed = drag(SH)
+check("赤枠 Shift+press ON a line end: the lasso / toggle as before", lasso)
+src = (ROOT / "multi_dicomviewer/viewers/ct_viewer_pygfx.py").read_text(
+    "utf-8")
+check("pygfx: the same rule (_coro_end_lasso_ok)",
+      "if self._coro_end_lasso_ok(key, x, y):" in src)
+
 print("ALL PASS" if not fails else f"{len(fails)} FAILED")
 sys.stdout.flush()
 os._exit(1 if fails else 0)

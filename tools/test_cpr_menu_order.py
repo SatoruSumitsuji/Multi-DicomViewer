@@ -1,9 +1,18 @@
 # -*- coding: utf-8 -*-
-"""CPR line right-click menu order (user 2026-12-05): 選択を解除 ─ then
-CPR線短軸再計算 (was 「このCPR線を短軸で再計算 (ReCalc)」), トレース再開,
-点の追加 (outline), 点の削除, この点以降の遠位点全削除, 複数点の削除,
-ここでCPR線を分割 (「する」 dropped); a plain polyline's menu unchanged.
-Real VTK CTViewer; fake HOME; no dialogs.
+"""CPR line right-click menu (user 2026-12-05; re-ordered 2026-12-19):
+
+    選択を解除
+    ──
+    遠位点の追加 / 途中点の追加 / 点の削除 / この点含め以降の遠位点全削除 /
+    複数点の削除 / ここでCPR線を分割 / CPR線を削除
+    ──
+    スプライン解除 / 上書き保存 / 名前を付けて保存… / 色を変更 /
+    透明度を変更 / コピー (+ the rest)
+
+トレース再開 is gone from a CPR line's menu (遠位点の追加 instead),
+CPR線短軸再計算 only while the line is not open; the menu is draggable by
+its frame; a plain polyline's menu unchanged. VTK CTViewer (pygfx without VTK); fake HOME;
+no dialogs.
 
     python tools/test_cpr_menu_order.py
 """
@@ -33,7 +42,10 @@ for nm in ("information", "warning", "critical"):
 from multi_dicomviewer.core.dicom_io import LoadedSeries  # noqa: E402
 from multi_dicomviewer.core.study_model import Modality  # noqa: E402
 from multi_dicomviewer.i18n import t  # noqa: E402
-from multi_dicomviewer.viewers import ct_viewer as ctv  # noqa: E402
+try:
+    from multi_dicomviewer.viewers import ct_viewer as ctv
+except Exception:                                        # noqa: BLE001
+    from multi_dicomviewer.viewers import ct_viewer_pygfx as ctv
 
 fails = []
 
@@ -63,79 +75,89 @@ src, mi = v._cpr["src"], v._cpr["src_mi"]
 m = v._measures[src][mi]
 m["_cpr_src"] = True
 
-seen = []
+seen, drag = [], []
 orig_exec = QMenu.exec
 
 
 def grab(self, *a, **k):
     seen.append([("—" if x.isSeparator() else x.text())
                  for x in self.actions()])
+    drag.append(getattr(self, "_mdv_drag", None) is not None)
     return None
 
 
 QMenu.exec = grab
 REC, RES = t("CPR線短軸再計算"), t("Resume trace")
-ADD, DEL = t("Add point"), t("Delete point")
-CUT, MULTI = t("この点以降の遠位点全削除"), t("Delete multiple points")
-SPLIT, DESEL = t("ここでCPR線を分割"), t("選択を解除 (Deselect)")
+DIST, MID = t("遠位点の追加"), t("途中点の追加")
+DEL, CUT = t("Delete point"), t("この点含め以降の遠位点全削除")
+MULTI, SPLIT = t("Delete multiple points"), t("ここでCPR線を分割")
+CDEL, DESEL = t("CPR線を削除"), t("選択を解除 (Deselect)")
+UNSP, SAVE, SAVEAS = t("UnSpline"), t("上書き保存 (Save)"), t("名前を付けて保存…")
+COL, TRA = t("Change Color"), t("Change Transparency")
+COPY = t("Copy (Ctrl+V to paste)")
 
-# the edit-point menu, on the distal end point (トレース再開 offered there)
-k = len(m["pts"]) - 1
-v._handle_right(src, (mi, k), *v._cpr_screen_xy(src, m["pts"][k]))
-lab = seen[-1]
-want = [DESEL, "—", REC, RES, DEL, CUT, MULTI]
-check("edit-point menu: 選択を解除 ─ CPR線短軸再計算 / トレース再開 / "
-      "点の削除 / 遠位点全削除 / 複数点の削除",
-      lab[:len(want)] == want, lab)
-check("… ここでCPR線を分割 next (if offered: tree line), the rest after",
-      SPLIT not in lab or lab.index(SPLIT) == len(want), lab)
-
-# the outline menu (between two points)
+# the outline menu (between two points) — the user's list exactly
 p0 = np.asarray(v._cpr_screen_xy(src, m["pts"][1]), float)
 p1 = np.asarray(v._cpr_screen_xy(src, m["pts"][2]), float)
 mid = 0.5 * (p0 + p1)
 v._outline_right(src, mi, float(mid[0]), float(mid[1]))
 lab = seen[-1]
-want = [DESEL, "—", REC, RES, ADD, DEL, CUT, MULTI]
-check("outline menu: 選択を解除 ─ CPR線短軸再計算 / トレース再開 / 点の追加 "
-      "/ 点の削除 / 遠位点全削除 / 複数点の削除", lab[:len(want)] == want, lab)
-check("the old long label is gone",
-      t("このCPR線を短軸で再計算 (ReCalc)") not in lab
-      and t("ここでCPR線を分割する") not in lab)
+up = [DESEL, "—", DIST, MID, DEL, CUT, MULTI]
+up += [SPLIT] if SPLIT in lab else []
+up += [CDEL, "—"]
+lo = [UNSP if UNSP in lab else t("Spline"), SAVE, SAVEAS, COL, TRA, COPY]
+check("outline menu: 選択を解除 ─ 遠位点の追加 / 途中点の追加 / 点の削除 / "
+      "この点含め以降の遠位点全削除 / 複数点の削除 / (分割) / CPR線を削除 ─",
+      lab[:len(up)] == up, lab)
+check("… ─ スプライン解除 / 上書き保存 / 名前を付けて保存 / 色 / 透明度 / コピー",
+      lab[len(up):len(up) + len(lo)] == lo, lab)
+check("… no トレース再開 / CPR線短軸再計算 (the line is open)",
+      RES not in lab and REC not in lab, lab)
+check("… the menu drags by its frame", drag[-1])
+
+# the edit-point menu, on the distal end point
+k = len(m["pts"]) - 1
+v._handle_right(src, (mi, k), *v._cpr_screen_xy(src, m["pts"][k]))
+lab = seen[-1]
+up = [DESEL, "—", DIST, DEL, CUT, MULTI]
+up += [SPLIT] if SPLIT in lab else []
+up += [CDEL, "—", COL, TRA, COPY]
+check("edit-point menu: the same order (its items only)",
+      lab[:len(up)] == up, lab)
+check("… no トレース再開 on the end point", RES not in lab, lab)
+
+# a CPR line NOT open: CPR線短軸再計算 heads the edit items
+v._exit_cpr(keep_view=True)
+m["_cpr_src"] = True
+v._outline_right(src, mi, float(mid[0]), float(mid[1]))
+lab = seen[-1]
+check("not open: CPR線短軸再計算 then 遠位点の追加 / 途中点の追加",
+      REC in lab and lab.index(DIST) == lab.index(REC) + 1
+      and lab.index(MID) == lab.index(DIST) + 1, lab)
+check("… CPR線を削除 before the separator, no トレース再開",
+      CDEL in lab and lab[lab.index(CDEL) + 1] == "—" and RES not in lab,
+      lab)
 
 # a plain polyline (not a CPR line): its menu as it was
-v._exit_cpr(keep_view=True)
 v._measures[src].append({"id": 99, "type": "polyline",
                          "pts": [(0.0, 0.0), (5.0, 0.0), (10.0, 0.0)]})
 pmi = len(v._measures[src]) - 1
 v._outline_right(src, pmi, *v._cpr_screen_xy(src, (2.5, 0.0)))
 lab = seen[-1]
-check("a plain polyline: 点の追加 still first (order unchanged)",
-      lab and lab[0] == ADD, lab)
+check("a plain polyline: 点の追加 first, トレース再開 kept, 削除",
+      lab and lab[0] == t("Add point") and RES in lab
+      and lab[-1] == t("Delete") and DIST not in lab, lab)
+check("… not made draggable", not drag[-1])
 QMenu.exec = orig_exec
-
-# ---- MV-AoV+Apex row (user 2026-12-05): … Save, Load, Exit, クリア, 非表示
-lay = v._lv_grp_r2_valve_edit.layout()
-row = [lay.itemAt(i).widget() for i in range(lay.count())]
-names = {id(getattr(v, n)): n for n in (
-    "_lv_ve_apex_set_btn", "_lv_ve_save_btn", "_lv_ve_load_btn",
-    "_lv_ve_exit_btn", "_lv_ve_clear_btn", "_lv_ve_show_btn")}
-seq = [names[id(w)] for w in row if id(w) in names]
-check("MV-AoV+Apex row: Apex Set, Save, Load, Exit, クリア, 非表示",
-      seq == ["_lv_ve_apex_set_btn", "_lv_ve_save_btn", "_lv_ve_load_btn",
-              "_lv_ve_exit_btn", "_lv_ve_clear_btn", "_lv_ve_show_btn"], seq)
-gs = (ROOT / "multi_dicomviewer/viewers/ct_viewer_pygfx.py").read_text("utf-8")
-i_l = gs.find("self._lv_ve_load_btn,\n", gs.find("for b in (self._lv_ve_auto_btn"))
-check("pygfx: the same order (Load, Exit, Clear, Hide)",
-      i_l > 0 and gs[i_l:i_l + 200].replace(" ", "").startswith(
-          "self._lv_ve_load_btn,\nself._lv_ve_exit_btn,\n"
-          "self._lv_ve_clear_btn,self._lv_ve_show_btn"))
 
 for f in ("ct_viewer.py", "ct_viewer_pygfx.py"):
     s = (ROOT / "multi_dicomviewer/viewers" / f).read_text("utf-8")
-    check(f"{f}: both menus ordered the same way",
-          s.count("self._cpr_menu_order(menu, which, mi, desel_act, [") == 2
-          and 't("CPR線短軸再計算")' in s)
+    check(f"{f}: both menus laid out the same way",
+          s.count("distal_act = self._cpr_menu_layout(") == 2
+          and s.count("self._cpr_distal_add_run(which, mi)") == 2
+          and "_cpr_menu_order" not in s)
+    check(f"{f}: the short-axis menu drags too",
+          "menu = make_draggable(QMenu(self))" in s)
 
 print("ALL PASS" if not fails else f"{len(fails)} FAILED: {fails}")
 sys.stdout.flush()

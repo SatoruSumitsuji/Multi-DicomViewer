@@ -127,6 +127,8 @@ class CPRMixin:
         Save&Exit goes through here too (rearm=False). *fin*: the SaveNext /
         Save&Exit buttons — the line saved is done, 状況 ◯ (user 2026-12-01;
         自動延長 then leaves it — × again by hand to extend it)."""
+        # 「遠位点の追加」 being drawn: confirmed first (user 2026-12-19)
+        self._cpr_distal_flush()
         m = None
         ok = False
         evid0 = getattr(self, "_coro_edit_vid", "") or ""
@@ -919,7 +921,9 @@ class CPRMixin:
     def _cpr_can_save(self) -> bool:
         """Save / Save&Exit enabled: a short-axis is built, or a set CPR line
         whose short-axis was left (VR表示 / Draw) is still there."""
-        return self._cpr is not None or self._cpr_parked_target() is not None
+        return (self._cpr is not None
+                or self._cpr_parked_target() is not None
+                or self._cpr_distal_draft())     # 遠位点の追加 (12-19)
 
     def _cpr_ensure_built(self, target=None) -> bool:
         """Make sure a short-axis is built for CPR line *target* (pane, index) —
@@ -1147,8 +1151,12 @@ class CPRMixin:
         # registered, then the line opened for editing (short axis, selected)
         # — after this click is done. VR表示 open: confirmed only, as before
         # (the VR stays; Save stores it).
-        save_edit = not self._cpr_vr_active()
-        if not save_edit and not getattr(self, "_coronary_mpr_pending", False):
+        # (SaveEdit / SaveNext / SaveExit confirming a 「遠位点の追加」: the
+        # button's own save follows — no SaveEdit / Draw here)
+        hold = bool(getattr(self, "_cpr_confirm_hold", False))
+        save_edit = not self._cpr_vr_active() and not hold
+        if (not save_edit and not hold
+                and not getattr(self, "_coronary_mpr_pending", False)):
             self._coronary_draw()                # re-arm Draw for the next one
         self._redraw_meas(pane)
         self._coronary_sync_ui()
@@ -4158,6 +4166,25 @@ class CPRMixin:
             return False
         return self._coro_work_on() and bool(self._coro_line_ends())
 
+    def _coro_end_lasso_ok(self, which, sx, sy) -> bool:
+        """A Shift+press starts the line-ends lasso / toggle: with Measure
+        on (橙枠 — the view tools need Alt then anyway), or — 赤枠 — only
+        when pressed ON a line end (user 2026-12-19: 赤枠なのに Alt+ — a
+        Shift+drag for both panes drew the lasso once the LM line was
+        there). Elsewhere a red-frame Shift+drag is the view tool."""
+        if not self._coro_end_sel_ok(which):
+            return False
+        if getattr(self, "_meas_on", False) or self._seed_on():
+            return True
+        for _v, _e, P in self._coro_line_ends():
+            try:
+                qx, qy = self._coro_end_screen(which, P)
+            except Exception:                            # noqa: BLE001
+                continue
+            if math.hypot(qx - sx, qy - sy) <= self._CORO_END_PX:
+                return True
+        return False
+
     def _coro_end_sel_get(self) -> set:
         """Selected line ends {(vid, end)} still drawn now."""
         sel = getattr(self, "_coro_end_sel", None) or set()
@@ -5529,52 +5556,193 @@ class CPRMixin:
             menu.addAction(a)
         return a
 
-    def _cpr_menu_order(self, menu, which, mi, desel, order) -> None:
-        """The CPR line's right-click menu (user 2026-12-05): right after
-        「選択を解除」 and its separator (else at the top) — CPR線短軸再計算,
-        トレース再開, 点の追加, 点の削除, 遠位点全削除, 複数点の削除, ここで
-        CPR線を分割 (*order*, None skipped); the rest as it was. A plain
-        polyline's menu is left as it is."""
+    def _cpr_menu_layout(self, menu, which, mi, desel, top, bottom,
+                         drop=()):
+        """The CPR line's right-click menu (user 2026-12-19):
+
+            選択を解除
+            ──
+            [CPR線短軸再計算 — only while the line is NOT open]
+            遠位点の追加 / 途中点の追加 / 点の削除 /
+            この点含め以降の遠位点全削除 / 複数点の削除 /
+            ここでCPR線を分割 / CPR線を削除
+            ──
+            スプライン解除 / 上書き保存 / 名前を付けて保存… / 色を変更 /
+            透明度を変更 / コピー  (+ the rest, as they were)
+
+        *top* = {"recalc", "add", "del", "cut", "multi", "split",
+        "delete"} and *bottom* = {"spline", "save", "save_as", "copy"}
+        (None skipped; the colour / transparency submenus are found in
+        the menu); *drop* = actions taken out (トレース再開 — replaced by
+        遠位点の追加). The menu can be moved by dragging its frame. A
+        plain polyline's menu is left as it is. Returns the 「遠位点の
+        追加」 action (None = not a CPR line)."""
         try:
             m = self._measures[which][mi]
         except (KeyError, IndexError, TypeError):
-            return
+            return None
         if not (m.get("_cpr_src") or self._cpr_is_cpr_line(m)
                 or self._cpr_is_src(which, mi)):
-            return
-        acts = [a for a in order if a is not None]
-        if not acts:
-            return
-        for a in acts:
+            return None
+        try:
+            from multi_dicomviewer.ui.menu_drag import make_draggable
+            make_draggable(menu)
+        except Exception:                                # noqa: BLE001
+            pass
+        distal = None
+        if (m.get("type") == "polyline" and m.get("_lv") is None
+                and len(m.get("pts") or []) >= 2):
+            distal = menu.addAction(t("遠位点の追加"))   # (placed below)
+            distal.setToolTip(t(
+                "最遠位点を表示し、その先に点を追加します（3 mm の自動設定なし・"
+                "Rotation / Paging も使えます）。右クリック、または SaveEdit / "
+                "SaveNext / SaveExit で確定します"))
+        recalc = top.get("recalc")
+        if recalc is not None and self._cpr_is_src(which, mi):
+            recalc = None                        # (open already: not offered)
+        add, dele = top.get("add"), top.get("delete")
+        if add is not None:
+            add.setText(t("途中点の追加"))
+        if dele is not None:
+            dele.setText(t("CPR線を削除"))
+        sub = {}
+        for a in menu.actions():
+            sm = a.menu() if hasattr(a, "menu") else None
+            if sm is not None:
+                sub.setdefault(sm.title(), a)
+        upper = [recalc, distal, add, top.get("del"), top.get("cut"),
+                 top.get("multi"), top.get("split"), dele]
+        lower = [bottom.get("spline"), bottom.get("save"),
+                 bottom.get("save_as"), sub.get(t("Change Color")),
+                 sub.get(t("Change Transparency")), bottom.get("copy")]
+        upper = [a for a in upper if a is not None]
+        lower = [a for a in lower if a is not None]
+        gone = {id(a) for a in drop if a is not None}
+        if top.get("recalc") is not None and recalc is None:
+            gone.add(id(top["recalc"]))
+        placed = {id(a) for a in upper + lower} | gone
+        if desel is not None:
+            placed.add(id(desel))
+        rest = [a for a in menu.actions()
+                if not a.isSeparator() and id(a) not in placed]
+        for a in list(menu.actions()):
             menu.removeAction(a)
-        cur = menu.actions()
-        i = 0
-        if desel is not None and desel in cur:
-            i = cur.index(desel) + 1
-            if i < len(cur) and cur[i].isSeparator():
-                i += 1
-        before = cur[i] if i < len(cur) else None
-        for a in acts:
-            if before is not None:
-                menu.insertAction(before, a)
-            else:
-                menu.addAction(a)
+        if desel is not None:
+            menu.addAction(desel)
+            menu.addSeparator()
+        for a in upper:
+            menu.addAction(a)
+        if lower or rest:
+            menu.addSeparator()
+        for a in lower + rest:
+            menu.addAction(a)
+        return distal
 
-    # ---- 「この点以降の遠位点全削除」 (user 2026-12-05): right-click ▸
-    # below 「点の削除」 — every edit point DISTAL to this one goes (the
-    # line runs proximal → distal: AoRoute set). One Ctrl+Z.
+    # ---- 「遠位点の追加」 (user 2026-12-19): the line's most distal point is
+    # shown and points are added beyond it — as placed (no 3 mm band points,
+    # no Auto), the view free (Rotation / Paging with Alt, 橙枠); confirmed
+    # with the right-click or SaveEdit / SaveNext / SaveExit; SaveEdit then
+    # opens the short axis on the old end (the points beyond it to check).
+    def _cpr_distal_end_vi(self, m) -> int:
+        """The line's distal end: the end farther from the AoRoute点 (the
+        last point when it is not set)."""
+        n = len(m.get("pts") or [])
+        last = max(0, n - 1)
+        p3 = m.get("pts3d")
+        try:
+            ao = self._coro_ao_root()
+        except Exception:                                # noqa: BLE001
+            ao = None
+        if ao is not None and p3 and len(p3) == n and n >= 2:
+            a = np.asarray(ao, float).reshape(3)
+            d0 = float(np.linalg.norm(np.asarray(p3[0], float) - a))
+            d1 = float(np.linalg.norm(np.asarray(p3[-1], float) - a))
+            return 0 if d0 > d1 else last
+        return last
+
+    def _cpr_distal_add_run(self, which, mi) -> bool:
+        """「遠位点の追加」 picked on CPR line *mi* of *which*. True when the
+        line is open for adding points."""
+        try:
+            m = self._measures[which][mi]
+        except (KeyError, IndexError, TypeError):
+            return False
+        if m.get("type") != "polyline" or len(m.get("pts") or []) < 2:
+            return False
+        vi = self._cpr_distal_end_vi(m)
+        rid = m.get("id")
+        self._cpr_resume_capture(which, mi)      # before _exit_cpr forgets it
+        c = self._cpr
+        if c is not None and c.get("src") == which and c.get("src_mi") == mi:
+            self._exit_cpr(keep_view=True)
+        self._resume_trace(which, mi, vi)
+        d = getattr(self, "_draft", None)
+        if not (isinstance(d, dict) and d.get("resume_id") == rid):
+            return False
+        d.pop("_band_n0", None)          # no band: no 3 mm points, view free
+        d["_distal_add"] = True
+        try:
+            sh = self.window()
+            if hasattr(sh, "coronary_overlay_refresh"):
+                sh.coronary_overlay_refresh()
+        except Exception:                                # noqa: BLE001
+            pass
+        p3 = d.get("pts3d") or []
+        if p3:
+            self._coro_show_point(np.asarray(p3[-1], float))   # 最遠位点
+        try:
+            self._coronary_sync_ui()             # SaveEdit / Next / Exit on
+        except Exception:                                # noqa: BLE001
+            pass
+        try:
+            self._cpr_autotrack_hint(t(
+                "遠位点の追加：最遠位点の先に点を追加してください（Rotation・"
+                "Paging は Alt+ドラッグ）。右クリック、または SaveEdit / "
+                "SaveNext / SaveExit で確定します"))
+        except Exception:                                # noqa: BLE001
+            pass
+        return True
+
+    def _cpr_distal_draft(self) -> bool:
+        """A 「遠位点の追加」 line is being extended (the draft)."""
+        d = getattr(self, "_draft", None)
+        return (isinstance(d, dict) and bool(d.get("_distal_add"))
+                and len(d.get("pts") or []) >= 2)
+
+    def _cpr_distal_flush(self) -> bool:
+        """SaveEdit / SaveNext / SaveExit during 「遠位点の追加」: the line
+        is confirmed first (as the right-click would, without its own
+        SaveEdit — the button's save follows). True when confirmed."""
+        if not self._cpr_distal_draft():
+            return False
+        self._cpr_confirm_hold = True
+        try:
+            self._measure_finish_draft()
+        finally:
+            self._cpr_confirm_hold = False
+        return True
+
+    # ---- 「この点含め以降の遠位点全削除」 (user 2026-12-05; 12-19: this
+    # point goes too, so named): right-click ▸ below 「点の削除」 — this edit
+    # point and every one DISTAL to it go (the line runs proximal → distal:
+    # AoRoute set). One Ctrl+Z.
+    @staticmethod
+    def _cpr_cut_ok(vi, n) -> bool:
+        """Point *vi* and the ones after it can go: 2 points stay."""
+        return vi is not None and 2 <= int(vi) <= n - 1
+
     def _cpr_cut_distal_add(self, menu, which, mi, vi, after=None):
-        """Put 「この点以降の遠位点全削除」 right below *after* (「点の削
-        除」) on the line open for editing; *vi* = the edit point. Greyed
-        when nothing is distal to it, or fewer than 2 points would stay."""
+        """Put 「この点含め以降の遠位点全削除」 right below *after* (「点の
+        削除」) on the line open for editing; *vi* = the edit point. Greyed
+        when fewer than 2 points would stay."""
         if vi is None or not self._cpr_multi_del_ok(which, mi):
             return None
         n = len(self._measures[which][mi].get("pts3d") or [])
         from PyQt6.QtGui import QAction
-        a = QAction(t("この点以降の遠位点全削除"), menu)
-        a.setToolTip(t("この編集点より遠位（先）の編集点をすべて削除します"
-                       "（この点は残ります・Ctrl+Z で戻せます）"))
-        a.setEnabled(1 <= int(vi) < n - 1)
+        a = QAction(t("この点含め以降の遠位点全削除"), menu)
+        a.setToolTip(t("この編集点と、それより遠位（先）の編集点をすべて"
+                       "削除します（Ctrl+Z で戻せます）"))
+        a.setEnabled(self._cpr_cut_ok(vi, n))
         a.setData(int(vi))
         acts = menu.actions()
         if after is not None and after in acts:
@@ -5588,19 +5756,19 @@ class CPRMixin:
         return a
 
     def _cpr_cut_distal(self, which, mi, vi) -> bool:
-        """Delete every edit point after *vi* (distal) of line *mi* on
-        *which*; at least 2 stay. True when deleted."""
+        """Delete edit point *vi* and every one after it (distal) of line
+        *mi* on *which*; at least 2 stay. True when deleted."""
         try:
             m = self._measures[which][mi]
         except (KeyError, IndexError, TypeError):
             return False
         p3 = [np.asarray(q, float) for q in (m.get("pts3d") or [])]
         vi = int(vi)
-        if not (1 <= vi < len(p3) - 1):
+        if not self._cpr_cut_ok(vi, len(p3)):
             return False
         before = self._meas_pane_snap(which)
-        gone = len(p3) - vi - 1
-        keep = p3[:vi + 1]
+        gone = len(p3) - vi
+        keep = p3[:vi]
         self._cpr_set_ctrl(m, which, keep)
         if self._cpr_is_src(which, mi):              # the short-axis follows
             self._cpr_edit_rebuild()
@@ -5608,7 +5776,8 @@ class CPRMixin:
         self._meas_record(which, before)
         self._redraw_meas(which)
         self._cpr_autotrack_hint(t(
-            "遠位の編集点 {n} 点を削除しました（Ctrl+Z で戻せます）", n=gone))
+            "この点を含め遠位の編集点 {n} 点を削除しました（Ctrl+Z で戻せます）",
+            n=gone))
         return True
 
     def _cpr_cut_distal_here(self) -> bool:
@@ -7269,6 +7438,94 @@ class CPRMixin:
                 d = ""
         return d
 
+    def _coro_lm_noted_dir(self) -> str:
+        """The CPR folder set / noted for this CT — whether it is still
+        there or not ("" = none)."""
+        d = ""
+        try:
+            d = str((getattr(self, "_cpr_next_dirs", None) or {}).get(
+                self._cpr_series_uid(), "") or "")
+        except Exception:                                # noqa: BLE001
+            d = ""
+        if d:
+            return d
+        shell = (self._ct_mode_shell() if hasattr(self, "_ct_mode_shell")
+                 else None)
+        if shell is not None and hasattr(shell, "coronary_lm_dir"):
+            try:
+                d = shell.coronary_lm_dir(self) or ""
+            except Exception:                            # noqa: BLE001
+                d = ""
+        return d
+
+    def _cpr_sync_files(self) -> dict:
+        """A CT opened (again) / the CPR setting entered: what this session
+        kept from files that are no longer where they were saved — moved /
+        renamed / deleted by hand (user 2026-12-19: the old CPR@003 moved
+        into 「OLD」 and its lines were back on a new start) — is dropped:
+        the Coronary Tree's lines of this CT whose .cpr.json is gone (its
+        .corotree.json still there → kept), the session's saved lines on
+        the image, and the AoRoute / LMend (_coro_lm_sync_files). Lines
+        never saved stay. Returns {"tree": [names], "lines": n,
+        "points": [kinds]}."""
+        import os
+        out = {"tree": [], "lines": 0, "points": []}
+        shell = (self._ct_mode_shell() if hasattr(self, "_ct_mode_shell")
+                 else None)
+        if shell is not None and hasattr(shell, "coronary_drop_missing"):
+            try:
+                out["tree"] = list(shell.coronary_drop_missing(self) or [])
+            except Exception:                            # noqa: BLE001
+                import traceback
+                traceback.print_exc()
+        ms = getattr(self, "_measures", None)
+        if (isinstance(ms, dict) and getattr(self, "_cpr", None) is None
+                and getattr(self, "_draft", None) is None):
+            for k in ("A", "B"):
+                lst = ms.get(k) or []
+                keep = []
+                for m in lst:
+                    p = (m.get("_cpr_saved") or m.get("_cpr_file")
+                         if isinstance(m, dict) else None)
+                    if isinstance(p, str) and p and not os.path.isfile(p):
+                        if m.get("id") is not None and hasattr(
+                                self, "measurement_removed"):
+                            try:
+                                self.measurement_removed.emit(int(m["id"]))
+                            except Exception:            # noqa: BLE001
+                                pass
+                        out["lines"] += 1
+                        continue
+                    keep.append(m)
+                if len(keep) != len(lst):
+                    lst[:] = keep
+            if out["lines"]:
+                pk = getattr(self, "_cpr_parked", None) or {}
+                if pk.get("m") is not None and self._cpr_find_measure(
+                        pk["m"]) is None:
+                    self._cpr_parked = None
+                self._cpr_vr_saved_cache = None
+                for k in ("A", "B"):
+                    try:
+                        self._redraw_meas(k)
+                    except Exception:                    # noqa: BLE001
+                        pass
+        try:
+            out["points"] = list(self._coro_lm_sync_files() or [])
+        except Exception:                                # noqa: BLE001
+            import traceback
+            traceback.print_exc()
+        n = len(out["tree"]) + out["lines"] + len(out["points"])
+        if n:
+            try:
+                self._cpr_autotrack_hint(t(
+                    "保存先から無くなったファイルのデータ（CPR線 {n} 本・点 {p} "
+                    "個）は読み込みません", n=len(out["tree"]) + out["lines"],
+                    p=len(out["points"])))
+            except Exception:                            # noqa: BLE001
+                pass
+        return out
+
     def _coro_lm_note_dir(self, folder) -> None:
         shell = (self._ct_mode_shell() if hasattr(self, "_ct_mode_shell")
                  else None)
@@ -7290,7 +7547,11 @@ class CPRMixin:
             FOLDER_NAME, folder_files, read_file)
         folder = self._coro_lm_known_dir()
         if not folder or not os.path.isdir(folder):
-            return []
+            # the folder they were saved in is gone (moved / renamed by
+            # hand — user 2026-12-19: CPR@003 into 「OLD」): they go too
+            folder = self._coro_lm_noted_dir()
+            if not folder or os.path.isdir(folder):
+                return []
         try:
             uid = str(self._cpr_series_uid() or "").split("#", 1)[0]
         except Exception:                                # noqa: BLE001

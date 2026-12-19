@@ -6,7 +6,7 @@
    point. Ctrl+Z restores the record with the points. The record is saved
    with the line (.cpr.json "recentred", the tree vessel, .corotree.json).
    The button's tooltip says so.
-2. Right-click ▸ 「この点以降の遠位点全削除」 right below 「点の削除」:
+2. Right-click ▸ 「この点含め以降の遠位点全削除」 (12-19: this point too) right below 「点の削除」:
    every edit point after that one goes (it stays); one Ctrl+Z.
 3. トレース再開 of a tree vessel: its saved line (with the points deleted
    since) is left out of the tree overlay while the resumed line is shown.
@@ -177,25 +177,26 @@ check("reopened (編集 / load): the record on the line again",
       v._cpr_rc_flags(v._cpr_src_measure())
       == [True, True, True, False, True])
 
-# ---- この点以降の遠位点全削除 ------------------------------------------------
+# ---- この点含め以降の遠位点全削除 (12-19: this point goes too) ---------------
 src, mi = v._cpr["src"], v._cpr["src_mi"]
 menu = QMenu()
 dp = menu.addAction(t("Delete point"))
-cut = v._cpr_cut_distal_add(menu, src, mi, 2, after=dp)
+cut = v._cpr_cut_distal_add(menu, src, mi, 3, after=dp)
 v._cpr_multi_del_add(menu, src, mi)
 acts = menu.actions()
-check("menu: 「この点以降の遠位点全削除」 right below 「点の削除」",
+check("menu: 「この点含め以降の遠位点全削除」 right below 「点の削除」",
       cut is not None and acts.index(cut) == acts.index(dp) + 1
-      and cut.text() == t("この点以降の遠位点全削除") and cut.isEnabled())
-m4, m0 = QMenu(), QMenu()
-check("… greyed on the last point and on the first (2 must stay)",
-      not v._cpr_cut_distal_add(m4, src, mi, 4).isEnabled()
+      and cut.text() == t("この点含め以降の遠位点全削除") and cut.isEnabled())
+m4, m1, m0 = QMenu(), QMenu(), QMenu()
+check("… usable on the last point (it goes), greyed on #2 / #1 (2 stay)",
+      v._cpr_cut_distal_add(m4, src, mi, 4).isEnabled()
+      and not v._cpr_cut_distal_add(m1, src, mi, 1).isEnabled()
       and not v._cpr_cut_distal_add(m0, src, mi, 0).isEnabled())
 pts_before = [list(q) for q in v._cpr_src_measure()["pts3d"]]
 u0 = v._undo_idx
 ok = v._cpr_cut_distal(src, mi, int(cut.data()))
 after = v._cpr_src_measure()["pts3d"]
-check("the points after #3 deleted, #3 kept",
+check("#4 and the points after it deleted, #1-#3 kept",
       ok and len(after) == 3 and np.allclose(after, pts_before[:3]))
 check("… the short-axis rebuilt on the shorter line",
       float(np.asarray(v._cpr["cl"].points)[-1][0]) < 31.0)

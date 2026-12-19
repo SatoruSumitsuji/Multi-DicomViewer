@@ -207,7 +207,8 @@ mix = (ROOT / "multi_dicomviewer/viewers/cpr_mixin.py").read_text(encoding="utf-
 check("both viewers + the line menu capture before leaving the short-axis",
       src.count("self._cpr_resume_capture(which, mi)") == 1
       and mac.count("self._cpr_resume_capture(which, mi)") == 1
-      and mix.count("self._cpr_resume_capture(which, mi)") == 1)
+      # (the line menu's トレース再開 + 「遠位点の追加」, 2026-12-19)
+      and mix.count("self._cpr_resume_capture(which, mi)") == 2)
 check("Exit forgets an unsaved Resume",
       src.count("self._cpr_resume_origin = None") == 1
       and mac.count("self._cpr_resume_origin = None") == 1)

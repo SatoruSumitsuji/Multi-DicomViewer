@@ -73,6 +73,15 @@ class FakeAct:
     def isSeparator(self):
         return False
 
+    def setText(self, s):                # (CPR line menu, user 2026-12-19)
+        self.text = s
+
+    def setToolTip(self, _s):
+        pass
+
+    def menu(self):
+        return None
+
     def setCheckable(self, _b):
         pass
 
@@ -94,7 +103,8 @@ class FakeMenu:
         self.items = []
 
     def addAction(self, text):
-        a = FakeAct(text)
+        # (an action put back: the CPR line menu laid out, 12-19)
+        a = text if isinstance(text, FakeAct) else FakeAct(text)
         self.items.append(a)
         return a
 
@@ -294,8 +304,8 @@ for fname in ("ct_viewer.py", "ct_viewer_pygfx.py"):
     plain_items = FakeMenu.seen[-1]
     v._handle_right("B", (0, 2), 1, 1)
     handle_items = FakeMenu.seen[-1]
-    for lbl in ("Add point", "Resume trace", "Change Color",
-                "Copy (Ctrl+V to paste)", "Delete"):
+    for lbl in ("遠位点の追加", "途中点の追加", "Change Color",
+                "Copy (Ctrl+V to paste)", "CPR線を削除"):
         check(f"{nm}: CPR edit menu keeps {lbl}", t(lbl) in cpr_items)
     check(f"{nm}: CPR edit menu keeps Create/ReCalc short-axis",
           t("CPR線短軸再計算") in cpr_items

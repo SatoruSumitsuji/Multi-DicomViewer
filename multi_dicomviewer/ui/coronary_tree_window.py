@@ -2890,6 +2890,56 @@ class CoronaryTreeWindow(SnapDock):
         b = self._by_uid.get(u) if u else None
         return str((b or {}).get("lm_dir") or "")
 
+    def drop_missing_files(self, series_uid: str) -> list:
+        """A CT opened (again) / its CPR setting entered: the lines of its
+        tree whose .cpr.json is no longer where it was saved (moved /
+        renamed / deleted by hand — user 2026-12-19: the old CPR@003 moved
+        into 「OLD」 came back on a new start) are dropped; a direct child
+        goes back to 未接続. Lines never saved, the one being edited, and
+        a tree whose .corotree.json is still there are kept. Returns the
+        names dropped."""
+        u = self.uid_for_series(series_uid)
+        b = self._by_uid.get(u) if u else None
+        if b is None or not isinstance(b.get("tree"), CoronaryTree):
+            return []
+        lp = b.get("last_path") or ""
+        if (isinstance(lp, str) and lp.lower().endswith(".corotree.json")
+                and os.path.isfile(lp)):
+            return []                            # backed by its tree file
+        tree = b["tree"]
+        try:
+            edit = self.editing_vid() or ""
+        except Exception:                                # noqa: BLE001
+            edit = ""
+        gone = [vid for vid, p in list((b.get("paths") or {}).items())
+                if p and vid != edit and vid in tree.vessels
+                and not os.path.isfile(p)]
+        if not gone:
+            return []
+        names = []
+        for vid in gone:
+            for cv in tree.vessels.values():
+                if cv.parent == vid:
+                    cv.parent = None
+                    cv.junction = None
+            v = tree.vessels.pop(vid, None)
+            if v is not None:
+                names.append(v.name)
+            b["hidden"].discard(vid)
+            b["paths"].pop(vid, None)
+        try:
+            self._populate()
+            self.treeChanged.emit()
+            if self._overlay_on:
+                self._push_overlay()
+            self._hint.setText(t(
+                "保存先から無くなった .cpr.json の線 {n} 本は読み込みません。",
+                n=len(names)))
+        except Exception:                                # noqa: BLE001
+            import traceback
+            traceback.print_exc()
+        return names
+
     def uid_for_series(self, series_uid: str) -> str:
         """Which loaded-CT bundle a pane's shown SeriesUID belongs to (base match,
         tolerating the "#…" suffix); "" if none. Lets the shell push each pane the

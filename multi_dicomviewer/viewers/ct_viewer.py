@@ -1552,13 +1552,17 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
                 and not o._cpr_map_edit_ok(self._which) and not _alt_v):
             _px, _py = e.position().x(), e.position().y()
             if e.button() == Qt.MouseButton.LeftButton:
+                # 赤枠: a Shift+drag off the ends is the view tool on both
+                # panes (user 2026-12-19: 赤枠なのに Alt+)
                 if e.modifiers() & Qt.KeyboardModifier.ShiftModifier:
-                    o._cpr_band_start(self._which, _px, _py, ends=True)
-                    self._last = None
-                    self._cross = False
-                    self._meas_drag = False
-                    return
-                o._coro_end_sel_clear()
+                    if o._coro_end_lasso_ok(self._which, _px, _py):
+                        o._cpr_band_start(self._which, _px, _py, ends=True)
+                        self._last = None
+                        self._cross = False
+                        self._meas_drag = False
+                        return
+                else:
+                    o._coro_end_sel_clear()
             elif (e.button() == Qt.MouseButton.RightButton
                     and o._coro_end_sel_get()):
                 self._last = None
@@ -17752,7 +17756,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             del_pt = menu.addAction(t("Delete point"))
             if len(m["pts"]) <= 2:                # never shrink below Line
                 del_pt.setEnabled(False)
-        # この点以降の遠位点全削除 right below 点の削除 (user 2026-12-05)
+        # この点含め以降の遠位点全削除 right below 点の削除 (user 2026-12-05)
         cut_act = self._cpr_cut_distal_add(menu, which, mi, vi, after=del_pt)
         multi_del = self._cpr_multi_del_add(menu, which, mi)
         split_act = self._cpr_split_add(menu, which, mi, after=multi_del,
@@ -17789,14 +17793,18 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                     if self._cpr_line_menu_hide_ok(which, mi) else None)
         desel_act = self._cpr_edit_deselect_add(menu, which, mi)
         copy_act = menu.addAction(t("Copy (Ctrl+V to paste)"))
-        # CPR line: 選択を解除 ─ CPR線短軸再計算 / トレース再開 / 点の削除 /
-        # 遠位点全削除 / 複数点の削除 / ここでCPR線を分割 (user 2026-12-05)
-        self._cpr_menu_order(menu, which, mi, desel_act, [
-            cpr_edit_act, resume_act, del_pt, cut_act, multi_del, split_act])
         if m["type"] in ("polyline", "polygon"):
             del_res = menu.addAction(t("Delete result"))
         else:
             del_res = menu.addAction(t("Delete"))
+        # CPR line (user 2026-12-19): 選択を解除 ─ 遠位点の追加 / 点の削除 /
+        # この点含め以降の遠位点全削除 / 複数点の削除 / ここでCPR線を分割 /
+        # CPR線を削除 ─ 色 / 透明度 / コピー …; its frame drags the menu
+        distal_act = self._cpr_menu_layout(
+            menu, which, mi, desel_act,
+            {"recalc": cpr_edit_act, "del": del_pt, "cut": cut_act,
+             "multi": multi_del, "split": split_act, "delete": del_res},
+            {"copy": copy_act}, drop=(resume_act,))
         chosen = menu.exec(
             self.pane[which].canvas.mapToGlobal(
                 QtPoint(int(sx), int(sy))
@@ -17807,6 +17815,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             return
         if desel_act is not None and chosen is desel_act:
             self._cpr_edit_deselect(which, mi)   # leave the edit (line stays)
+            return
+        if distal_act is not None and chosen is distal_act:
+            self._cpr_distal_add_run(which, mi)  # 遠位点の追加 (12-19)
             return
         if cut_act is not None and chosen is cut_act:
             self._cpr_cut_distal(which, mi, int(cut_act.data()))   # distal go
@@ -17937,13 +17948,19 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                     if self._cpr_line_menu_hide_ok(which, mi) else None)
         desel_act = self._cpr_edit_deselect_add(menu, which, mi)
         copy_act = menu.addAction(t("Copy (Ctrl+V to paste)"))
-        # CPR line: 選択を解除 ─ CPR線短軸再計算 / トレース再開 / 点の追加 /
-        # 点の削除 / 遠位点全削除 / 複数点の削除 / ここでCPR線を分割
-        # (user 2026-12-05)
-        self._cpr_menu_order(menu, which, mi, desel_act, [
-            cpr_act, line_acts.get("resume"), add_pt, del_near, cut_act,
-            multi_del, split_act])
         del_act = menu.addAction(t("Delete"))
+        # CPR line (user 2026-12-19): 選択を解除 ─ 遠位点の追加 / 途中点の追加 /
+        # 点の削除 / この点含め以降の遠位点全削除 / 複数点の削除 / ここでCPR線
+        # を分割 / CPR線を削除 ─ スプライン解除 / 上書き保存 / 名前を付けて
+        # 保存 / 色 / 透明度 / コピー …; its frame drags the menu
+        distal_act = self._cpr_menu_layout(
+            menu, which, mi, desel_act,
+            {"recalc": cpr_act, "add": add_pt, "del": del_near,
+             "cut": cut_act, "multi": multi_del, "split": split_act,
+             "delete": del_act},
+            {"spline": spline_act, "save": line_acts.get("save"),
+             "save_as": line_acts.get("save_as"), "copy": copy_act},
+            drop=(line_acts.get("resume"),))
         chosen = menu.exec(
             self.pane[which].canvas.mapToGlobal(
                 QtPoint(int(sx), int(sy))
@@ -17954,6 +17971,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             return
         if desel_act is not None and chosen is desel_act:
             self._cpr_edit_deselect(which, mi)   # leave the edit (line stays)
+            return
+        if distal_act is not None and chosen is distal_act:
+            self._cpr_distal_add_run(which, mi)  # 遠位点の追加 (12-19)
             return
         if cut_act is not None and chosen is cut_act:
             self._cpr_cut_distal(which, mi, int(cut_act.data()))   # distal go
@@ -23020,6 +23040,12 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._coronary_mode = True
         self._coronary_mpr_pending = False
         self._ct_mode_auto("coronary")      # CPR setting → CoronaryTreeモード
+        # what was saved to files moved / deleted since is not kept (12-19)
+        try:
+            self._cpr_sync_files()
+        except Exception:                                # noqa: BLE001
+            import traceback
+            traceback.print_exc()
         # the Ao 基部点 first (2026-12-02), then LMend / No-LM (12-15)
         self._coro_entry_landmarks()
         # Freeze the view so showing the coronary/measure rows (which shrink the
@@ -24398,7 +24424,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             return False
         from PyQt6.QtWidgets import QMenu
         from PyQt6.QtGui import QCursor
-        menu = QMenu(self)
+        from multi_dicomviewer.ui.menu_drag import make_draggable
+        menu = make_draggable(QMenu(self))       # its frame moves it (12-19)
         # On an END edit point — either end (user 2026-12-02) — (CoronaryTree
         # work): Auto-Track goes on from that point AS IT IS (user 2026-11-25:
         # right-click = resume only; its position is adjusted with a
@@ -24423,12 +24450,13 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         a_del = menu.addAction(t("Delete Point") if on_pt
                                else t("Delete Point (only on an edit point)"))
         a_del.setEnabled(on_pt)
-        # この点以降の遠位点全削除 (user 2026-12-05): from the edit point
+        # この点含め以降の遠位点全削除 (user 2026-12-05; 12-19 this point
+        # too): from the edit point
         # the section sits on
         _k = self._cpr_at_ctrl()
         _n = len(self._cpr_ctrl_pts3d() or [])
-        a_cut = menu.addAction(t("この点以降の遠位点全削除"))
-        a_cut.setEnabled(_k is not None and 1 <= int(_k) < _n - 1)
+        a_cut = menu.addAction(t("この点含め以降の遠位点全削除"))
+        a_cut.setEnabled(self._cpr_cut_ok(_k, _n))
         a_man = self._cpr_man_menu_add(menu, _k)   # 手動補正 (12-15)
         act = menu.exec(QCursor.pos())
         if a_man is not None and act is a_man:

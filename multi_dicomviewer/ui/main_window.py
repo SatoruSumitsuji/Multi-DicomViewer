@@ -4836,6 +4836,15 @@ class MainWindow(QMainWindow):
             return ""
         return w.lm_dir_for_series(uid)
 
+    def coronary_drop_missing(self, viewer) -> list:
+        """*viewer*'s CT's tree lines whose .cpr.json was moved / deleted
+        by hand are dropped (user 2026-12-19). Returns their names."""
+        w = getattr(self, "_corotree_win", None)
+        uid = self._viewer_series_uid(viewer)
+        if w is None or not uid or not hasattr(w, "drop_missing_files"):
+            return []
+        return w.drop_missing_files(uid)
+
     # ---- LMend / Graft (user 2026-12-14; LMend 12-15): kept with the tree
     def coronary_landmarks(self, viewer):
         """{"ostia", "grafts", "no_lm"} of *viewer*'s CT, or None."""
@@ -11704,6 +11713,12 @@ class MainWindow(QMainWindow):
                 self._migrate_tag_idents(v)
                 v.set_tag_keywords(self._effective_kw(v))
                 self._push_overlay_hidden(v)
+            # files moved / deleted since: their lines / points go (12-19)
+            if v is not None and hasattr(v, "_cpr_sync_files"):
+                try:
+                    v._cpr_sync_files()
+                except Exception:                        # noqa: BLE001
+                    traceback.print_exc()
             if series.modality == Modality.XA:
                 self._cur_xa = series
             # Resumed viewer keeps the Plane (Bi/Lt/Rt) side it was left on
@@ -11890,9 +11905,11 @@ class MainWindow(QMainWindow):
             self._push_overlay_hidden(v)
         # A CT opened again: an AoRoute / LMend kept with its tree whose file
         # was deleted from the CPR folder meanwhile goes too (user 2026-12-19)
-        if v is not None and hasattr(v, "_coro_lm_sync_files"):
+        # — and so do its CPR lines whose .cpr.json was moved / deleted (the
+        # CPR folder moved into 「OLD」: never read back on its own)
+        if v is not None and hasattr(v, "_cpr_sync_files"):
             try:
-                v._coro_lm_sync_files()
+                v._cpr_sync_files()
             except Exception:                            # noqa: BLE001
                 traceback.print_exc()
         if loaded.modality == Modality.XA:

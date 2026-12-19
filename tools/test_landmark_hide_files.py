@@ -433,8 +433,10 @@ check("the Landmarks folder dropped: its points back (_deleted not read)",
 src = (ROOT / "multi_dicomviewer/ui/main_window.py").read_text("utf-8")
 check("a folder of point files only is not DICOM-scanned",
       "a folder of point files only: not DICOM-scanned" in src)
-check("a CT opened: its point files checked (_coro_lm_sync_files)",
-      "v._coro_lm_sync_files()" in src)
+check("a CT opened: its point files checked (_cpr_sync_files → "
+      "_coro_lm_sync_files)", "v._cpr_sync_files()" in src
+      and "self._coro_lm_sync_files()" in (
+          ROOT / "multi_dicomviewer/viewers/cpr_mixin.py").read_text("utf-8"))
 
 print("ALL PASS" if not fails else f"{len(fails)} FAILED: {fails}")
 sys.stdout.flush()

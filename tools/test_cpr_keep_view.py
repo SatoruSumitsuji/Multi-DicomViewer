@@ -172,13 +172,14 @@ check("Auto-Track ran distally", out is not None and out["trunk_mm"] > 20,
 # "frame != start" passed on a rounding difference only)
 check("Auto-Track: pane B ends centred on the distal point",
       np.linalg.norm(v._pc["B"] - tip) < 1e-6, (state_b()[3], fr0))
-# Resume trace from the distal point (the handle menu)
+# Resume from the distal point (the handle menu; a CPR line's トレース再開
+# is 「遠位点の追加」 since 2026-12-19 — the distal end shown, here already)
 s1 = state_b()
 
 
 def _exec(self, *a, **k):
     for act in self.actions():
-        if act.text() == t("Resume trace"):
+        if act.text() == t("遠位点の追加"):
             return act
     return None
 
