@@ -2125,8 +2125,8 @@ class CoronaryTreeWindow(SnapDock):
                         sh.setForeground(0, QColor(ROOT_COLORS.get(
                             g, "#666666")))
                         sf = sh.font(0); sf.setBold(True); sh.setFont(0, sf)
-                        sh.setToolTip(0, t("Draw Point の点のグループ（混在・"
-                                           "Draw Point 以外の線は「なし」）。"
+                        sh.setToolTip(0, t("AutoTrack の点のグループ（混在・"
+                                           "AutoTrack 以外の線は「なし」）。"
                                            "線の右クリック ▸ グループ で変更"))
                         lg.addChild(sh)
                         sh.setFirstColumnSpanned(True)
@@ -5503,7 +5503,7 @@ class CoronaryTreeWindow(SnapDock):
 
     @staticmethod
     def seed_lines_text(out, skipped: int = 0) -> str:
-        s = t("Draw Point：{n} 本の線を血管リストに登録しました。", n=out.get(
+        s = t("AutoTrack：{n} 本の線を血管リストに登録しました。", n=out.get(
             "lines", 0))
         if skipped:
             s += " " + t("（{k} 点は既存の線の上・内腔なしのため使いませんでした）",

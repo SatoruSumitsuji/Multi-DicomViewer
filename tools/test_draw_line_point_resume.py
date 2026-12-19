@@ -62,8 +62,9 @@ def check(name, ok, info=""):
 for f in ("ct_viewer.py", "ct_viewer_pygfx.py"):
     src = (ROOT / "multi_dicomviewer" / "viewers" / f).read_text(
         encoding="utf-8")
-    check(f"{f}: the old Draw Line button made as 側枝候補",
-          'self._cpr_draw_btn = FitButton(t("側枝候補"))' in src
+    # (user 2026-12-19: that button is ManualTrack now)
+    check(f"{f}: the old Draw Line button made as ManualTrack",
+          "self._cpr_draw_btn = self._coro_manual_make_btn(row)" in src
           and "self._coro_draw_line_may_arm()" in src)
 
 H = 0.5
@@ -85,11 +86,11 @@ v._coronary_mode = True
 v._coro_ao_local = [1.0, 2.0, 3.0]              # the AoRoute点 set
 v._coronary_sync_ui()
 app.processEvents()
-check("one button 「Draw Line/Point」",
-      v._cpr_pt_btn.text() == t("Draw Line/Point") and v._cpr_pt_btn.isVisible()
-      and v._cpr_pt_btn.isEnabled())
-check("no short axis: the old Draw Line button not shown",
-      not v._cpr_draw_btn.isVisible())
+check("one button 「AutoTrack」 (was Draw Line/Point)",
+      getattr(v._cpr_pt_btn, "_full_text", "") == t("AutoTrack")
+      and v._cpr_pt_btn.isVisible() and v._cpr_pt_btn.isEnabled())
+check("no short axis: the old Draw Line button is ManualTrack (12-19)",
+      getattr(v._cpr_draw_btn, "_full_text", "") == t("ManualTrack"))
 v._coronary_draw()
 app.processEvents()
 check("the old Draw Line is not armed any more",

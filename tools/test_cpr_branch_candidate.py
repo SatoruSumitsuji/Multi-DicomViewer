@@ -339,11 +339,14 @@ check("… drawn on the short axis without error", err is None, err)
 v._measures["B"].pop()
 v.set_coronary_overlay(None)
 
-# ---- the same button again ends it; leaving the short axis drops it ----
+# ---- ended; leaving the short axis drops it ----
+# (user 2026-12-19: the button is ManualTrack — 側枝候補 is no longer
+# reachable from the row; the mode, kept, is ended directly here)
 v._cpr_branch_press(True, False, 1.0, 1.0)
-v._cpr_draw_btn.click()
+v._cpr_branch_cancel()
+v._coronary_sync_ui()
 app.processEvents()
-check("Draw again: 側枝候補 off, the unconfirmed point dropped",
+check("ended: 側枝候補 off, the unconfirmed point dropped",
       not v._cpr_branch_on() and v._cpr is cpr0
       and not v._cpr_draw_btn.isChecked()
       and len(os.listdir(ndir)) == 2)

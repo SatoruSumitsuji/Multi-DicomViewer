@@ -144,14 +144,15 @@ def _row_of(btn, lay):
 lay = _row_of(v._cpr_draw_btn, v._cpr_wrap.layout())
 order = [lay.itemAt(i).widget() for i in range(lay.count())]
 i_ao = order.index(v._coro_ao_btn2)
-check("row: AoRoute, LMend, Graft, Draw Line, Draw Point",
+# (user 2026-12-19: AutoTrack (its LM / LAD / LCX / RCA) then ManualTrack)
+check("row: AoRoute, LMend, Graft, AutoTrack, ManualTrack",
       order[i_ao + 1:i_ao + 3] == list(v._coro_ao_btn2.lm_btns)
-      and order[i_ao + 3] is v._cpr_draw_btn
-      and order[i_ao + 4] is v._cpr_pt_btn
+      and order[i_ao + 3] is v._cpr_pt_btn
+      and order.index(v._cpr_draw_btn) > order.index(v._cpr_pt_btn)
       and getattr(v._cpr_draw_btn, "_full_text", v._cpr_draw_btn.text())
-      in ("Draw Line", t("側枝候補"))
+      == t("ManualTrack")
       and getattr(v._cpr_pt_btn, "_full_text", v._cpr_pt_btn.text())
-      == t("Draw Line/Point"))
+      == t("AutoTrack"))
 check("no AoRoute点: both Draw greyed, nothing armed",
       not v._cpr_draw_btn.isEnabled() and not v._cpr_pt_btn.isEnabled()
       and not getattr(v, "_coronary_mpr_pending", False))
@@ -469,7 +470,7 @@ nm0 = str(vs.name or "") if vs is not None else ""
 check("a point on a line already there: nothing new, told which line and "
       "how near (12-15)",
       res2 is None and len(w._tree.vessels) == 1
-      and any(t("Draw Point：線を作れませんでした。") in s
+      and any(t("AutoTrack：線を作れませんでした。") in s
               and t("点 {k}：既存の線「{n}」から {d} mm（{lim} mm 以内の"
                     "点は既存の線の上とみなし、計算しません）", k=1, n=nm0,
                     d="§", lim=2.5).split("§")[0] in s

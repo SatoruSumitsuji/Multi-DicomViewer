@@ -49,11 +49,12 @@ def check(name, ok, info=""):
 
 
 v = CTViewer()
-check("側枝候補 (the old Draw Line) + Draw Line/Point, checkable; "
-      "no Draw(延長)",
+# (user 2026-12-19: Draw Line/Point → AutoTrack; the old Draw Line /
+# 側枝候補 button → ManualTrack)
+check("ManualTrack + AutoTrack, checkable; no Draw(延長)",
       v._cpr_draw_btn is not None and v._cpr_draw_btn.isCheckable()
-      and v._cpr_draw_btn.text() == t("側枝候補")
-      and v._cpr_pt_btn.text() == t("Draw Line/Point")
+      and getattr(v._cpr_draw_btn, "_full_text", "") == t("ManualTrack")
+      and getattr(v._cpr_pt_btn, "_full_text", "") == t("AutoTrack")
       and getattr(v, "_cpr_draw_ext_btn", None) is None)
 
 # user 2026-11-30: 全自動抽出 / RCA想定空間 / LCA想定空間 hidden (the
@@ -244,7 +245,7 @@ for f in ("ct_viewer.py", "ct_viewer_pygfx.py"):
     check(f"{f}: one Draw on the row, menu wired",
           'FitButton(t("Draw"))' in s and "_cpr_draw_ext_btn" not in s
           and 'FitButton(t("Draw(' not in s
-          and 0 < s.find("row.addWidget(self._cpr_draw_btn)")
+          and 0 < s.find("self._cpr_draw_btn = self._coro_manual_make_btn(row)")
           < s.find("row.addWidget(self._cpr_batch_btn)")
           and "self._cpr_se_menu_add(menu, which, mi, vi)" in s
           and "self._cpr_se_menu_run(chosen, se_acts, which, mi)" in s

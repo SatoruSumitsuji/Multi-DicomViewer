@@ -89,9 +89,10 @@ def orange():
 # ---- (Draw Line retired) → Draw Line/Point → run → Exit ----------------------
 v._coronary_draw()                               # the old Draw Line
 app.processEvents()
-check("the old Draw Line is not armed any more (user 2026-12-16)",
+check("the old Draw Line is not armed any more (user 2026-12-16; the "
+      "button is ManualTrack since 12-19)",
       not v._coronary_mpr_pending and not v._meas_on
-      and not v._cpr_draw_btn.isVisible() and v._cpr_exit_btn.isEnabled())
+      and v._cpr_exit_btn.isEnabled())
 v._cpr_pt_btn.click()
 app.processEvents()
 check("Draw Line/Point on: no Measure, the frame orange",

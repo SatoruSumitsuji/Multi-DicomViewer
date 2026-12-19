@@ -358,7 +358,9 @@ ROOT = Path(__file__).resolve().parents[1]
 for f in ("ct_viewer.py", "ct_viewer_pygfx.py"):
     src = (ROOT / "multi_dicomviewer" / "viewers" / f).read_text(
         encoding="utf-8")
-    order = [src.find(f"row.addWidget(self.{b})") for b in (
+    # (ManualTrack, the old Draw button, is made by the mixin, 12-19)
+    order = [src.find("self._cpr_draw_btn = self._coro_manual_make_btn(row)" if b == "_cpr_draw_btn"
+                      else f"row.addWidget(self.{b})") for b in (
         "_cpr_draw_btn", "_cpr_autotree_btn",
         "_cpr_batch_btn", "_cpr_recentre_btn", "_cpr_auto_btn",
         "_cpr_epi_show_btn", "_rca_space_btn")]

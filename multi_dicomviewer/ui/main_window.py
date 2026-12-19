@@ -5380,6 +5380,20 @@ class MainWindow(QMainWindow):
             uid = (viewer._lv_series_meta() or {}).get("series_uid", "") or ""
         return w.line_near_for_series(uid, P) if uid else None
 
+    def coronary_connect_quiet(self, viewer) -> str:
+        """The Coronary Tree's 接続 (3 mm) without a window — a ManualTrack
+        line saved (user 2026-12-19). Its message ('' = no tree)."""
+        w = getattr(self, "_corotree_win", None)
+        if w is None or not hasattr(w, "_connect"):
+            return ""
+        try:
+            return w._connect(quiet=True) or ""
+        finally:
+            try:
+                self.coronary_overlay_refresh()
+            except Exception:                            # noqa: BLE001
+                pass
+
     def coronary_seed_trace(self, viewer, seeds, groups=None, series=None):
         """Draw Point (user 2026-12-11) on *viewer*: a centreline grown from
         each point both ways (core.coronary_seedtrace — in the order the
@@ -5412,10 +5426,10 @@ class MainWindow(QMainWindow):
         anchor = ([panes[k].canvas for k in ("A", "B") if k in panes]
                   or viewer)
         try:
-            with AutoTrackProgress(self, name=t("Draw Point"),
+            with AutoTrackProgress(self, name=t("AutoTrack"),
                                    anchor=anchor, below_stop=True) as pg:
                 pg.update("seed", 0, 0, name=t(
-                    "Draw Point：解析を開始しました（準備中…）"))
+                    "AutoTrack：解析を開始しました（準備中…）"))
                 prep = self._seed_trace_prep(viewer, seeds)
                 if prep is None:
                     return None
@@ -5437,10 +5451,10 @@ class MainWindow(QMainWindow):
                     vol, dims, seeds, ao_root=ao, lines=lines, epi=epi,
                     prm=SeedTraceParams(centre=cc), progress=prog,
                     cancel=pg.cancelled, groups=groups, series=series),
-                    status=t("Draw Point：内腔中心線を計算中"))
+                    status=t("AutoTrack：内腔中心線を計算中"))
         except Exception as exc:                         # noqa: BLE001
             traceback.print_exc()
-            show_result(self, t("Draw Point でエラーが発生しました: {e}",
+            show_result(self, t("AutoTrack でエラーが発生しました: {e}",
                                 e=f"{type(exc).__name__}: {exc}"), ok=False)
             return None
         return self._seed_trace_finish(viewer, res, seeds, groups, w, ao,
@@ -5497,14 +5511,14 @@ class MainWindow(QMainWindow):
         from multi_dicomviewer.core.coronary_seedtrace import forced_sets
         from multi_dicomviewer.ui.autotrack_progress import show_result
         if res.stop == "cancel":
-            show_result(self, t("Draw Point を停止しました（線は登録していません。"
+            show_result(self, t("AutoTrack を停止しました（線は登録していません。"
                                 "点はそのまま残っています）。"), ok=False)
             return None
         rec = self._drawpoint_log_rec(res, seeds, groups, w, ao, line_names)
         if not res.lines:
             # (user 2026-12-15) logged too, and each point's reason told
             self._drawpoint_log_write(folder, rec)
-            txt = t("Draw Point：線を作れませんでした。")
+            txt = t("AutoTrack：線を作れませんでした。")
             why = self._drawpoint_skip_text(res, line_names)
             if why:
                 txt += "\n" + why
@@ -5536,7 +5550,7 @@ class MainWindow(QMainWindow):
                                  ao_root=ao)
         except Exception as exc:                         # noqa: BLE001
             traceback.print_exc()
-            show_result(self, t("Draw Point でエラーが発生しました: {e}",
+            show_result(self, t("AutoTrack でエラーが発生しました: {e}",
                                 e=f"{type(exc).__name__}: {exc}"), ok=False)
             return None
         if not lines:
@@ -5741,7 +5755,7 @@ class MainWindow(QMainWindow):
             rec["result"] = "no-line"
             self._lm_log_write(base, rec)
             show_result(self, t("LM を自動で作れませんでした（LMend から大動脈"
-                                "まで内腔を追えませんでした）。LM は Draw Line で"
+                                "まで内腔を追えませんでした）。LM は ManualTrack で"
                                 "引いてください（LMend はそのままです）。"),
                         ok=False)
             return None

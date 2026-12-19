@@ -176,12 +176,12 @@ r1 = m.coronary_seed_trace(fake, [SEEDS[0]], groups=["LAD"])
 txt, extra = RES["log"][-1] if RES["log"] else ("", "")
 check("one point, no lumen: 「no line」 with only OK (one point cannot make "
       "a line)", r1 is None and extra == ""
-      and t("Draw Point：線を作れませんでした。") in txt, RES["log"])
+      and t("AutoTrack：線を作れませんでした。") in txt, RES["log"])
 RES["log"].clear()
 r2 = m.coronary_seed_trace(fake, SEEDS, groups=["LAD"] * 3)
 txt, extra = RES["log"][-1] if RES["log"] else ("", "")
 check("3 LAD points, no lumen: 「OK」 + 「Make Line」 offered",
-      extra == t("Make Line") and t("Draw Point：線を作れませんでした。")
+      extra == t("Make Line") and t("AutoTrack：線を作れませんでした。")
       in txt and "Make Line" in txt, RES["log"])
 check("… OK: nothing registered", r2 is None
       and len(w._tree.vessels) == n0)

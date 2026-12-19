@@ -85,8 +85,8 @@ with AutoTrackProgress(mw, name="x", anchor=[a, b]) as pg:
           abs(dg.left() - (g.left() + 24)) <= 2
           and abs(dg.top() - (g.top() + 60)) <= 2, (g, dg))
 src = (ROOT / "multi_dicomviewer/ui/main_window.py").read_text("utf-8")
-check("Draw Line/Point's run uses it",
-      'name=t("Draw Point"),\n                                   anchor=anchor,'
+check("AutoTrack's run uses it",
+      'name=t("AutoTrack"),\n                                   anchor=anchor,'
       ' below_stop=True)' in src.replace("\r\n", "\n"))
 
 print("ALL PASS" if not fails else f"{len(fails)} FAILED: {fails}")

@@ -313,7 +313,7 @@ w.hide()
 for f in ("ct_viewer.py", "ct_viewer_pygfx.py"):
     src = (ROOT / "multi_dicomviewer" / "viewers" / f).read_text(
         encoding="utf-8")
-    i_d = src.find("row.addWidget(self._cpr_draw_btn)")
+    i_d = src.find("self._cpr_draw_btn = self._coro_manual_make_btn(row)")   # ManualTrack (12-19)
     i_b = src.find("row.addWidget(self._cpr_batch_btn)")
     i_a = src.find("row.addWidget(self._cpr_auto_btn)")
     check(f"{f}: 自動延長 between Draw and Auto",

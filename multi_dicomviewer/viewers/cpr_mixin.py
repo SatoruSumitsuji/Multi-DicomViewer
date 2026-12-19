@@ -1145,6 +1145,10 @@ class CPRMixin:
         and Draw stays armed. SaveNext saves it without a short-axis."""
         m["smooth"] = True                       # a CPR line is always splined
         m["_cpr_src"] = True                     # a CPR line (Exit removes it)
+        # (the commit has disarmed Draw already: the ManualTrack mark only)
+        if getattr(self, "_coro_manual_live", False):
+            m["_manual_track"] = True            # connected once saved
+            self._coro_manual_live = False
         self._cpr_parked = {"m": m, "data": {}, "vid": "", "sug": ""}
         self._cpr_plan_precompute(m)
         # the right-click confirm = SaveEdit (user 2026-12-02): saved +
@@ -1180,6 +1184,8 @@ class CPRMixin:
             import traceback
             traceback.print_exc()
             ok = False
+        if ok and m.get("_manual_track"):
+            self._manual_connect()               # ManualTrack: 接続
         if not ok and getattr(self, "_cpr", None) is None                 and not getattr(self, "_coronary_mpr_pending", False):
             # not saved (folder not chosen …): the line stays confirmed
             # (SaveNext stores it) and Draw is armed for the next one
@@ -1792,7 +1798,89 @@ class CPRMixin:
         part of Draw Line/Point now (user 2026-12-16): _coronary_draw no
         longer arms it — except for the VR始点 trace (on the VR)."""
         return bool(getattr(self, "_coro_draw_vr_arm", False)
+                    or getattr(self, "_coro_manual_arm", False)
                     or self._cpr_vr_active())
+
+    # ---- ManualTrack (user 2026-12-19): a CPR line of the points as clicked
+    # — no Auto-Track; Center Correction (on) centres each as it is set; the
+    # view free (橙枠: Rotation / Paging with Alt); Shift+ is nothing special
+    # (points one after another by plain clicks); the right-click confirms
+    # (saved + registered, the short axis opened — SaveEdit) and the line is
+    # connected to its parent (接続, 3 mm). Its first point with no other
+    # line within 3 mm → 「接続先がありません」 (OK / 位置調整: placed again).
+    def _coro_manual_make_btn(self, row):
+        from multi_dicomviewer.ui.study_browser import FitButton
+        b = FitButton(t("ManualTrack"))
+        b.setCheckable(True)
+        b.setHelpToolTip(t(
+            "ManualTrack：押してから冠動脈の上を近位から順にクリックして点を"
+            "置きます（Auto-Track はしません。Center Correction がオンなら、置いた"
+            "点を内腔の中心へ寄せます）。Rotation・Paging は Alt+ドラッグで使え"
+            "ます。右クリックで確定すると保存・登録して短軸を開き、近くの線"
+            "（3 mm 以内）に接続します。最初の点の 3 mm 以内に他の線がないときは"
+            "確認が出ます（位置調整で置き直せます）。もう一度押すと終了します"
+            "（2点以上あれば確定）"))
+        b.clicked.connect(lambda _=False: self._coro_manual_clicked())
+        row.addWidget(b)
+        return b
+
+    def _coro_manual_on(self) -> bool:
+        """ManualTrack is armed (its line being clicked)."""
+        return bool(getattr(self, "_coro_manual_live", False)
+                    and getattr(self, "_coronary_mpr_pending", False))
+
+    def _coro_manual_clicked(self) -> None:
+        """The ManualTrack button: arm it; armed → off (a line of 2 points
+        or more is confirmed first, as by the right-click)."""
+        if self._cpr_branch_on():
+            self._cpr_branch_cancel()
+        if getattr(self, "_coronary_mpr_pending", False):
+            d = getattr(self, "_draft", None)
+            if (isinstance(d, dict) and d.get("type") == "polyline"
+                    and len(d.get("pts") or []) >= 2):
+                self._measure_finish_draft()     # confirmed (right-click)
+                return
+            if isinstance(d, dict) and d.get("type") == "polyline":
+                pane = d.get("pane")
+                self._draft = None               # a lone point: dropped
+                if pane in ("A", "B"):
+                    self._redraw_meas(pane)
+            self._coro_manual_live = False
+            self._coronary_draw()                # disarm
+            return
+        self._coro_manual_arm = True
+        try:
+            self._coronary_draw()                # arms Measure + Polyline
+        finally:
+            self._coro_manual_arm = False
+        self._coro_manual_live = bool(
+            getattr(self, "_coronary_mpr_pending", False))
+        if self._coro_manual_live:
+            self._cpr_autotrack_hint(t(
+                "ManualTrack：冠動脈の上を近位から順にクリックして点を置き、"
+                "右クリックで確定します（Rotation・Paging は Alt+ドラッグ）"))
+        self._coronary_sync_ui()
+
+    def _manual_connect(self) -> str:
+        """A ManualTrack line saved: the Coronary Tree's 接続 (3 mm, no
+        window); its message on the hint line."""
+        shell = (self._ct_mode_shell() if hasattr(self, "_ct_mode_shell")
+                 else None)
+        fn = getattr(shell, "coronary_connect_quiet", None)
+        if fn is None:
+            return ""
+        try:
+            msg = fn(self) or ""
+        except Exception:                                # noqa: BLE001
+            import traceback
+            traceback.print_exc()
+            return ""
+        if msg:
+            try:
+                self._cpr_autotrack_hint(msg)
+            except Exception:                            # noqa: BLE001
+                pass
+        return msg
 
     def _cpr_branch_on(self) -> bool:
         """側枝候補 is armed on the short-axis open now."""
@@ -2130,9 +2218,9 @@ class CPRMixin:
             # Draw Line is part of Draw Line/Point now (user 2026-12-16):
             # this button is shown only as 側枝候補 (a short axis open) —
             # or while a trace it armed is still under way
-            sa = getattr(self, "_cpr", None) is not None
-            b.setText(t("側枝候補") if sa else t("Draw Line"))
-            b.setVisible(sa or bool(pend))
+            # ManualTrack (user 2026-12-19; 側枝候補 removed): always shown
+            b.setText(t("ManualTrack"))
+            b.setVisible(True)
         b = getattr(self, "_cpr_pt_btn", None)
         if b is not None:
             on = seed is not None
@@ -4376,7 +4464,7 @@ class CPRMixin:
         b.setStyleSheet("QPushButton:checked{background:#2e8b57;color:white;}")
         b.setHelpToolTip(t(
             "Center Correction（中心点補正）：オン（緑）の間、手で置く点"
-            "（Draw Line のクリック・Draw Point・LMend）を置いたときに内腔の"
+            "（ManualTrack のクリック・AutoTrack・LMend）を置いたときに内腔の"
             "中心へ寄せます。視線上で 250 HU（なければ 150 HU）を超える最も"
             "長い区間の真ん中をとり、さらにその断面の内腔の中心へ寄せます"
             "（最大 2 mm）。オフではクリックした位置のまま置きます。ドラッグで"
@@ -6468,6 +6556,7 @@ class CPRMixin:
             self._cpr_vr_sync_btn()
             return
         if not getattr(self, "_coronary_mpr_pending", False):
+            self._coro_manual_live = False       # (not a ManualTrack line)
             self._coro_draw_vr_arm = True        # (the VR始点 trace only)
             try:
                 self._coronary_draw()            # arms Measure + Polyline
@@ -6942,7 +7031,7 @@ class CPRMixin:
                     "赤にし、センターライン交点を分岐部に合わせて、もう一度"
                     "押します（設定し直すと移動）。設定すると、LMend から "
                     "AoRoute点へ向かって Auto-Track で LM を描き、大動脈で"
-                    "止めて役割「LM」で登録します。Draw Point の LAD・LCX の"
+                    "止めて役割「LM」で登録します。AutoTrack の LAD・LCX の"
                     "線はこの点で止まり、役割 LAD・LCX で登録されます。LM が"
                     "ない場合は、ボタンの右クリックで「No-LM」を選びます。"
                     "画像上の点の右クリックで削除。"),
@@ -7114,7 +7203,7 @@ class CPRMixin:
             self._coro_lm_save_file("NoLM", None)
             if had:
                 self._coro_lm_delete_file("LM")
-            msg = t("No-LM（LM なし）にしました。Draw Point を使えます。")
+            msg = t("No-LM（LM なし）にしました。AutoTrack を使えます。")
         else:
             self._coro_lm_put(d["ostia"], d["grafts"], no_lm=False)
             self._coro_lm_delete_file("NoLM")
@@ -8017,7 +8106,7 @@ class CPRMixin:
                 or getattr(self, "_seed_grp_box", None) is not None:
             return
         from PyQt6.QtWidgets import QMessageBox
-        box = QMessageBox(QMessageBox.Icon.Warning, t("Draw Point"),
+        box = QMessageBox(QMessageBox.Icon.Warning, t("AutoTrack"),
                           t("LM / LAD / LCX / RCA のどれかを選んでください。"
                             "置いた点は、選んだグループの最初の点になります。"),
                           QMessageBox.StandardButton.NoButton, self.window())
@@ -8043,23 +8132,23 @@ class CPRMixin:
         sid = getattr(self, "_seed_ser_open", None)
         if g is not None and sid is not None:
             self._seed_hint(t(
-                "Draw Line/Point：一連の点 {n} 点。同じ画像の上で続けて"
+                "AutoTrack：一連の点 {n} 点。同じ画像の上で続けて"
                 "クリックし、右クリックで確定します（Ctrl+Z で 1 点戻す）。",
                 n=len(self._seed_ser_idx(sid))))
             return
         if g is None:
             self._seed_hint(t(
-                "Draw Line/Point：LM / LAD / LCX / RCA のどれかを選んでから、冠動脈の"
+                "AutoTrack：LM / LAD / LCX / RCA のどれかを選んでから、冠動脈の"
                 "上をクリックして点を置いてください（Shift+クリックで一連の点を"
                 "始め、右クリックで確定・ドラッグで移動・Ctrl+Z で取り消し）。"
-                "置き終わったら Draw Line/Point をもう一度押します。"))
+                "置き終わったら AutoTrack をもう一度押します。"))
             return
         n = {x: len(self._seed_grp_pts(x)) for x in self._SEED_GROUPS}
         self._seed_hint(t(
-            "Draw Line/Point：{g} {n} 点（LM {d}・LAD {a}・LCX {b}・RCA {c}。Shift+"
+            "AutoTrack：{g} {n} 点（LM {d}・LAD {a}・LCX {b}・RCA {c}。Shift+"
             "クリックで一連の点を始め、右クリックで確定。選んでいないグループの"
             "点は非表示。"
-            "終わったら Draw Line/Point をもう一度押してください）",
+            "終わったら AutoTrack をもう一度押してください）",
             g=g, n=n[g], a=n["LAD"], b=n["LCX"], c=n["RCA"], d=n["LM"]))
 
     def _seed_lm_ok(self) -> bool:
@@ -8067,7 +8156,7 @@ class CPRMixin:
         2026-12-15; 12-14: LADos and LCXos) — else a note says so."""
         if self._coro_lm_ostia_ok():
             return True
-        msg = t("Draw Point を始める前に LMend を設定するか、No-LM を選んで"
+        msg = t("AutoTrack を始める前に LMend を設定するか、No-LM を選んで"
                 "ください。「LMend」ボタンを押して赤にし、センターライン交点を"
                 "LM の分岐部に合わせて、もう一度押します（LM がない場合は"
                 "ボタンの右クリックで「No-LM」）。")
@@ -8076,16 +8165,16 @@ class CPRMixin:
         except Exception:                                # noqa: BLE001
             pass
         from PyQt6.QtWidgets import QMessageBox
-        QMessageBox.information(self.window(), t("Draw Point"), msg)
+        QMessageBox.information(self.window(), t("AutoTrack"), msg)
         self._seed_sync()
         return False
 
     def _seed_make_btn(self, row):
         from multi_dicomviewer.ui.study_browser import FitButton
-        b = FitButton(t("Draw Line/Point"))
+        b = FitButton(t("AutoTrack"))
         b.setCheckable(True)
         b.setHelpToolTip(t(
-            "Draw Line/Point：右の LM / LAD / LCX / RCA でグループを選び、冠動脈の"
+            "AutoTrack：右の LM / LAD / LCX / RCA でグループを選び、冠動脈の"
             "上をクリックして点を置きます。1点だけのクリックは、その点から内腔"
             "中心線を両方向に延ばします。Shift+クリックで「一連の点」を始め、"
             "同じ画像の上で続けてクリックして右クリックで確定します。点を通る"
@@ -8118,7 +8207,7 @@ class CPRMixin:
                 f"QPushButton:checked{{background:rgb({r},{gg},{bb});"
                 "color:black;font-weight:bold;}")
             gb.setHelpToolTip(t(
-                "Draw Point のグループ：選んだグループ（LM / LAD / LCX / RCA）に点を"
+                "AutoTrack のグループ：選んだグループ（LM / LAD / LCX / RCA）に点を"
                 "置きます。同時に選べるのは1つで、選んでいないグループの点は"
                 "表示しません"))
             # never elided (Mac squeezed them to 「L」「L」「R」)
@@ -8212,8 +8301,8 @@ class CPRMixin:
             if getattr(self, "_coronary_mpr_pending", False):
                 d = getattr(self, "_draft", None)
                 if isinstance(d, dict) and d.get("pts"):
-                    self._seed_hint(t("Draw Line で描画中です。右クリックで線を"
-                                      "確定してから Draw Point を押してください。"))
+                    self._seed_hint(t("ManualTrack で描画中です。右クリックで線を"
+                                      "確定してから AutoTrack を押してください。"))
                     self._seed_sync()
                     return
                 self._coronary_mpr_pending = False   # Draw Line off
@@ -8224,7 +8313,7 @@ class CPRMixin:
                 self._coro_meas_off()                # (its Measure too)
             if getattr(self, "_cpr", None) is not None:
                 self._seed_hint(t("短軸で線を開いています。Save&Exit / Exit で"
-                                  "閉じてから Draw Point を押してください。"))
+                                  "閉じてから AutoTrack を押してください。"))
                 self._seed_sync()
                 return
             if not self._seed_lm_ok():           # LMend / No-LM (12-15)
@@ -8250,7 +8339,7 @@ class CPRMixin:
         self._seed_state = "confirm"             # green while asked
         self._seed_sync()
         ans = QMessageBox.question(
-            self.window(), t("Draw Point"),
+            self.window(), t("AutoTrack"),
             t("これらのPointから内腔中心線を設定していいですか？（{n} 点）",
               n=len(pts)),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
@@ -8261,7 +8350,7 @@ class CPRMixin:
             return
         if ans == QMessageBox.StandardButton.Cancel:
             ok = QMessageBox.question(
-                self.window(), t("Draw Point"),
+                self.window(), t("AutoTrack"),
                 t("Cancelを進めると全ての点が消去されますがいいですか？"),
                 QMessageBox.StandardButton.Yes
                 | QMessageBox.StandardButton.No,
@@ -8269,7 +8358,7 @@ class CPRMixin:
             if ok == QMessageBox.StandardButton.Yes:
                 self._seed_clear()
                 self._seed_state = None
-                self._seed_hint(t("Draw Point の点をすべて消去しました。"))
+                self._seed_hint(t("AutoTrack の点をすべて消去しました。"))
                 self._seed_sync()
                 return
         self._seed_state = "placing"             # No: go on setting points
@@ -8468,7 +8557,7 @@ class CPRMixin:
         was pressed (user 2026-12-11), so the next click can follow."""
         from PyQt6.QtCore import QTimer
         from PyQt6.QtWidgets import QMessageBox
-        box = QMessageBox(QMessageBox.Icon.Warning, t("Draw Point"),
+        box = QMessageBox(QMessageBox.Icon.Warning, t("AutoTrack"),
                           t("この点は内腔が選択されていません。"
                             "再設定してください。"),
                           QMessageBox.StandardButton.Ok, self.window())
@@ -8509,7 +8598,7 @@ class CPRMixin:
         d, name, lim = hit
         quick = bool(_SEED_SESSION.get("line_quick"))
         box = QMessageBox(
-            QMessageBox.Icon.Warning, t("Draw Point"),
+            QMessageBox.Icon.Warning, t("AutoTrack"),
             t("この点は既存の線「{n}」の上です（{d} mm。{lim} mm 以内の点は"
               "計算されません）。点は設定しませんでした。この線を延長・修正"
               "する場合は、線を削除してから点を設定してください。",
@@ -9022,7 +9111,7 @@ class CPRMixin:
                 "してください")
         self._seed_hint(msg)
         from PyQt6.QtWidgets import QMessageBox
-        QMessageBox.information(self.window(), t("Draw Line/Point"), msg)
+        QMessageBox.information(self.window(), t("AutoTrack"), msg)
 
     def _seed_ser_refuse(self, msg) -> None:
         self._seed_hint(msg)

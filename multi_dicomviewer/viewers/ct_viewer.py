@@ -4447,19 +4447,10 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # Draw buttons made one); with a short axis open it is 側枝候補
         # AoRoute点 first (user 2026-12-02): green once set
         self._coro_ao_btn2 = self._coro_ao_make_btn(row)
-        # 側枝候補 (user 2026-12-16): the old Draw Line is part of Draw
-        # Line/Point now; this button is shown only while a short axis is
-        # open, for its 側枝候補 (side-branch points clicked on the short axis)
-        self._cpr_draw_btn = FitButton(t("側枝候補"))
-        self._cpr_draw_btn.setCheckable(True)
-        self._cpr_draw_btn.setHelpToolTip(t(
-            "側枝候補：短軸を開いているときに表示されます。押してから短軸で側枝"
-            "の起始部をクリックし、短軸を送って側枝の断面をクリック（2点以上）"
-            "→ 右クリックで確定・保存。もう一度押すと終了します"))
-        self._cpr_draw_btn.clicked.connect(
-            lambda: self._coronary_draw_mode("extend"))
-        row.addWidget(self._cpr_draw_btn)
-        self._seed_make_btn(row)                     # Draw Point
+        # AutoTrack (user 2026-12-19: was Draw Line/Point) | ManualTrack
+        # (the points as clicked, no Auto-Track); 側枝候補 removed
+        self._seed_make_btn(row)                     # AutoTrack
+        self._cpr_draw_btn = self._coro_manual_make_btn(row)   # ManualTrack
         # 全自動抽出 (user 2026-11-28): the ostia by hand, then every
         # coronary line at once (inside the LV Epi shell + the RCA corridor)
         self._cpr_autotree_btn = FitButton(t("全自動抽出"))
@@ -4521,7 +4512,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._cpr_auto_btn.setHelpToolTip(t(
             "自動トレース：オンのとき、トレース再開で描き足した線を確定すると、"
             "点と点の間を造影された血管の中心に沿って自動でつなぎます"
-            "（Draw Line で新しく引いた線には使いません）"))
+            "（ManualTrack で新しく引いた線には使いません）"))
         self._cpr_auto_btn.toggled.connect(self._cpr_auto_user_toggle)
         row.addWidget(self._cpr_auto_btn)
         # Auto: hidden (user 2026-12-15 — not used: a new Draw Line is
@@ -4640,7 +4631,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._cpr_next_dir_btn = None
         self._cpr_exit_btn = FitButton(t("Exit Mode"))  # ≠ SaveExit
         self._cpr_exit_btn.setHelpToolTip(
-            t("CoronaryTreeモードを終了して Simple View に戻ります（Draw Line / Draw Point などの操作中は押せません）"))
+            t("CoronaryTreeモードを終了して Simple View に戻ります（ManualTrack / AutoTrack などの操作中は押せません）"))
         self._cpr_exit_btn.clicked.connect(self._coro_exit_clicked)
         # Exit: the Exit outline (grey when disabled)
         self._cpr_exit_btn.setStyleSheet(self._save_exit_sty("exit"))
@@ -17598,6 +17589,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # Guarded to coronary mode so ordinary measurement resumes are unaffected.
         if getattr(self, "_coronary_mode", False):
             self._coronary_mpr_pending = True
+            self._coro_manual_live = False   # a resume, not a ManualTrack line
             self._cpr_resume_auto_off()   # keep the hand corrections (no re-trace)
             self._coronary_sync_ui()
         self._redraw_meas(which)
@@ -23072,6 +23064,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self._coronary_mode = True
         if getattr(self, "_coronary_mpr_pending", False):   # armed → disarm
             self._coronary_mpr_pending = False
+            self._coro_manual_live = False           # ManualTrack off too
             self._cpr_vr_stop()                      # VR始点 only while tracing
             self._coronary_sync_ui()
             return

@@ -192,9 +192,10 @@ for f in ("ct_viewer.py", "ct_viewer_pygfx.py"):
     s = (ROOT / "multi_dicomviewer/viewers" / f).read_text(encoding="utf-8")
     # the old Draw Line button is 側枝候補 only now (user 2026-12-16);
     # the right-click confirm = SaveEdit stays for a line still traced
-    check(f"{f}: the old Draw tooltip gone, the button 側枝候補",
+    # (user 2026-12-19: the button is ManualTrack — made by the mixin)
+    check(f"{f}: the old Draw tooltip gone, the button ManualTrack",
           "SaveEdit と同じく保存" not in s
-          and 'self._cpr_draw_btn = FitButton(t("側枝候補"))' in s)
+          and "self._cpr_draw_btn = self._coro_manual_make_btn(row)" in s)
 
 print("ALL PASS" if not fails else f"{len(fails)} FAILED")
 sys.stdout.flush()
