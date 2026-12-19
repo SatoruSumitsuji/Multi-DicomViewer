@@ -2660,5 +2660,9 @@
   "この編集点と、それより遠位（先）の編集点をすべて削除します（Ctrl+Z で戻せます）": "Elimina este punto de edición y todos los distales a él (Ctrl+Z los restaura)",
   "この点を含め遠位の編集点 {n} 点を削除しました（Ctrl+Z で戻せます）": "Se eliminaron {n} puntos de edición, este y los distales (Ctrl+Z los restaura)",
   "保存先から無くなったファイルのデータ（CPR線 {n} 本・点 {p} 個）は読み込みません": "No se cargan los datos de archivos que ya no están en su carpeta ({n} líneas CPR, {p} puntos)",
-  "保存先から無くなった .cpr.json の線 {n} 本は読み込みません。": "No se cargan {n} líneas cuyo .cpr.json ya no está en su carpeta."
+  "保存先から無くなった .cpr.json の線 {n} 本は読み込みません。": "No se cargan {n} líneas cuyo .cpr.json ya no está en su carpeta.",
+  "全表示": "Mostrar todo",
+  "全非表示": "Ocultar todo",
+  "一覧の全ての CPR 線を表示します（全ての CT）": "Mostrar todas las líneas CPR de la lista (todas las TC)",
+  "一覧の全ての CPR 線を非表示にします（全ての CT）": "Ocultar todas las líneas CPR de la lista (todas las TC)"
 }

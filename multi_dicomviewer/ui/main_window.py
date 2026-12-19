@@ -1191,6 +1191,11 @@ DOCK_TAB_CSS = (
 
 
 class MainWindow(QMainWindow):
+    #: ui_state.json keys: the Anonymize / DICOM Info (shown / hidden)
+    #: choice kept across a restart (user 2026-12-19)
+    _ANON_STATE_KEY = "anonymize_on"
+    _OVERLAY_HIDDEN_KEY = "dicom_overlay_hidden"
+
     def __init__(self, initial_folder: str | None = None):
         super().__init__()
         # Resolve the UI language FIRST — before any dock / layout-bar / pane /
@@ -1215,7 +1220,9 @@ class MainWindow(QMainWindow):
         # keying by uid only let an XA-node click resume the sibling OT
         # series (the "clicking XA jumps to OT" bug).
         self._last_by_study: dict[tuple[str, str], Series] = {}
-        self._anon = False                  # Anonymize toggle (display only)
+        # Anonymize toggle (display only) — as it was when the app was last
+        # closed (user 2026-12-19: kept across a restart)
+        self._anon = bool(settings.load_ui_state(self._ANON_STATE_KEY, False))
         # DICOM tags overlaid on images — restored from the previous run
         # and remembered per modality so XA / IVUS / CT each keep their
         # own preferred tag list (the same list also seeds the
@@ -1238,7 +1245,10 @@ class MainWindow(QMainWindow):
             self._anon_tags = list(anonymize.DEFAULT_ANON_TAGS)
             self._anon_emptify_private = anonymize.DEFAULT_EMPTIFY_PRIVATE
         anonymize.set_anon_profile(self._anon_tags, self._anon_emptify_private)
-        self._overlay_hidden = False        # hide the on-image tag text
+        # hide the on-image tag text (DICOM Info off) — kept across a
+        # restart too (user 2026-12-19)
+        self._overlay_hidden = bool(settings.load_ui_state(
+            self._OVERLAY_HIDDEN_KEY, False))
         # Measurement log, keyed by StudyInstanceUID, kept until the app
         # exits (survives folder reloads / series switches).
         self._measure_history: dict[str, list] = {}
@@ -1444,6 +1454,7 @@ class MainWindow(QMainWindow):
 
         self._build_menu()
         self._build_shortcuts()
+        self._restore_display_state()       # Anonymize / DICOM Info as last
         self._apply_layout(self._layout_key)
         self.statusBar().showMessage(t("Open a DICOM folder to begin."))
 
@@ -12275,10 +12286,37 @@ class MainWindow(QMainWindow):
             except Exception:                            # noqa: BLE001
                 traceback.print_exc()
 
+    def _restore_display_state(self) -> None:
+        """At start-up: every Anonymize / DICOM Info control (View menu,
+        top row, Studies panel) shows the state restored from the last run
+        (viewers opened later take it as they open)."""
+        pairs = []
+        for name, state in (("_anon_act", self._anon),
+                            ("_anon_btn", self._anon),
+                            ("_hide_overlay_act", self._overlay_hidden),
+                            ("_tags_btn", not self._overlay_hidden)):
+            w = getattr(self, name, None)
+            if w is not None:
+                pairs.append((w, state))
+        for w, state in pairs:
+            try:
+                w.blockSignals(True)
+                w.setChecked(bool(state))
+                w.blockSignals(False)
+            except RuntimeError:
+                pass
+        try:
+            self.browser.set_anonymized(self._anon)
+            self.browser.set_dicom_info_shown(not self._overlay_hidden)
+        except Exception:                                # noqa: BLE001
+            traceback.print_exc()
+
     def _apply_overlay_hidden(self, hidden: bool) -> None:
         """Core: push the (possibly empty) overlay to every viewer.
         Each viewer gets its OWN modality's list."""
         self._overlay_hidden = bool(hidden)
+        settings.save_ui_state(self._OVERLAY_HIDDEN_KEY,
+                               self._overlay_hidden)      # kept (12-19)
         for v in self._tag_viewers():
             v.set_tag_keywords(self._effective_kw(v))
             # The pygfx CT viewer shows default tags when none are selected, so
@@ -12327,6 +12365,7 @@ class MainWindow(QMainWindow):
         if on == self._anon:
             return
         self._anon = on
+        settings.save_ui_state(self._ANON_STATE_KEY, on)  # kept (12-19)
         # Keep the menu action and the browser's "Anonymous" button in
         # lock-step without re-entering this slot.
         self._anon_act.blockSignals(True)

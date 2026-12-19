@@ -653,7 +653,11 @@ class CoronaryTreeWindow(SnapDock):
             lbl.setStyleSheet("font-weight:bold;")
             row.addWidget(lbl)
             made = []
-            for label, tip, fn, checkable in specs:
+            for spec in specs:
+                if isinstance(spec, int):        # a gap (px) between buttons
+                    row.addSpacing(spec)
+                    continue
+                label, tip, fn, checkable = spec
                 b = QPushButton(label)
                 b.setToolTip(tip)
                 b.setCheckable(checkable)
@@ -690,9 +694,18 @@ class CoronaryTreeWindow(SnapDock):
              self._connect, False),
             (t("保存"), t("冠動脈ツリーを .corotree.json に保存"),
              self._save_as, False),
+            # 全表示 / 全非表示 (user 2026-12-19): every CPR line's 表示 check
+            (t("全表示"), t("一覧の全ての CPR 線を表示します（全ての CT）"),
+             lambda: self._set_all_shown(True), False),
+            (t("全非表示"), t("一覧の全ての CPR 線を非表示にします（全ての CT）"),
+             lambda: self._set_all_shown(False), False),
+            # 全消去 set apart so it is not hit by mistake (user 2026-12-19)
+            self._CLEAR_ALL_GAP_PX,
             (t("全消去"), t("全ての血管を消去 (.cpr.json は残る)"),
              self._clear_all, False),
         ])
+        self._show_all_btn, self._hide_all_btn, self._clear_all_btn = \
+            cpr_btns[4], cpr_btns[5], cpr_btns[6]
         self._batch_all_btn = cpr_btns[1]
         self._batch_all_btn.setStyleSheet(_CONNECT_OUTLINE_CSS)  # stands out
         # 一括自動延長: hidden (user 2026-12-13: a tree is made by Draw Line /
@@ -4625,6 +4638,37 @@ class CoronaryTreeWindow(SnapDock):
                 b["paths"].pop(v, None)
         self._populate()
         self.treeChanged.emit()
+
+    #: the gap (px) between 全非表示 and 全消去 (user 2026-12-19)
+    _CLEAR_ALL_GAP_PX = 24
+
+    def _set_all_shown(self, on: bool) -> None:
+        """全表示 / 全非表示 (user 2026-12-19): every listed CPR line of every
+        loaded CT shown / hidden at once — as ticking each row's 表示 (its
+        CT row's check too); 全表示 also turns the tree overlay on."""
+        changed = []
+        for b in self._by_uid.values():
+            vids = list(b["tree"].vessels)
+            if not vids:
+                continue
+            if on:
+                changed += [v for v in vids if v in b["hidden"]]
+                b["hidden"].clear()
+                b["visible"] = True
+            else:
+                changed += [v for v in vids if v not in b["hidden"]]
+                b["hidden"].update(vids)
+        if not any(b["tree"].vessels for b in self._by_uid.values()):
+            return
+        self._subtree_saved = {}             # no parent's saved sub-states
+        if on and not self._overlay_on:
+            self._overlay_on = True
+            if self._overlay_btn is not None:
+                self._overlay_btn.setText(t("非表示"))
+        self._populate()
+        for v in changed:
+            self.visibilityChanged.emit(v, bool(on))
+        self._push_overlay()
 
     def _clear_all(self):
         # 案A: clears EVERY loaded CT's vessels.

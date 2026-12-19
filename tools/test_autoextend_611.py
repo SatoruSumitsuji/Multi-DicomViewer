@@ -303,11 +303,12 @@ check("cpr.json: △ read back", v_t.auto_ext)
 from PyQt6.QtWidgets import QPushButton  # noqa: E402
 from multi_dicomviewer.i18n import t  # noqa: E402
 lay_btns = [bb.text() for bb in w.findChildren(QPushButton)]
+# (全表示 / 全非表示 between 保存 and 全消去 since 2026-12-19)
 want = [t("フォルダ更新"), t("一括自動延長"), t("接続"), t("保存"),
-        t("全消去")]
+        t("全表示"), t("全非表示"), t("全消去")]
 i0 = lay_btns.index(want[0]) if want[0] in lay_btns else -1
-check("tab: フォルダ更新 / 一括自動延長 / 接続 / 保存 / 全消去",
-      i0 >= 0 and lay_btns[i0:i0 + 5] == want, lay_btns)
+check("tab: フォルダ更新 / 一括自動延長 / 接続 / 保存 / 全表示 / 全非表示 / 全消去",
+      i0 >= 0 and lay_btns[i0:i0 + len(want)] == want, lay_btns)
 check("tab: 保存 has the purple outline (#7b3fa0)",
       "#7b3fa0" in w._corotree_save_btn.styleSheet())
 saved = []
