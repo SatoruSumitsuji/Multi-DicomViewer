@@ -68,8 +68,9 @@ def read_ctrl(path):
 lad_ctrl = np.c_[np.linspace(0, 40, 9), np.zeros(9), np.zeros(9)]
 # D1 drawn FROM near the LAD (start 3 mm off it at x=20)
 d1_ctrl = np.array([[20.0, 3.0, 0.0], [20.0, 12.0, 0.0], [20.0, 22.0, 0.0]])
-# D2 drawn the other way (distal → proximal), its end 4 mm off at x=30
-d2_ctrl = np.array([[30.0, -24.0, 0.0], [30.0, -14.0, 0.0], [30.0, -4.0, 0.0]])
+# D2 drawn the other way (distal → proximal), its end 2.5 mm off at x=30
+# (was 4 mm: 接続 is 3 mm since 2026-12-19)
+d2_ctrl = np.array([[30.0, -24.0, 0.0], [30.0, -14.0, 0.0], [30.0, -2.5, 0.0]])
 # D3 touches the LAD already
 d3_ctrl = np.array([[10.0, 0.0, 0.0], [10.0, 0.0, 10.0], [10.0, 0.0, 20.0]])
 paths = {}

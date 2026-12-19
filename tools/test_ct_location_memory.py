@@ -160,9 +160,12 @@ mw.coronary_show_ct(CT, STALE, "", prompt=True)
 check("a remembered folder that no longer holds the CT is skipped "
       "(the saved folder as before)", mw.scanned == [[STALE]], str(mw.scanned))
 SRC = inspect.getsource(MainWindow.coronary_show_ct)
+# (12-19: and again once its files are indexed — QTimer 1600 ms)
 check("found after a scan (by hand / moved) → remembered too",
-      "_remember()\n                located.discard(latch_key)" in SRC
-      .replace("\r\n", "\n"))
+      "_remember()\n" in SRC.replace("\r\n", "\n")
+      and "QTimer.singleShot(1600, _remember)\n"
+          "                located.discard(latch_key)"
+      in SRC.replace("\r\n", "\n"))
 check("order: remembered before the saved folder",
       SRC.index("load_ct_location(series_uid)")
       < SRC.index("if src_dir and os.path.isdir(src_dir):"))
