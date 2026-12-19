@@ -7658,8 +7658,15 @@ class CPRMixin:
             if not folder:
                 return ""
             self._coro_lm_note_dir(folder)       # checked on a re-open
-            series = (self._lv_series_meta()
-                      if hasattr(self, "_lv_series_meta") else {}) or {}
+            series = dict((self._lv_series_meta()
+                           if hasattr(self, "_lv_series_meta") else {}) or {})
+            # the CT's folder: a dropped point file opens its 3DCT (12-19)
+            try:
+                series["src_dir"] = (self._lv_series_dir()
+                                     if hasattr(self, "_lv_series_dir")
+                                     else "") or ""
+            except Exception:                            # noqa: BLE001
+                series["src_dir"] = ""
             return save_point(folder, self._coro_lm_file_kind(kind), P,
                               series)
         except Exception:                                # noqa: BLE001

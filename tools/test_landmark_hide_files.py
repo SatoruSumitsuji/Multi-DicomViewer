@@ -381,6 +381,10 @@ from multi_dicomviewer.ui.main_window import MainWindow  # noqa: E402
 m = MainWindow()
 m.show()
 app.processEvents()
+# (a dropped point file opens its CT since 2026-12-19 — these made-up
+# series have none: not searched here; test_landmark_drop_opens_ct)
+shown_ct = []
+m.coronary_show_ct = lambda uid, **k: shown_ct.append(uid) or ""
 SRC = os.path.join(HOME, "src", lmf.FOLDER_NAME)
 SER2 = {"series_uid": "drop-uid"}
 pa = lmf.save_point(SRC, "AoRoute", [30, 30, 30], SER2)
@@ -402,6 +406,8 @@ check("the files dropped: the points back (AoRoute, Graft; old LADos + "
 m._open_landmark_files([pg])
 got = w.landmarks_for_series("drop-uid")
 check("… dropped again: the Graft × not doubled", len(got["grafts"]) == 1)
+check("… its CT asked to be opened (by its series UID)",
+      shown_ct and set(shown_ct) == {"drop-uid"}, shown_ct)
 check("… their folder noted with the tree (checked when the CT is opened "
       "again)",
       os.path.normcase(w.lm_dir_for_series("drop-uid"))

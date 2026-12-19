@@ -17,7 +17,10 @@ folders — user 2026-12-17; an older ``Landmarks`` folder is still read):
 
 Each file: ``{"format": "MDV-Landmark", "version": 1, "kind": ...,
 "point_mm": [x, y, z], "series": {"series_uid", "series_number", "date"},
-"saved": ISO time}`` — no patient name.
+"src_dir": the CT's folder, "saved": ISO time}`` — no patient name. The
+``src_dir`` (user 2026-12-19: a dropped AoRoute / LMend file opens its 3DCT)
+is there since 2026-12-19; an older file has none (the CT is then found by
+its series UID where it was last opened, else asked).
 """
 from __future__ import annotations
 
@@ -93,7 +96,17 @@ def record(kind: str, P, series=None) -> dict:
                          for c in np.asarray(P, float).reshape(3)],
             "series": {k: str(s.get(k, "") or "")
                        for k in ("series_uid", "series_number", "date")},
+            "src_dir": str(s.get("src_dir", "") or ""),
             "saved": datetime.now().isoformat(timespec="seconds")}
+
+
+#: the LMend auto-trace log in the CPR folder — never read as data (user
+#: 2026-12-19: dropped with the point files it is ignored)
+LM_LOG_NAME = "LM_log.json"
+
+
+def is_lm_log(path: str) -> bool:
+    return os.path.basename(str(path)).lower() == LM_LOG_NAME.lower()
 
 
 def move_to_deleted(path: str) -> str:

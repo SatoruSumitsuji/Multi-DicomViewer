@@ -2846,6 +2846,9 @@ class MainWindow(QMainWindow):
             # and draw the overlay; refresh again after the volume decodes.
             if series_uid and self._coronary_display_uid(series_uid):
                 _remember()
+                # … and again once its files are indexed (user 2026-12-19:
+                # shown at once, the folder was not known yet — not kept)
+                QTimer.singleShot(1600, _remember)
                 located.discard(latch_key)      # resolved → allow a future re-find
                 self._coro_drop_cancel_forget(series_uid)
                 for ms in (0, 700, 1600):
@@ -7237,10 +7240,14 @@ class MainWindow(QMainWindow):
         return isinstance(data, dict) and (
             data.get("format") == "MDV-CPR" or data.get("type") == "cpr")
 
-    def _open_landmark_files(self, paths: list) -> int:
+    def _open_landmark_files(self, paths: list, show_ct: bool = True) -> int:
         """AoRoute / LMend / NoLM / Graft point files (user 2026-12-14) →
         each point back on the CT of its series UID (kept with its tree;
-        a CT shown now draws them at once). The number of points read."""
+        a CT shown now draws them at once). *show_ct* (user 2026-12-19: a
+        dropped AoRoute.json / LMend.json or their folder opens the 3DCT
+        too): the CT is opened and shown — by its series UID where it was
+        last opened on this PC, the file's ``src_dir``, below the files'
+        folder, else the folder is asked. The number of points read."""
         from multi_dicomviewer.core import coronary_landmark_files as lmf
         recs = []
         for p in paths:
@@ -7278,6 +7285,18 @@ class MainWindow(QMainWindow):
                 if src:
                     w.note_lm_dir(uid, os.path.dirname(src))
             n += len(rs)
+            if show_ct:
+                ct_dir = meta.get("src_dir") or next(
+                    (str(r.get("src_dir") or "") for r in rs
+                     if r.get("src_dir")), "")
+                src = str(rs[0].get("_path") or "")
+                try:
+                    self.coronary_show_ct(
+                        uid, src_dir=ct_dir,
+                        cpr_dir=os.path.dirname(src) if src else "",
+                        prompt=True)
+                except Exception:                        # noqa: BLE001
+                    traceback.print_exc()
         for p in self._panes:                    # the CT shown: drawn now
             try:
                 for v in p.all_viewers():
@@ -10293,6 +10312,10 @@ class MainWindow(QMainWindow):
         if cpr_files:
             self._open_cpr_files(cpr_files)
         paths = [p for p in paths if p not in cpr_files]
+        # LM_log.json (the LMend auto-trace log): never read (user
+        # 2026-12-19) — dropped with the point files, it is left out
+        from multi_dicomviewer.core.coronary_landmark_files import is_lm_log
+        paths = [p for p in paths if not (os.path.isfile(p) and is_lm_log(p))]
         # Peel off AoRoute / LMend / Graft point files (user
         # 2026-12-14) → the points back on their CT (by series UID).
         from multi_dicomviewer.core.coronary_landmark_files import (
