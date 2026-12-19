@@ -129,6 +129,8 @@ class CPRMixin:
         自動延長 then leaves it — × again by hand to extend it)."""
         # 「端点の追加」 being drawn: confirmed first (user 2026-12-19)
         flushed = self._cpr_end_add_flush()
+        if not flushed and self._cpr_nothing_to_save():
+            return False                         # the line was deleted
         m = None
         ok = False
         evid0 = getattr(self, "_coro_edit_vid", "") or ""
@@ -920,6 +922,63 @@ class CPRMixin:
             elif pk:
                 pk["m"] = self._measures[pane][i]
         return after
+
+    def _cpr_line_deleting(self, which, mi) -> None:
+        """A line's menu 「CPR線を削除」 / 削除 is about to remove measure *mi*
+        of *which* (user 2026-12-19: the short axis stayed open on the
+        deleted line — Save said there was no short axis): the short axis
+        open on it is closed (as Exit, nothing saved), its parked copy
+        forgotten; a line before the open one in the same pane deleted →
+        the short axis keeps pointing at its own line."""
+        try:
+            m = self._measures[which][mi]
+        except (KeyError, IndexError, TypeError):
+            return
+        pk = getattr(self, "_cpr_parked", None)
+        if pk and pk.get("m") is m:
+            self._cpr_parked = None
+        c = getattr(self, "_cpr", None)
+        if c is None or c.get("src") != which:
+            return
+        smi = c.get("src_mi")
+        if smi == mi:
+            self._exit_cpr(keep_view=True)
+            self._cpr_parked = None
+        elif isinstance(smi, int) and mi < smi:
+            c["src_mi"] = smi - 1
+
+    def _cpr_line_deleted(self, which, m) -> None:
+        """After 「CPR線を削除」: *m* gone for good (the short axis' Exit
+        may already have taken it); the buttons follow."""
+        hit = self._cpr_find_measure(m)
+        if hit is not None:
+            del self._measures[hit[0]][hit[1]]
+        try:
+            self._coronary_sync_ui()
+        except Exception:                                # noqa: BLE001
+            pass
+
+    def _cpr_nothing_to_save(self) -> bool:
+        """Save / SaveEdit / SaveNext / SaveExit with the short axis left
+        open on a line that is gone (deleted): told 「保存する CPR 線が
+        ありません」, the short axis closed. True when so (other saves —
+        the parked line, VR表示, a line menu's 上書き保存 — untouched)."""
+        c = getattr(self, "_cpr", None)
+        if c is None or self._cpr_src_measure() is not None \
+                or getattr(self, "_cpr_headless", None) is not None:
+            return False
+        self._exit_cpr(keep_view=True)
+        if self._cpr_can_save():
+            return False                         # a parked line: saved
+        from PyQt6.QtWidgets import QMessageBox
+        QMessageBox.information(
+            self.window(), t("CoronaryTree"),
+            t("保存する CPR 線がありません（削除された線は保存されません）。"))
+        try:
+            self._coronary_sync_ui()
+        except Exception:                                # noqa: BLE001
+            pass
+        return True
 
     def _cpr_can_save(self) -> bool:
         """Save / Save&Exit enabled: a short-axis is built, or a set CPR line

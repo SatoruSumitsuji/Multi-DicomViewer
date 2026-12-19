@@ -1465,5 +1465,6 @@
   "端点の追加：短軸が閉じられたため取り消しました。もう一度「端点の追加」を選んでください": "Add end point: cancelled because the short axis was closed. Choose \"Add end point\" again",
   "端点の追加（ManualTrack）：端の先に点を置いてください（Rotation・Paging は Alt+ドラッグ）。右クリック、または SaveEdit / SaveNext / SaveExit で確定します": "Add end point (ManualTrack): place points beyond the end (Rotation / Paging with Alt+drag). Confirm with a right-click or SaveEdit / SaveNext / SaveExit",
   "端点の追加（AutoTrack）：端の先に点を置いてください（帯の中の内腔に沿った点になります。最初の点からビューは固定）。右クリック、または SaveEdit / SaveNext / SaveExit で確定します": "Add end point (AutoTrack): place points beyond the end (they become points along the lumen within the band; the view is locked from the first point). Confirm with a right-click or SaveEdit / SaveNext / SaveExit",
-  "端点の追加：この点は既存の線「{n}」から {d} mm です（{lim} mm 以内には置けません）": "Add end point: this point is {d} mm from the existing line \"{n}\" (points within {lim} mm cannot be placed)"
+  "端点の追加：この点は既存の線「{n}」から {d} mm です（{lim} mm 以内には置けません）": "Add end point: this point is {d} mm from the existing line \"{n}\" (points within {lim} mm cannot be placed)",
+  "保存する CPR 線がありません（削除された線は保存されません）。": "There is no CPR line to save (a deleted line is not saved)."
 }

@@ -12154,7 +12154,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         elif chosen is del_res:
             if m.get("id") is not None:
                 self.measurement_removed.emit(int(m["id"]))
-            del self._measures[which][mi]
+            self._cpr_line_deleting(which, mi)   # its short axis closed (12-19)
+            self._cpr_line_deleted(which, m)
             _mr_changed = True
         else:
             for act, hexcol in color_actions:
@@ -12307,7 +12308,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         elif chosen is del_act:
             if m.get("id") is not None:
                 self.measurement_removed.emit(int(m["id"]))
-            del self._measures[which][mi]
+            self._cpr_line_deleting(which, mi)   # its short axis closed (12-19)
+            self._cpr_line_deleted(which, m)
             _mr_changed = True
         else:
             for act, hexcol in color_actions:
