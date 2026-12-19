@@ -6,7 +6,7 @@ the bar under the images (which stays as it is):
 
 - 読込ファイル: FullLv ＋ corotree ▶ territory, each with ⊗ Unload / ↻ reload
   and 保存済み / 未保存 (loading = drag & drop);
-- LV: Epi境界 / Endo境界, 血液 None / All / LV, 壁厚 短軸 / 3D, FullLV保存;
+- LV: Epi境界 / Endo境界, 血液 なし / 全域 / LV, 壁厚 短軸 / 3D, FullLV保存;
 - Coronary: ツリー表示, 背景心臓 (never both off) — its 保存 is in the
   CoronaryTree tab's CPR row (user 2026-12-03);
 - Territory: Territory Calc, 領域色 + 透過度, ターゲット 表示/非表示,
@@ -100,8 +100,10 @@ class AnalysisPanel(QDockWidget):
         row.addStretch(1)
         row = self._row(ll, t("血液:"))
         self._blood = {}
-        for mode, label in ((None, "None"), ("all", "All"), ("lv", "LV")):
-            b = self._toggle(row, label)
+        # なし / 全域 / LV (user 2026-12-20: "None" / "All" were English on
+        # the Japanese UI)
+        for mode, label in ((None, "なし"), ("all", "全域"), ("lv", "LV")):
+            b = self._toggle(row, t(label))
             b.setToolTip({None: t("血液の表示なし"),
                           "all": t("全域の血液（HU範囲）を表示"),
                           "lv": t("LV の血液（LV-Blood）を表示")}[mode])

@@ -87,6 +87,9 @@ from multi_dicomviewer.ui.tag_font import (
 from multi_dicomviewer.viewers.ivus_viewer import IVUSViewer
 from multi_dicomviewer.viewers.sr_viewer import SRViewer
 from multi_dicomviewer.viewers.xa_viewer import XAViewer
+from multi_dicomviewer.ui.retranslate_walk import install as _i18n_install
+
+_i18n_install()   # widgets remember their t() key: exact live language switch
 
 # CT's render backend is heavy and slow to import (VTK on Windows/Linux —
 # hundreds of DLLs; pygfx/wgpu on macOS). Importing it at startup was most of
@@ -2165,7 +2168,7 @@ class MainWindow(QMainWindow):
         self._sv_cl_btn.setToolTip(t("Show/hide the crosshair on both panes"))
         self._sv_cl_btn.clicked.connect(self._sv_centerline)
         r1.addWidget(self._sv_cl_btn)
-        self._sv_meas_btn = FitButton("📏 " + t("Measure"))
+        self._sv_meas_btn = FitButton(t("📏 Measure"))
         self._sv_meas_btn.setToolTip(t(
             "Measuring is per-pane — it needs SyncCT off. Click to leave "
             "SyncCT (re-enter later via Tools ▸ SyncCT)."))

@@ -81,15 +81,94 @@ def get_language() -> str:
     return _lang
 
 
+class Tr(str):
+    """What :func:`t` returns: the translated text (a plain ``str`` in every
+    use), remembering its key and placeholders. A live language switch can
+    then redo a label exactly (:func:`redo`) instead of guessing the key back
+    from the text — 「保存」 and 「Save」 are both "Save" in English, so a
+    Save button switched English → 日本語 stayed "Save" (user 2026-12-20).
+    Widgets that keep the Python string (FitButton's label / help tip, or
+    one a plain widget remembered, ``ui.retranslate_walk.install``) are
+    redone this way. ``t(a) + " " + t(b)`` and ``t("・").join(...)`` keep
+    their parts (*parts*), so a joined tooltip is redone piece by piece."""
+
+    key: str = ""
+    kw: dict | None = None
+    parts: list | None = None
+
+    def __add__(self, other):
+        if not isinstance(other, str):
+            return NotImplemented
+        return _cat([self, other])
+
+    def __radd__(self, other):
+        if not isinstance(other, str):
+            return NotImplemented
+        return _cat([other, self])
+
+    def join(self, items):
+        items = list(items)
+        str.join(self, items)                    # (its TypeError for non-str)
+        seq: list = []
+        for i, x in enumerate(items):
+            if i:
+                seq.append(self)
+            seq.append(x)
+        return _cat(seq)
+
+
+def _cat(seq) -> "Tr":
+    """*seq* (str / Tr pieces) as one Tr remembering its pieces."""
+    flat: list = []
+    for p in seq:
+        if isinstance(p, Tr) and p.parts is not None:
+            flat.extend(p.parts)
+        else:
+            flat.append(p)
+    out = Tr("".join(str.__str__(p) for p in flat))
+    out.parts = flat
+    return out
+
+
+def tjoin(sep: str, items) -> "Tr":
+    """``sep.join(items)`` remembering the t() pieces (see :class:`Tr`)."""
+    return Tr.join(Tr(sep), items)
+
+
 def t(text: str, **kwargs) -> str:
     """Translate *text* (English key) to the active language, filling any
     ``{name}`` placeholders from *kwargs*. Unknown keys fall back to the
     source — except that a Japanese-source key outside Japanese goes through
     the English table first, so no Japanese is left on a non-Japanese UI."""
-    s = _table(_lang).get(text)
+    key = str(text)
+    s = _table(_lang).get(key)
     if s is None:
-        s = text if _lang == "ja" else _table("en").get(text, text)
-    return s.format(**kwargs) if kwargs else s
+        s = key if _lang == "ja" else _table("en").get(key, key)
+    out = Tr(s.format(**kwargs) if kwargs else s)
+    out.key = key
+    out.kw = dict(kwargs) if kwargs else None
+    return out
+
+
+def redo(s):
+    """*s* again in the ACTIVE language when it came from :func:`t` (its
+    placeholders that came from t() redone too), else None."""
+    if not isinstance(s, Tr):
+        return None
+    if s.parts is not None:
+        if not any(isinstance(p, Tr) and (p.key or p.parts is not None)
+                   for p in s.parts):
+            return None
+        return _cat([(redo(p) if isinstance(p, Tr) else None) or p
+                     for p in s.parts])
+    if not s.key:
+        return None
+    kw = {k: (redo(v) if isinstance(v, Tr) else None) or v
+          for k, v in (s.kw or {}).items()}
+    try:
+        return t(s.key, **kw)
+    except (KeyError, IndexError, ValueError):
+        return None
 
 
 # ---- live switch safety net: re-translate a string already ON SCREEN --------

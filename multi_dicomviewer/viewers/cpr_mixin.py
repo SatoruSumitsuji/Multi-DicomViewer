@@ -5784,6 +5784,50 @@ class CPRMixin:
             menu.addAction(a)
         return a
 
+    def _cpr_mid_add_act(self, menu, which, mi, vi):
+        """「途中点の追加」 on an edit point of a CPR line (user 2026-12-20:
+        the edit-point menu had 端点の追加 but not 途中点の追加 under it).
+        None for anything else (a plain polyline keeps its own menu)."""
+        try:
+            m = self._measures[which][mi]
+        except (KeyError, IndexError, TypeError):
+            return None
+        if (m.get("type") != "polyline" or m.get("_lv") is not None
+                or len(m.get("pts") or []) < 2):
+            return None
+        if not (m.get("_cpr_src") or self._cpr_is_cpr_line(m)
+                or self._cpr_is_src(which, mi)):
+            return None
+        a = menu.addAction(t("途中点の追加"))
+        a.setToolTip(t("この点と次の点（最後の点では前の点）の中間に点を"
+                       "追加します"))
+        a.setData(int(vi))
+        return a
+
+    def _cpr_mid_add(self, which, mi, vi) -> None:
+        """「途中点の追加」 from edit point *vi*: a point half-way to the next
+        point (the last point: to the one before), its 3-D point half-way
+        too; the open short axis goes to it (as the outline's 途中点の追加)."""
+        m = self._measures[which][mi]
+        pts = list(m.get("pts") or [])
+        n = len(pts)
+        if n < 2:
+            return
+        i = min(max(int(vi), 0), n - 2)          # the edge i → i + 1
+        a, b = pts[i], pts[i + 1]
+        pts.insert(i + 1, ((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0))
+        m["pts"] = pts
+        p3 = m.get("pts3d")
+        if p3 and len(p3) == n:
+            p3 = list(p3)
+            q0, q1 = p3[i], p3[i + 1]
+            p3.insert(i + 1, [(float(u) + float(w)) / 2.0
+                              for u, w in zip(q0, q1)])
+            m["pts3d"] = p3
+        if self._cpr_is_src(which, mi) and self._cpr is not None:
+            self._cpr_rebuild()
+            self._cpr_goto_ctrl(i + 1)
+
     def _cpr_menu_layout(self, menu, which, mi, desel, top, bottom,
                          drop=()):
         """The CPR line's right-click menu (user 2026-12-19):

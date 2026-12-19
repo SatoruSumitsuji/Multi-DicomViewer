@@ -2706,5 +2706,7 @@
   "端点の追加（ManualTrack）：端の先に点を置いてください（Rotation・Paging は Alt+ドラッグ）。右クリック、または SaveEdit / SaveNext / SaveExit で確定します": "Añadir punto final (ManualTrack): coloque puntos más allá del extremo (Rotation / Paging con Alt+arrastrar). Confirme con clic derecho o SaveEdit / SaveNext / SaveExit",
   "端点の追加（AutoTrack）：端の先に点を置いてください（帯の中の内腔に沿った点になります。最初の点からビューは固定）。右クリック、または SaveEdit / SaveNext / SaveExit で確定します": "Añadir punto final (AutoTrack): coloque puntos más allá del extremo (se convierten en puntos a lo largo de la luz dentro de la banda; la vista se bloquea desde el primer punto). Confirme con clic derecho o SaveEdit / SaveNext / SaveExit",
   "端点の追加：この点は既存の線「{n}」から {d} mm です（{lim} mm 以内には置けません）": "Añadir punto final: este punto está a {d} mm de la línea existente «{n}» (no se pueden colocar puntos a menos de {lim} mm)",
-  "保存する CPR 線がありません（削除された線は保存されません）。": "No hay ninguna línea CPR que guardar (una línea eliminada no se guarda)."
+  "保存する CPR 線がありません（削除された線は保存されません）。": "No hay ninguna línea CPR que guardar (una línea eliminada no se guarda).",
+  "全域": "Todo",
+  "この点と次の点（最後の点では前の点）の中間に点を追加します": "Añade un punto a medio camino entre este punto y el siguiente (en el último punto: el anterior)"
 }

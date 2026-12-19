@@ -66,7 +66,7 @@ from PyQt6.QtWidgets import (
 from rendercanvas.pyqt6 import RenderCanvas
 
 from multi_dicomviewer.config import CT_WL_PRESETS
-from multi_dicomviewer.i18n import t
+from multi_dicomviewer.i18n import t, tjoin
 from multi_dicomviewer.viewers.cpr_mixin import CPRMixin
 from multi_dicomviewer.viewers.valve_auto_mixin import ValveAutoMixin
 from multi_dicomviewer.viewers.ct_mode_bar import CTModeBarMixin
@@ -12085,12 +12085,15 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             del_res = menu.addAction(t("Delete result"))
         else:
             del_res = menu.addAction(t("Delete"))
-        # CPR line (user 2026-12-19): 選択を解除 ─ 端点の追加 / 点の削除 /
-        # この点含め以降の遠位点全削除 / 複数点の削除 / ここでCPR線を分割 /
-        # CPR線を削除 ─ 色 / 透明度 / コピー …; its frame drags the menu
+        # CPR line (user 2026-12-19): 選択を解除 ─ 端点の追加 / 途中点の追加
+        # (12-20) / 点の削除 / この点含め以降の遠位点全削除 / 複数点の削除 /
+        # ここでCPR線を分割 / CPR線を削除 ─ 色 / 透明度 / コピー …; its frame
+        # drags the menu
+        mid_act = self._cpr_mid_add_act(menu, which, mi, vi)
         distal_act = self._cpr_menu_layout(
             menu, which, mi, desel_act,
-            {"recalc": cpr_edit_act, "del": del_pt, "cut": cut_act,
+            {"recalc": cpr_edit_act, "add": mid_act, "del": del_pt,
+             "cut": cut_act,
              "multi": multi_del, "split": split_act, "delete": del_res},
             {"copy": copy_act}, drop=(resume_act,))
         try:
@@ -12120,6 +12123,12 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             return                               # redraws itself
         if chosen is copy_act:
             self._copy_measure(which, mi)        # stash for Ctrl+V paste
+            return
+        if mid_act is not None and chosen is mid_act:
+            _mb = self._meas_pane_snap(which)
+            self._cpr_mid_add(which, mi, vi)     # 途中点の追加 (12-20)
+            self._meas_record(which, _mb)
+            self._redraw_meas(which)
             return
         _mr_before = None if m.get("_lv") else self._meas_pane_snap(which)
         _mr_changed = False
@@ -17565,7 +17574,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
              if saved else
              t("FullLv を保存（Epi + Endo/Blood バンドル → Tools ▸ Territory）"))
             if not miss else
-            t("FullLV は準備できていません — 不足: {m}", m=" / ".join(miss)))
+            t("FullLV は準備できていません — 不足: {m}", m=tjoin(" / ", miss)))
 
     def _full_lv_bld_current(self, bld):
         """The BldLv dict to bundle, brought up to date (user 2026-11-30): the

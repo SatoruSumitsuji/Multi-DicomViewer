@@ -79,6 +79,9 @@ class FakeAct:
     def setToolTip(self, _s):
         pass
 
+    def setData(self, _d):               # (途中点の追加 on a point, 12-20)
+        pass
+
     def menu(self):
         return None
 

@@ -14,6 +14,8 @@ CPR線短軸再計算 only while the line is not open; the menu is draggable by
 its frame; a plain polyline's menu unchanged. VTK CTViewer (pygfx without VTK); fake HOME;
 no dialogs.
 
+途中点の追加 on the edit-point menu too (user 2026-12-20).
+
     python tools/test_cpr_menu_order.py
 """
 import os
@@ -119,12 +121,48 @@ check("… the menu drags by its frame", drag[-1])
 k = len(m["pts"]) - 1
 v._handle_right(src, (mi, k), *v._cpr_screen_xy(src, m["pts"][k]))
 lab = seen[-1]
-up = [DESEL, "—", DIST, DEL, CUT, MULTI]
+up = [DESEL, "—", DIST, MID, DEL, CUT, MULTI]     # 途中点 too (12-20)
 up += [SPLIT] if SPLIT in lab else []
 up += [CDEL, "—", COL, TRA, COPY]
-check("edit-point menu: the same order (its items only)",
+check("edit-point menu: the same order, 途中点の追加 under 端点の追加",
       lab[:len(up)] == up, lab)
 check("… no トレース再開 on the end point", RES not in lab, lab)
+
+# 途中点の追加 chosen on an edit point (user 2026-12-20): a point half-way
+# to the next point (the last point: to the one before), 3-D too; the open
+# short axis goes to it
+
+
+def pick(label):
+    def ex(self, *a, **k):
+        seen.append([x.text() for x in self.actions()])
+        for x in self.actions():
+            if x.text() == label:
+                return x
+        return None
+    return ex
+
+
+n0 = len(m["pts3d"])
+p3 = [list(map(float, q)) for q in m["pts3d"]]
+QMenu.exec = pick(MID)
+v._handle_right(src, (mi, 1), *v._cpr_screen_xy(src, m["pts"][1]))
+m = v._measures[src][v._cpr["src_mi"]]
+want = [(a + b) / 2.0 for a, b in zip(p3[1], p3[2])]
+check("途中点の追加 on point 1: a point half-way to point 2 (3-D)",
+      len(m["pts3d"]) == n0 + 1 and len(m["pts"]) == n0 + 1
+      and np.allclose(m["pts3d"][2], want, atol=1e-6), m["pts3d"][:4])
+check("… the short axis at the new point",
+      v._cpr_at_ctrl() == 2, v._cpr_at_ctrl())
+k = len(m["pts"]) - 1
+p3 = [list(map(float, q)) for q in m["pts3d"]]
+v._handle_right(src, (mi, k), *v._cpr_screen_xy(src, m["pts"][k]))
+m = v._measures[src][v._cpr["src_mi"]]
+want = [(a + b) / 2.0 for a, b in zip(p3[k - 1], p3[k])]
+check("… on the last point: half-way to the one before",
+      len(m["pts3d"]) == n0 + 2 and np.allclose(m["pts3d"][k], want,
+                                                 atol=1e-6))
+QMenu.exec = grab
 
 # a CPR line NOT open: CPR線短軸再計算 heads the edit items
 v._exit_cpr(keep_view=True)
