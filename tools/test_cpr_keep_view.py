@@ -173,13 +173,16 @@ check("Auto-Track ran distally", out is not None and out["trunk_mm"] > 20,
 check("Auto-Track: pane B ends centred on the distal point",
       np.linalg.norm(v._pc["B"] - tip) < 1e-6, (state_b()[3], fr0))
 # Resume from the distal point (the handle menu; a CPR line's トレース再開
-# is 「遠位点の追加」 since 2026-12-19 — the distal end shown, here already)
+# is 「端点の追加」 since 2026-12-19 — the short axis at the last point,
+# then ManualTrack: the end shown, here already)
+v._cpr_bar_ctrl_end(True)
+app.processEvents()
 s1 = state_b()
 
 
 def _exec(self, *a, **k):
     for act in self.actions():
-        if act.text() == t("遠位点の追加"):
+        if act.text() == t("端点の追加"):
             return act
     return None
 
@@ -187,6 +190,8 @@ def _exec(self, *a, **k):
 QMenu.exec = _exec
 mi = mi_of()
 v._handle_right("B", (mi, len(v._measures["B"][mi]["pts"]) - 1), 10, 10)
+app.processEvents()
+v._cpr_draw_btn.click()                          # ManualTrack
 app.processEvents()
 check("Resume after Auto-Track: pane B stays where it was (distal)",
       state_b() == s1 and v._draft is not None, (s1, state_b()))

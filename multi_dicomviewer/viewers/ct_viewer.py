@@ -16510,7 +16510,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                     P = np.asarray(Pa, float)
                     d["pts"][-1] = (ax0, ay0)
             d.setdefault("pts3d", []).append(P)
-            self._manual_first_point_check(d)    # ManualTrack: a parent?
+            self._track_point_check(d)   # ManualTrack parent / 2.5 mm
         if d["type"] in ("line", "ellipse") and len(d["pts"]) >= 2:
             if d["type"] == "ellipse":       # Ctrl on this click → 正円
                 d["circle"] = bool(getattr(self, "_meas_circle", False))
@@ -17433,6 +17433,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         if d is None or len(d["pts"]) < 2:
             return
         self._band_resume_apply(d)       # トレース再開: the band's points
+        self._end_add_commit(d)          # 端点の追加: first → last kept
         # Snapshot for a general-Measure undo step (skipped for LV borders, which
         # keep their own _lv_record_create via _lv_on_border_committed).
         lv_border = (self._lv is not None and self._lv.get("phase") == "contour")
@@ -17790,7 +17791,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             del_res = menu.addAction(t("Delete result"))
         else:
             del_res = menu.addAction(t("Delete"))
-        # CPR line (user 2026-12-19): 選択を解除 ─ 遠位点の追加 / 点の削除 /
+        # CPR line (user 2026-12-19): 選択を解除 ─ 端点の追加 / 点の削除 /
         # この点含め以降の遠位点全削除 / 複数点の削除 / ここでCPR線を分割 /
         # CPR線を削除 ─ 色 / 透明度 / コピー …; its frame drags the menu
         distal_act = self._cpr_menu_layout(
@@ -17810,7 +17811,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             self._cpr_edit_deselect(which, mi)   # leave the edit (line stays)
             return
         if distal_act is not None and chosen is distal_act:
-            self._cpr_distal_add_run(which, mi)  # 遠位点の追加 (12-19)
+            self._cpr_end_add_run(which, mi)     # 端点の追加 (12-19)
             return
         if cut_act is not None and chosen is cut_act:
             self._cpr_cut_distal(which, mi, int(cut_act.data()))   # distal go
@@ -17942,7 +17943,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         desel_act = self._cpr_edit_deselect_add(menu, which, mi)
         copy_act = menu.addAction(t("Copy (Ctrl+V to paste)"))
         del_act = menu.addAction(t("Delete"))
-        # CPR line (user 2026-12-19): 選択を解除 ─ 遠位点の追加 / 途中点の追加 /
+        # CPR line (user 2026-12-19): 選択を解除 ─ 端点の追加 / 途中点の追加 /
         # 点の削除 / この点含め以降の遠位点全削除 / 複数点の削除 / ここでCPR線
         # を分割 / CPR線を削除 ─ スプライン解除 / 上書き保存 / 名前を付けて
         # 保存 / 色 / 透明度 / コピー …; its frame drags the menu
@@ -17966,7 +17967,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             self._cpr_edit_deselect(which, mi)   # leave the edit (line stays)
             return
         if distal_act is not None and chosen is distal_act:
-            self._cpr_distal_add_run(which, mi)  # 遠位点の追加 (12-19)
+            self._cpr_end_add_run(which, mi)     # 端点の追加 (12-19)
             return
         if cut_act is not None and chosen is cut_act:
             self._cpr_cut_distal(which, mi, int(cut_act.data()))   # distal go

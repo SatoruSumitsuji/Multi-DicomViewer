@@ -1633,7 +1633,7 @@ class CoronaryTreeWindow(SnapDock):
 
     def _connect(self, quiet: bool = False) -> str:
         """Grow the tree: attach every loose branch to the nearest connected
-        vessel by its nearest endpoint (5 mm). Roots must be set first.
+        vessel by its nearest endpoint (3 mm). Roots must be set first.
         The message (also on the hint line); *quiet* (Draw Line/Point's
         automatic 接続): no warning window — its text is returned."""
         if not self._tree.vessels:
@@ -1681,7 +1681,7 @@ class CoronaryTreeWindow(SnapDock):
 
     def _split_end_side(self) -> int:
         """Cut every loose line another line's end touches in its middle
-        (core end_side_hit, 5 mm): no gap at the cut, both parts loose (no
+        (core end_side_hit, 3 mm): no gap at the cut, both parts loose (no
         parent — set by Connect once one reaches a trunk). The number cut."""
         tree = self._tree
         n, skip = 0, set()
@@ -3026,10 +3026,12 @@ class CoronaryTreeWindow(SnapDock):
         return tr is not None and any(
             getattr(v, "role", "") == role for v in tr.vessels.values())
 
-    def line_near_for_series(self, series_uid: str, P):
+    def line_near_for_series(self, series_uid: str, P, skip=None):
         """The line of *series_uid*'s tree nearest the point *P* (world
-        mm) — the same lines Draw Point skips a point on (user
-        2026-12-15: refused when set) — as (distance mm, name), or None."""
+        mm) — the same lines AutoTrack skips a point on (user
+        2026-12-15: refused when set) — as (distance mm, name), or None.
+        *skip* = the (edit) points of a line left out — the tree line they
+        lie on (端点の追加: the line being extended, user 2026-12-19)."""
         u = self.uid_for_series(series_uid) or (
             series_uid if series_uid in self._by_uid else "")
         b = self._by_uid.get(u) if u else None
@@ -3039,15 +3041,50 @@ class CoronaryTreeWindow(SnapDock):
         if tr is None:
             return None
         Q = np.asarray(P, float).reshape(3)
+        S = (np.asarray(skip, float).reshape(-1, 3) if skip is not None
+             else np.zeros((0, 3)))
         best = None
         for vid, v in tr.vessels.items():
             L = np.asarray(v.points, float)
             if L.ndim != 2 or len(L) < 2:
                 continue
+            if len(S) and self._line_is(L, S):
+                continue
             d = float(np.linalg.norm(L - Q, axis=1).min())
             if best is None or d < best[0]:
                 best = (d, str(v.name or vid))
         return best
+
+    @staticmethod
+    def _line_is(L, S, tol_mm: float = 1.0) -> bool:
+        """The points *S* lie on the tree line *L* (8 in 10 within
+        *tol_mm*): the same line."""
+        dm = np.array([float(np.linalg.norm(L - q, axis=1).min()) for q in S])
+        return bool(len(dm)) and float(np.mean(dm <= tol_mm)) >= 0.8
+
+    def reconnect_line_at(self, P, tol_mm: float = 1.5) -> str:
+        """端点の追加 at a line's first point (user 2026-12-19): the line
+        with an end at *P* (within *tol_mm*) lets go of its parent, then
+        接続 (quiet) — its junction is found again. The message."""
+        Q = np.asarray(P, float).reshape(3)
+        best = None
+        for vid, v in self._tree.vessels.items():
+            L = np.asarray(v.points, float)
+            if L.ndim != 2 or len(L) < 2:
+                continue
+            d = min(float(np.linalg.norm(L[0] - Q)),
+                    float(np.linalg.norm(L[-1] - Q)))
+            if d <= tol_mm and (best is None or d < best[0]):
+                best = (d, vid)
+        if best is not None:
+            v = self._tree.vessels[best[1]]
+            if v.role not in ROOT_ROLES and v.parent is not None:
+                v.parent = None
+                v.junction = None
+                self._tree._set_anchor(best[1])
+        if not self._tree.roots():
+            return ""
+        return self._connect(quiet=True)
 
     @staticmethod
     def _stop_lines_of(tr, skip_vid: str = "") -> list:

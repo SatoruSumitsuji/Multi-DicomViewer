@@ -88,7 +88,7 @@ def grab(self, *a, **k):
 
 QMenu.exec = grab
 REC, RES = t("CPR線短軸再計算"), t("Resume trace")
-DIST, MID = t("遠位点の追加"), t("途中点の追加")
+DIST, MID = t("端点の追加"), t("途中点の追加")   # (端点 since 12-19)
 DEL, CUT = t("Delete point"), t("この点含め以降の遠位点全削除")
 MULTI, SPLIT = t("Delete multiple points"), t("ここでCPR線を分割")
 CDEL, DESEL = t("CPR線を削除"), t("選択を解除 (Deselect)")
@@ -106,7 +106,7 @@ up = [DESEL, "—", DIST, MID, DEL, CUT, MULTI]
 up += [SPLIT] if SPLIT in lab else []
 up += [CDEL, "—"]
 lo = [UNSP if UNSP in lab else t("Spline"), SAVE, SAVEAS, COL, TRA, COPY]
-check("outline menu: 選択を解除 ─ 遠位点の追加 / 途中点の追加 / 点の削除 / "
+check("outline menu: 選択を解除 ─ 端点の追加 / 途中点の追加 / 点の削除 / "
       "この点含め以降の遠位点全削除 / 複数点の削除 / (分割) / CPR線を削除 ─",
       lab[:len(up)] == up, lab)
 check("… ─ スプライン解除 / 上書き保存 / 名前を付けて保存 / 色 / 透明度 / コピー",
@@ -131,7 +131,7 @@ v._exit_cpr(keep_view=True)
 m["_cpr_src"] = True
 v._outline_right(src, mi, float(mid[0]), float(mid[1]))
 lab = seen[-1]
-check("not open: CPR線短軸再計算 then 遠位点の追加 / 途中点の追加",
+check("not open: CPR線短軸再計算 then 端点の追加 / 途中点の追加",
       REC in lab and lab.index(DIST) == lab.index(REC) + 1
       and lab.index(MID) == lab.index(DIST) + 1, lab)
 check("… CPR線を削除 before the separator, no トレース再開",
@@ -154,7 +154,7 @@ for f in ("ct_viewer.py", "ct_viewer_pygfx.py"):
     s = (ROOT / "multi_dicomviewer/viewers" / f).read_text("utf-8")
     check(f"{f}: both menus laid out the same way",
           s.count("distal_act = self._cpr_menu_layout(") == 2
-          and s.count("self._cpr_distal_add_run(which, mi)") == 2
+          and s.count("self._cpr_end_add_run(which, mi)") == 2
           and "_cpr_menu_order" not in s)
     check(f"{f}: the short-axis menu drags too",
           "menu = make_draggable(QMenu(self))" in s)

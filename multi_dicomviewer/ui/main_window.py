@@ -5368,9 +5368,11 @@ class MainWindow(QMainWindow):
             uid = (viewer._lv_series_meta() or {}).get("series_uid", "") or ""
         return bool(uid) and bool(w.has_role_for_series(uid, role))
 
-    def coronary_line_near(self, viewer, P):
-        """The CoronaryTree line of *viewer*'s CT nearest *P* (Draw Point
-        refuses a point on one, user 2026-12-15): (mm, name) or None."""
+    def coronary_line_near(self, viewer, P, skip=None):
+        """The CoronaryTree line of *viewer*'s CT nearest *P* (AutoTrack
+        refuses a point on one, user 2026-12-15): (mm, name) or None.
+        *skip* = the points of a line left out (端点の追加: the line being
+        extended)."""
         w = getattr(self, "_corotree_win", None)
         if w is None or not hasattr(w, "line_near_for_series"):
             return None
@@ -5378,7 +5380,7 @@ class MainWindow(QMainWindow):
         uid = (pane.shown_series_uid() or "") if pane is not None else ""
         if not uid and hasattr(viewer, "_lv_series_meta"):
             uid = (viewer._lv_series_meta() or {}).get("series_uid", "") or ""
-        return w.line_near_for_series(uid, P) if uid else None
+        return w.line_near_for_series(uid, P, skip=skip) if uid else None
 
     def coronary_connect_quiet(self, viewer) -> str:
         """The Coronary Tree's 接続 (3 mm) without a window — a ManualTrack
@@ -5388,6 +5390,21 @@ class MainWindow(QMainWindow):
             return ""
         try:
             return w._connect(quiet=True) or ""
+        finally:
+            try:
+                self.coronary_overlay_refresh()
+            except Exception:                            # noqa: BLE001
+                pass
+
+    def coronary_reconnect_at(self, viewer, P) -> str:
+        """端点の追加 at a line's first point (user 2026-12-19): the tree line
+        starting at *P* lets go of its parent and is connected again (the
+        Coronary Tree's 接続, 3 mm, no window). Its message."""
+        w = getattr(self, "_corotree_win", None)
+        if w is None or not hasattr(w, "reconnect_line_at"):
+            return ""
+        try:
+            return w.reconnect_line_at(P) or ""
         finally:
             try:
                 self.coronary_overlay_refresh()

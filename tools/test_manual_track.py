@@ -177,9 +177,10 @@ v._cpr_save_edit = lambda: saves.append(1) or True
 v._measure_finish_draft()                # the right-click
 for _ in range(5):
     app.processEvents()
-m = next((mm for mm in v._measures[pane] if mm.get("_manual_track")), None)
-check("right-click: confirmed as a ManualTrack line", m is not None
-      and len(m["pts3d"]) == 3)
+m = v._measures[pane][-1] if v._measures[pane] else None
+check("right-click: confirmed as a CPR line (the 3 points)", m is not None
+      and m.get("_cpr_src") and len(m["pts3d"]) == 3
+      and not m.get("_manual_track"))       # (the mark used by the 接続)
 check("… saved (SaveEdit) and connected (接続)", saves and Shell.connects,
       (saves, Shell.connects))
 check("… ManualTrack ended (no line being clicked)", not v._coro_manual_on())

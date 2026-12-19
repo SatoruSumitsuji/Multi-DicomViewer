@@ -1455,5 +1455,15 @@
   "接続先がありませんがいいですか？（最初の点の {mm:g} mm 以内に他の線がありません。このままでは確定後に接続されません）": "There is nothing to connect to — is that OK? (No other line within {mm:g} mm of the first point; as it is, the line will not be connected once confirmed)",
   "短軸で線を開いています。Save&Exit / Exit で閉じてから AutoTrack を押してください。": "A line is open in the short axis. Close it with Save&Exit / Exit, then press AutoTrack.",
   "自動トレース：オンのとき、トレース再開で描き足した線を確定すると、点と点の間を造影された血管の中心に沿って自動でつなぎます（ManualTrack で新しく引いた線には使いません）": "Auto trace: when on, confirming a line extended with Resume trace joins its points along the centre of the contrast-filled vessel (not used for a new ManualTrack)",
-  "読み込んだ枝を最近接端点で接続 (3mm以内)": "Connect the loaded branches by their nearest end (within 3 mm)"
+  "読み込んだ枝を最近接端点で接続 (3mm以内)": "Connect the loaded branches by their nearest end (within 3 mm)",
+  "端点の追加": "Add end point",
+  "短軸が今いる端（|◀ / ▶| で選ぶ：最初の点・最後の点）から線を延長します。選んだ後、AutoTrack か ManualTrack を押して端の先に点を置き、右クリック、または SaveEdit / SaveNext / SaveExit で確定します": "Extends the line from the end the short axis is at (chosen with |◀ / ▶|: the first or the last point). Then press AutoTrack or ManualTrack, place points beyond the end and confirm with a right-click or SaveEdit / SaveNext / SaveExit",
+  "このCPR線を短軸で開き、|◀ か ▶| で延長する端に短軸を移動してから「端点の追加」を選んでください（短軸が今いる端を延長します）。": "Open this CPR line in the short axis, move the short axis to the end to extend with |◀ or ▶|, then choose \"Add end point\" (the end the short axis is at is extended).",
+  "端点の追加：{end}を延長します。AutoTrack（帯の中の内腔に沿った点）か ManualTrack（置いた点のまま）を押してください": "Add end point: the {end} is extended. Press AutoTrack (points along the lumen within the band) or ManualTrack (the points as placed)",
+  "近位端（最初の点）": "proximal end (the first point)",
+  "遠位端（最後の点）": "distal end (the last point)",
+  "端点の追加：短軸が閉じられたため取り消しました。もう一度「端点の追加」を選んでください": "Add end point: cancelled because the short axis was closed. Choose \"Add end point\" again",
+  "端点の追加（ManualTrack）：端の先に点を置いてください（Rotation・Paging は Alt+ドラッグ）。右クリック、または SaveEdit / SaveNext / SaveExit で確定します": "Add end point (ManualTrack): place points beyond the end (Rotation / Paging with Alt+drag). Confirm with a right-click or SaveEdit / SaveNext / SaveExit",
+  "端点の追加（AutoTrack）：端の先に点を置いてください（帯の中の内腔に沿った点になります。最初の点からビューは固定）。右クリック、または SaveEdit / SaveNext / SaveExit で確定します": "Add end point (AutoTrack): place points beyond the end (they become points along the lumen within the band; the view is locked from the first point). Confirm with a right-click or SaveEdit / SaveNext / SaveExit",
+  "端点の追加：この点は既存の線「{n}」から {d} mm です（{lim} mm 以内には置けません）": "Add end point: this point is {d} mm from the existing line \"{n}\" (points within {lim} mm cannot be placed)"
 }

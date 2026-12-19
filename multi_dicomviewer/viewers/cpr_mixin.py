@@ -127,8 +127,8 @@ class CPRMixin:
         Save&Exit goes through here too (rearm=False). *fin*: the SaveNext /
         Save&Exit buttons — the line saved is done, 状況 ◯ (user 2026-12-01;
         自動延長 then leaves it — × again by hand to extend it)."""
-        # 「遠位点の追加」 being drawn: confirmed first (user 2026-12-19)
-        self._cpr_distal_flush()
+        # 「端点の追加」 being drawn: confirmed first (user 2026-12-19)
+        flushed = self._cpr_end_add_flush()
         m = None
         ok = False
         evid0 = getattr(self, "_coro_edit_vid", "") or ""
@@ -148,6 +148,9 @@ class CPRMixin:
                                                for q in m["pts3d"]]
                     # Older session copies of the SAME file are now outdated.
                     self._cpr_retire_stale_copies(m.get("_cpr_saved"), keep=m)
+                    # 端点の追加 confirmed by this button: connected (again)
+                    if flushed and m.pop("_manual_track", False):
+                        self._manual_connect(m)
         finally:
             headless = getattr(self, "_cpr_headless", None) is not None
             self._cpr_headless = None
@@ -923,7 +926,7 @@ class CPRMixin:
         whose short-axis was left (VR表示 / Draw) is still there."""
         return (self._cpr is not None
                 or self._cpr_parked_target() is not None
-                or self._cpr_distal_draft())     # 遠位点の追加 (12-19)
+                or self._cpr_end_add_draft())    # 端点の追加 (12-19)
 
     def _cpr_ensure_built(self, target=None) -> bool:
         """Make sure a short-axis is built for CPR line *target* (pane, index) —
@@ -1149,13 +1152,19 @@ class CPRMixin:
         if getattr(self, "_coro_manual_live", False):
             m["_manual_track"] = True            # connected once saved
             self._coro_manual_live = False
+        ea = getattr(self, "_end_add_done", None)
+        self._end_add_done = None
+        if ea and ea.get("start"):               # 端点の追加 at the first point
+            m["_manual_track"] = True            # → connected again once saved
+            if ea.get("P") is not None:
+                m["_reconnect_P"] = ea["P"]
         self._cpr_parked = {"m": m, "data": {}, "vid": "", "sug": ""}
         self._cpr_plan_precompute(m)
         # the right-click confirm = SaveEdit (user 2026-12-02): saved +
         # registered, then the line opened for editing (short axis, selected)
         # — after this click is done. VR表示 open: confirmed only, as before
         # (the VR stays; Save stores it).
-        # (SaveEdit / SaveNext / SaveExit confirming a 「遠位点の追加」: the
+        # (SaveEdit / SaveNext / SaveExit confirming a 「端点の追加」: the
         # button's own save follows — no SaveEdit / Draw here)
         hold = bool(getattr(self, "_cpr_confirm_hold", False))
         save_edit = not self._cpr_vr_active() and not hold
@@ -1184,9 +1193,10 @@ class CPRMixin:
             import traceback
             traceback.print_exc()
             ok = False
-        if ok and m.get("_manual_track"):
-            self._manual_connect()               # ManualTrack: 接続 (3 mm)
-        if not ok and getattr(self, "_cpr", None) is None                 and not getattr(self, "_coronary_mpr_pending", False):
+        if ok and m.pop("_manual_track", False):
+            self._manual_connect(m)              # ManualTrack: 接続 (3 mm)
+        if not ok and getattr(self, "_cpr", None) is None \
+                and not getattr(self, "_coronary_mpr_pending", False):
             # not saved (folder not chosen …): the line stays confirmed
             # (SaveNext stores it) and Draw is armed for the next one
             self._coronary_draw()
@@ -1831,7 +1841,11 @@ class CPRMixin:
 
     def _coro_manual_clicked(self) -> None:
         """The ManualTrack button: arm it; armed → off (a line of 2 points
-        or more is confirmed first, as by the right-click)."""
+        or more is confirmed first, as by the right-click). After 「端点の
+        追加」: the line opened for adding by ManualTrack."""
+        if self._end_add_picking():
+            self._end_add_start("manual")
+            return
         if self._cpr_branch_on():
             self._cpr_branch_cancel()
         if getattr(self, "_coronary_mpr_pending", False):
@@ -1919,20 +1933,24 @@ class CPRMixin:
         box.exec()
         return box.clickedButton() is b_ok
 
-    def _manual_connect(self) -> str:
+    def _manual_connect(self, m=None) -> str:
         """A ManualTrack line saved: the Coronary Tree's 接続 (3 mm, no
-        window); its message on the hint line."""
+        window); a line extended at its first point (端点の追加, *m* marked)
+        lets go of its parent first (connected again). The message on the
+        hint line."""
         shell = (self._ct_mode_shell() if hasattr(self, "_ct_mode_shell")
                  else None)
-        fn = getattr(shell, "coronary_connect_quiet", None)
-        if fn is None:
-            return ""
+        P = m.pop("_reconnect_P", None) if isinstance(m, dict) else None
+        msg = ""
         try:
-            msg = fn(self) or ""
+            if P is not None and shell is not None \
+                    and hasattr(shell, "coronary_reconnect_at"):
+                msg = shell.coronary_reconnect_at(self, P) or ""
+            elif shell is not None and hasattr(shell, "coronary_connect_quiet"):
+                msg = shell.coronary_connect_quiet(self) or ""
         except Exception:                                # noqa: BLE001
             import traceback
             traceback.print_exc()
-            return ""
         if msg:
             try:
                 self._cpr_autotrack_hint(msg)
@@ -2264,15 +2282,20 @@ class CPRMixin:
         seed = getattr(self, "_seed_state", None)
         editing = (getattr(self, "_cpr", None) is not None
                    and not self._cpr_branch_on())
+        # 「端点の追加」 (user 2026-12-19): an end chosen → both usable (the
+        # choice); AutoTrack lit while it extends the line
+        pick = self._end_add_picking()
+        ea = self._end_add_how()
         for b in (getattr(self, "_cpr_draw_btn", None),):
             if b is None:
                 continue
-            on = bool(pend) or self._cpr_branch_on()
+            on = (bool(pend) and ea != "auto") or self._cpr_branch_on()
             b.blockSignals(True)
             b.setChecked(on)
             b.blockSignals(False)
             b.setStyleSheet(sty.get("trace", "") if on else off_sty)
-            b.setEnabled(not editing and (on or (have_ao and seed is None)))
+            b.setEnabled(pick or (not editing
+                                  and (on or (have_ao and seed is None))))
             # Draw Line is part of Draw Line/Point now (user 2026-12-16):
             # this button is shown only as 側枝候補 (a short axis open) —
             # or while a trace it armed is still under way
@@ -2281,14 +2304,14 @@ class CPRMixin:
             b.setVisible(True)
         b = getattr(self, "_cpr_pt_btn", None)
         if b is not None:
-            on = seed is not None
+            on = seed is not None or ea == "auto"
             b.blockSignals(True)
             b.setChecked(on)
             b.blockSignals(False)
             b.setStyleSheet(self._SEED_BTN_GO if seed == "confirm"
                             else sty.get("trace", "") if on else off_sty)
-            b.setEnabled(on or (have_ao and not editing
-                                and not self._cpr_branch_on()))
+            b.setEnabled(pick or on or (have_ao and not editing
+                                        and not self._cpr_branch_on()))
         gbs = getattr(self, "_seed_grp_btns", None) or {}
         bg = getattr(self, "_seed_grp_bg", None)
         cur = getattr(self, "_seed_group", None)
@@ -5709,7 +5732,7 @@ class CPRMixin:
             選択を解除
             ──
             [CPR線短軸再計算 — only while the line is NOT open]
-            遠位点の追加 / 途中点の追加 / 点の削除 /
+            端点の追加 / 途中点の追加 / 点の削除 /
             この点含め以降の遠位点全削除 / 複数点の削除 /
             ここでCPR線を分割 / CPR線を削除
             ──
@@ -5720,8 +5743,8 @@ class CPRMixin:
         "delete"} and *bottom* = {"spline", "save", "save_as", "copy"}
         (None skipped; the colour / transparency submenus are found in
         the menu); *drop* = actions taken out (トレース再開 — replaced by
-        遠位点の追加). The menu can be moved by dragging its frame. A
-        plain polyline's menu is left as it is. Returns the 「遠位点の
+        端点の追加). The menu can be moved by dragging its frame. A
+        plain polyline's menu is left as it is. Returns the 「端点の
         追加」 action (None = not a CPR line)."""
         try:
             m = self._measures[which][mi]
@@ -5738,11 +5761,12 @@ class CPRMixin:
         distal = None
         if (m.get("type") == "polyline" and m.get("_lv") is None
                 and len(m.get("pts") or []) >= 2):
-            distal = menu.addAction(t("遠位点の追加"))   # (placed below)
+            distal = menu.addAction(t("端点の追加"))     # (placed below)
             distal.setToolTip(t(
-                "最遠位点を表示し、その先に点を追加します（3 mm の自動設定なし・"
-                "Rotation / Paging も使えます）。右クリック、または SaveEdit / "
-                "SaveNext / SaveExit で確定します"))
+                "短軸が今いる端（|◀ / ▶| で選ぶ：最初の点・最後の点）から線を"
+                "延長します。選んだ後、AutoTrack か ManualTrack を押して端の先"
+                "に点を置き、右クリック、または SaveEdit / SaveNext / SaveExit "
+                "で確定します"))
         recalc = top.get("recalc")
         if recalc is not None and self._cpr_is_src(which, mi):
             recalc = None                        # (open already: not offered)
@@ -5784,49 +5808,119 @@ class CPRMixin:
             menu.addAction(a)
         return distal
 
-    # ---- 「遠位点の追加」 (user 2026-12-19): the line's most distal point is
-    # shown and points are added beyond it — as placed (no 3 mm band points,
-    # no Auto), the view free (Rotation / Paging with Alt, 橙枠); confirmed
-    # with the right-click or SaveEdit / SaveNext / SaveExit; SaveEdit then
-    # opens the short axis on the old end (the points beyond it to check).
-    def _cpr_distal_end_vi(self, m) -> int:
-        """The line's distal end: the end farther from the AoRoute点 (the
-        last point when it is not set)."""
-        n = len(m.get("pts") or [])
-        last = max(0, n - 1)
-        p3 = m.get("pts3d")
+    # ---- 「端点の追加」 (user 2026-12-19; was 遠位点の追加): the end the
+    # short axis is at (|◀ / ▶|: the line's first point or its last) is
+    # extended; at neither (or no short axis on the line) → guided. Then
+    # AutoTrack (the band: the new stretch becomes 3 mm lumen points on the
+    # confirm, the view locked from the first new point; no point within
+    # 2.5 mm of ANOTHER line — the line's own end is free) or ManualTrack
+    # (the points as placed, the view free — Alt+drag) adds beyond it;
+    # confirmed with the right-click (or the button again) or SaveEdit /
+    # SaveNext / SaveExit. A first-point (proximal) add: the line keeps its
+    # order (first → last) and, once saved, lets go of its parent and is
+    # connected again (接続).
+    def _cpr_end_add_vi(self, which, mi):
+        """The end of CPR line *mi* of *which* the short axis is at: 0 (its
+        first point) / the last index, or None (no short axis on the line,
+        or between its ends)."""
+        c = getattr(self, "_cpr", None)
+        if c is None or c.get("src") != which or c.get("src_mi") != mi:
+            return None
         try:
-            ao = self._coro_ao_root()
-        except Exception:                                # noqa: BLE001
-            ao = None
-        if ao is not None and p3 and len(p3) == n and n >= 2:
-            a = np.asarray(ao, float).reshape(3)
-            d0 = float(np.linalg.norm(np.asarray(p3[0], float) - a))
-            d1 = float(np.linalg.norm(np.asarray(p3[-1], float) - a))
-            return 0 if d0 > d1 else last
-        return last
+            m = self._measures[which][mi]
+        except (KeyError, IndexError, TypeError):
+            return None
+        n = len(m.get("pts3d") or m.get("pts") or [])
+        k = self._cpr_at_ctrl()
+        if k is None or n < 2:
+            return None
+        return 0 if k == 0 else (n - 1 if k == n - 1 else None)
 
-    def _cpr_distal_add_run(self, which, mi) -> bool:
-        """「遠位点の追加」 picked on CPR line *mi* of *which*. True when the
-        line is open for adding points."""
+    def _cpr_end_add_run(self, which, mi) -> bool:
+        """「端点の追加」 picked on CPR line *mi* of *which*: the end the
+        short axis is at is chosen — AutoTrack / ManualTrack next (True) —
+        or the user is guided (False)."""
         try:
             m = self._measures[which][mi]
         except (KeyError, IndexError, TypeError):
             return False
         if m.get("type") != "polyline" or len(m.get("pts") or []) < 2:
             return False
-        vi = self._cpr_distal_end_vi(m)
+        vi = self._cpr_end_add_vi(which, mi)
+        if vi is None:
+            self._end_add_pick = None
+            self._end_add_guide()
+            self._coronary_sync_ui()
+            return False
+        self._end_add_pick = {"which": which, "id": m.get("id"),
+                              "vi": int(vi)}
+        self._coronary_sync_ui()
+        try:
+            self._cpr_autotrack_hint(t(
+                "端点の追加：{end}を延長します。AutoTrack（帯の中の内腔に沿った"
+                "点）か ManualTrack（置いた点のまま）を押してください",
+                end=(t("近位端（最初の点）") if vi == 0
+                     else t("遠位端（最後の点）"))))
+        except Exception:                                # noqa: BLE001
+            pass
+        return True
+
+    def _end_add_guide(self) -> None:
+        """The short axis is not at an end of the line: how to choose one."""
+        from PyQt6.QtWidgets import QMessageBox
+        QMessageBox.information(
+            self.window(), t("端点の追加"),
+            t("このCPR線を短軸で開き、|◀ か ▶| で延長する端に短軸を移動して"
+              "から「端点の追加」を選んでください（短軸が今いる端を延長"
+              "します）。"))
+
+    def _end_add_picking(self) -> bool:
+        """An end chosen, AutoTrack / ManualTrack not pressed yet."""
+        return getattr(self, "_end_add_pick", None) is not None
+
+    def _end_add_how(self):
+        """'auto' / 'manual' while a 端点の追加 is being drawn, else None."""
+        d = getattr(self, "_draft", None)
+        if isinstance(d, dict) and d.get("_end_add"):
+            return d.get("_end_add_how")
+        return None
+
+    def _end_add_start(self, how) -> bool:
+        """AutoTrack (*how* 'auto') / ManualTrack ('manual') pressed after
+        「端点の追加」: the line opened for adding from the chosen end."""
+        pk = getattr(self, "_end_add_pick", None)
+        self._end_add_pick = None
+        if not pk:
+            return False
+        which = pk["which"]
+        lst = self._measures.get(which, [])
+        mi = next((i for i, mm in enumerate(lst)
+                   if mm.get("id") == pk["id"]), None)
+        c = getattr(self, "_cpr", None)
+        if (mi is None or c is None or c.get("src") != which
+                or c.get("src_mi") != mi):
+            # the short axis was closed / moved to another line meanwhile
+            self._cpr_autotrack_hint(t(
+                "端点の追加：短軸が閉じられたため取り消しました。もう一度"
+                "「端点の追加」を選んでください"))
+            self._coronary_sync_ui()
+            return False
+        m = lst[mi]
+        vi = 0 if int(pk["vi"]) == 0 else len(m["pts"]) - 1
         rid = m.get("id")
         self._cpr_resume_capture(which, mi)      # before _exit_cpr forgets it
-        c = self._cpr
-        if c is not None and c.get("src") == which and c.get("src_mi") == mi:
-            self._exit_cpr(keep_view=True)
+        self._exit_cpr(keep_view=True)
         self._resume_trace(which, mi, vi)
         d = getattr(self, "_draft", None)
         if not (isinstance(d, dict) and d.get("resume_id") == rid):
             return False
-        d.pop("_band_n0", None)          # no band: no 3 mm points, view free
-        d["_distal_add"] = True
+        d["_end_add"] = "start" if vi == 0 else "end"
+        d["_end_add_how"] = how
+        if how == "manual":
+            d.pop("_band_n0", None)      # no band: as placed, the view free
+            self._coro_manual_live = True
+        elif d.get("_band_n0") is None:
+            self._band_resume_begin(d)
         try:
             sh = self.window()
             if hasattr(sh, "coronary_overlay_refresh"):
@@ -5835,31 +5929,104 @@ class CPRMixin:
             pass
         p3 = d.get("pts3d") or []
         if p3:
-            self._coro_show_point(np.asarray(p3[-1], float))   # 最遠位点
+            self._coro_show_point(np.asarray(p3[-1], float))   # the end
         try:
             self._coronary_sync_ui()             # SaveEdit / Next / Exit on
         except Exception:                                # noqa: BLE001
             pass
         try:
-            self._cpr_autotrack_hint(t(
-                "遠位点の追加：最遠位点の先に点を追加してください（Rotation・"
-                "Paging は Alt+ドラッグ）。右クリック、または SaveEdit / "
-                "SaveNext / SaveExit で確定します"))
+            self._cpr_autotrack_hint(
+                t("端点の追加（ManualTrack）：端の先に点を置いてください"
+                  "（Rotation・Paging は Alt+ドラッグ）。右クリック、または "
+                  "SaveEdit / SaveNext / SaveExit で確定します")
+                if how == "manual" else
+                t("端点の追加（AutoTrack）：端の先に点を置いてください（帯の"
+                  "中の内腔に沿った点になります。最初の点からビューは固定）。"
+                  "右クリック、または SaveEdit / SaveNext / SaveExit で確定"
+                  "します"))
         except Exception:                                # noqa: BLE001
             pass
         return True
 
-    def _cpr_distal_draft(self) -> bool:
-        """A 「遠位点の追加」 line is being extended (the draft)."""
+    def _track_point_check(self, d) -> None:
+        """After a click added a point to draft *d* (Measure): 端点の追加 by
+        AutoTrack — refused within 2.5 mm of another line; ManualTrack's
+        first point — a parent within 3 mm?"""
+        if self._end_add_auto_check(d):
+            return
+        self._manual_first_point_check(d)
+
+    def _end_add_auto_check(self, d) -> bool:
+        """端点の追加 by AutoTrack: a new point within 2.5 mm of ANOTHER
+        line (AutoTrack's rule; the extended line itself is free) is taken
+        back. True when taken back."""
+        if not (isinstance(d, dict) and d.get("_end_add_how") == "auto"):
+            return False
+        n0 = d.get("_band_n0")
+        p3 = d.get("pts3d") or []
+        if n0 is None or len(p3) <= int(n0) \
+                or len(p3) != len(d.get("pts") or []):
+            return False
+        hit = self._end_add_near_other(np.asarray(p3[-1], float),
+                                       p3[:int(n0)])
+        if hit is None:
+            return False
+        p3.pop()
+        d["pts"].pop()
+        pane = d.get("pane")
+        if pane in ("A", "B"):
+            self._redraw_meas(pane)
+        dist, name, lim = hit
+        self._cpr_autotrack_hint(t(
+            "端点の追加：この点は既存の線「{n}」から {d} mm です（{lim} mm "
+            "以内には置けません）", n=name, d=f"{dist:.1f}", lim=f"{lim:g}"))
+        return True
+
+    def _end_add_near_other(self, P, own):
+        """(mm, name, limit) when *P* lies within AutoTrack's limit of a tree
+        line other than the one being extended (*own*: its points), else
+        None."""
+        from multi_dicomviewer.core.coronary_seedtrace import (
+            ON_LINE_MM, SeedTraceParams)
+        shell = (self._ct_mode_shell() if hasattr(self, "_ct_mode_shell")
+                 else None)
+        if shell is None or not hasattr(shell, "coronary_line_near"):
+            return None
+        try:
+            hit = shell.coronary_line_near(
+                self, P, skip=np.asarray(own, float).reshape(-1, 3))
+        except Exception:                                # noqa: BLE001
+            return None
+        lim = max(ON_LINE_MM, SeedTraceParams().meet_mm)
+        if not hit or hit[0] is None or float(hit[0]) > lim:
+            return None
+        return float(hit[0]), str(hit[1]), float(lim)
+
+    def _end_add_commit(self, d) -> None:
+        """_commit_draft of a 端点の追加 line: a first-point add turned back
+        (the line keeps its first → last order) and, once saved, connected
+        again (its parent let go)."""
+        if not (isinstance(d, dict) and d.get("_end_add")):
+            return
+        start = d.get("_end_add") == "start"
+        self._end_add_done = {"start": start, "P": None}
+        if start:
+            d["pts"] = list(reversed(d["pts"]))
+            if d.get("pts3d"):
+                d["pts3d"] = list(reversed(d["pts3d"]))
+                self._end_add_done["P"] = [float(c) for c in d["pts3d"][0]]
+
+    def _cpr_end_add_draft(self) -> bool:
+        """A 「端点の追加」 line is being extended (the draft)."""
         d = getattr(self, "_draft", None)
-        return (isinstance(d, dict) and bool(d.get("_distal_add"))
+        return (isinstance(d, dict) and bool(d.get("_end_add"))
                 and len(d.get("pts") or []) >= 2)
 
-    def _cpr_distal_flush(self) -> bool:
-        """SaveEdit / SaveNext / SaveExit during 「遠位点の追加」: the line
+    def _cpr_end_add_flush(self) -> bool:
+        """SaveEdit / SaveNext / SaveExit during 「端点の追加」: the line
         is confirmed first (as the right-click would, without its own
         SaveEdit — the button's save follows). True when confirmed."""
-        if not self._cpr_distal_draft():
+        if not self._cpr_end_add_draft():
             return False
         self._cpr_confirm_hold = True
         try:
@@ -8350,6 +8517,14 @@ class CPRMixin:
 
     def _seed_btn_clicked(self) -> None:
         from PyQt6.QtWidgets import QMessageBox
+        if self._end_add_picking():              # 「端点の追加」 by AutoTrack
+            self._end_add_start("auto")
+            self._seed_sync()
+            return
+        if self._end_add_how() == "auto":        # pressed again: confirmed
+            self._measure_finish_draft()
+            self._seed_sync()
+            return
         st = getattr(self, "_seed_state", None)
         if st is None:
             if self._coro_ao_root() is None:

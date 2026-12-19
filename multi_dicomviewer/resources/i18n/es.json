@@ -2695,5 +2695,15 @@
   "接続先がありませんがいいですか？（最初の点の {mm:g} mm 以内に他の線がありません。このままでは確定後に接続されません）": "No hay nada a lo que conectar. ¿Está bien? (No hay otra línea a menos de {mm:g} mm del primer punto; así, la línea no se conectará al confirmarla)",
   "短軸で線を開いています。Save&Exit / Exit で閉じてから AutoTrack を押してください。": "Hay una línea abierta en el eje corto. Ciérrela con Save&Exit / Exit y luego pulse AutoTrack.",
   "自動トレース：オンのとき、トレース再開で描き足した線を確定すると、点と点の間を造影された血管の中心に沿って自動でつなぎます（ManualTrack で新しく引いた線には使いません）": "Trazado automático: activado, al confirmar una línea ampliada con Resume trace une sus puntos por el centro del vaso con contraste (no se usa para una nueva ManualTrack)",
-  "読み込んだ枝を最近接端点で接続 (3mm以内)": "Conectar las ramas cargadas por su extremo más cercano (a menos de 3 mm)"
+  "読み込んだ枝を最近接端点で接続 (3mm以内)": "Conectar las ramas cargadas por su extremo más cercano (a menos de 3 mm)",
+  "端点の追加": "Añadir punto final",
+  "短軸が今いる端（|◀ / ▶| で選ぶ：最初の点・最後の点）から線を延長します。選んだ後、AutoTrack か ManualTrack を押して端の先に点を置き、右クリック、または SaveEdit / SaveNext / SaveExit で確定します": "Prolonga la línea desde el extremo en el que está el eje corto (elegido con |◀ / ▶|: el primer o el último punto). Después pulse AutoTrack o ManualTrack, coloque puntos más allá del extremo y confirme con clic derecho o SaveEdit / SaveNext / SaveExit",
+  "このCPR線を短軸で開き、|◀ か ▶| で延長する端に短軸を移動してから「端点の追加」を選んでください（短軸が今いる端を延長します）。": "Abra esta línea CPR en el eje corto, mueva el eje corto al extremo que desea prolongar con |◀ o ▶| y luego elija «Añadir punto final» (se prolonga el extremo en el que está el eje corto).",
+  "端点の追加：{end}を延長します。AutoTrack（帯の中の内腔に沿った点）か ManualTrack（置いた点のまま）を押してください": "Añadir punto final: se prolonga el {end}. Pulse AutoTrack (puntos a lo largo de la luz dentro de la banda) o ManualTrack (los puntos tal como se colocan)",
+  "近位端（最初の点）": "extremo proximal (el primer punto)",
+  "遠位端（最後の点）": "extremo distal (el último punto)",
+  "端点の追加：短軸が閉じられたため取り消しました。もう一度「端点の追加」を選んでください": "Añadir punto final: cancelado porque se cerró el eje corto. Elija «Añadir punto final» de nuevo",
+  "端点の追加（ManualTrack）：端の先に点を置いてください（Rotation・Paging は Alt+ドラッグ）。右クリック、または SaveEdit / SaveNext / SaveExit で確定します": "Añadir punto final (ManualTrack): coloque puntos más allá del extremo (Rotation / Paging con Alt+arrastrar). Confirme con clic derecho o SaveEdit / SaveNext / SaveExit",
+  "端点の追加（AutoTrack）：端の先に点を置いてください（帯の中の内腔に沿った点になります。最初の点からビューは固定）。右クリック、または SaveEdit / SaveNext / SaveExit で確定します": "Añadir punto final (AutoTrack): coloque puntos más allá del extremo (se convierten en puntos a lo largo de la luz dentro de la banda; la vista se bloquea desde el primer punto). Confirme con clic derecho o SaveEdit / SaveNext / SaveExit",
+  "端点の追加：この点は既存の線「{n}」から {d} mm です（{lim} mm 以内には置けません）": "Añadir punto final: este punto está a {d} mm de la línea existente «{n}» (no se pueden colocar puntos a menos de {lim} mm)"
 }

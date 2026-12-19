@@ -304,7 +304,7 @@ for fname in ("ct_viewer.py", "ct_viewer_pygfx.py"):
     plain_items = FakeMenu.seen[-1]
     v._handle_right("B", (0, 2), 1, 1)
     handle_items = FakeMenu.seen[-1]
-    for lbl in ("遠位点の追加", "途中点の追加", "Change Color",
+    for lbl in ("端点の追加", "途中点の追加", "Change Color",
                 "Copy (Ctrl+V to paste)", "CPR線を削除"):
         check(f"{nm}: CPR edit menu keeps {lbl}", t(lbl) in cpr_items)
     check(f"{nm}: CPR edit menu keeps Create/ReCalc short-axis",
