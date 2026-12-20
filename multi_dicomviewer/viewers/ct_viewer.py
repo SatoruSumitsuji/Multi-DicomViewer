@@ -23303,6 +23303,23 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                             pass
         return _cm()
 
+    # (CPRMixin._map_keep_* hooks: the map pane's zoom = the camera's
+    # parallel scale (half the height, mm); pan = its focal point in the
+    # output plane)
+    def _map_scale_get(self, k) -> float:
+        return float(self.pane[k].ren.GetActiveCamera().GetParallelScale())
+
+    def _map_scale_set(self, k, ps) -> None:
+        self.pane[k].ren.GetActiveCamera().SetParallelScale(
+            max(1e-3, float(ps)))
+
+    def _map_shift_out(self, k, dq) -> None:
+        c = self.pane[k].ren.GetActiveCamera()
+        fx, fy, fz = c.GetFocalPoint()
+        px, py, pz = c.GetPosition()
+        c.SetFocalPoint(fx + float(dq[0]), fy + float(dq[1]), fz)
+        c.SetPosition(px + float(dq[0]), py + float(dq[1]), pz)
+
     def _cam_of(self, k) -> dict:
         c = self.pane[k].ren.GetActiveCamera()
         return {"vu": tuple(c.GetViewUp()), "fp": tuple(c.GetFocalPoint()),

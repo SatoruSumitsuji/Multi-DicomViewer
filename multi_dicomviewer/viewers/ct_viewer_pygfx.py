@@ -6958,6 +6958,21 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         return (np.asarray(focal, float), np.asarray(ur, float),
                 np.asarray(vr, float), ps * pw / ph, ps)
 
+    # (CPRMixin._map_keep_* hooks: the map pane's zoom = _ps (half the
+    # height, mm); pan = _pan (mm along the pane's u / v = its output plane))
+    def _map_scale_get(self, key) -> float:
+        return float(self._ps[key])
+
+    def _map_scale_set(self, key, ps) -> None:
+        self._ps[key] = max(1e-3, float(ps))
+        self._config_cam(key)
+
+    def _map_shift_out(self, key, dq) -> None:
+        px, py = self._pan[key]
+        self._pan[key] = np.array([float(px) + float(dq[0]),
+                                   float(py) + float(dq[1])])
+        self._config_cam(key)
+
     def _cam_basis(self, key):
         """Camera right/up/back axes (3-D world) and focal point. Right/up are
         the in-plane (u,v) rotated by the SPIN roll; back = cross(u,v)."""

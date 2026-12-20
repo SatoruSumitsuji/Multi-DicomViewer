@@ -3859,6 +3859,10 @@ class MainWindow(QMainWindow):
                 _ad["state"] = state["state"]
                 if state.get("ref_up") is not None:
                     _ad["ref_up"] = state["ref_up"]
+            # the long axis as shown now: kept on the screen after the CPR
+            # rows resize the pane (user 2026-12-21)
+            _keep = (v._map_keep_snap("B")
+                     if hasattr(v, "_map_keep_snap") else None)
             if v.apply_cpr_data(_ad, keep_view=True):
                 self._coro_editing_vid = vid
                 # the line edited is the one selected in the list (user
@@ -3902,21 +3906,29 @@ class MainWindow(QMainWindow):
                         except Exception:                # noqa: BLE001
                             pass
                 self.coronary_overlay_refresh()
-                # 編集 opens at the most DISTAL edit point (the line's last
-                # point), at the image centre (user 2026-12-21: the distal
-                # part is what is edited mostly; was the most proximal,
-                # 2026-12-01). A SaveEdit reopen (*state*) stays where it was.
-                if not (isinstance(state, dict) and state.get("state")) \
-                        and hasattr(v, "_cpr_jump_ctrl_end"):
-                    try:
-                        v._cpr_jump_ctrl_end(True)
-                    except Exception:                    # noqa: BLE001
-                        import traceback
-                        traceback.print_exc()
                 # 編集 shows the CPR rows (panes resized): drawn now, before
                 # the next click (user 2026-12-02: clicks landed off)
                 if hasattr(v, "_settle_after_layout"):
                     v._settle_after_layout()
+                if _keep is not None:
+                    try:
+                        v._map_keep_restore(_keep)
+                    except Exception:                    # noqa: BLE001
+                        import traceback
+                        traceback.print_exc()
+                # 編集: the image NOT moved (user 2026-12-21: the jump to the
+                # point was unwanted — position / angle / content kept); the
+                # selected point (green) = the line's first or last edit
+                # point, whichever is nearer the long-axis pane's centre now
+                # (was the most proximal, centred). A SaveEdit reopen
+                # (*state*) stays where it was.
+                if not (isinstance(state, dict) and state.get("state")) \
+                        and hasattr(v, "_cpr_pick_end_near_view"):
+                    try:
+                        v._cpr_pick_end_near_view()
+                    except Exception:                    # noqa: BLE001
+                        import traceback
+                        traceback.print_exc()
         except Exception:                                # noqa: BLE001
             import traceback
             traceback.print_exc()

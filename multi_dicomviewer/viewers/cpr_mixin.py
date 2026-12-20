@@ -4099,6 +4099,119 @@ class CPRMixin:
                 and getattr(self, "_mode", "3D") == "3D"
                 and self._cpr_src_measure() is not None)
 
+    # ---- the long-axis image kept as shown across 編集 (user 2026-12-21:
+    # 「画像位置・角度・表示内容は変えない」): the CPR rows appearing shrink
+    # the pane, which rescaled / shifted the picture. A snapshot of where a
+    # few points of the pane's plane are on the SCREEN, then — after the
+    # layout settled — the zoom and pan put them back (viewer hooks
+    # _map_scale_get / _map_scale_set / _map_shift_out).
+    def _map_keep_snap(self, key):
+        try:
+            cv = self.pane[key].canvas
+            if not cv.isVisible() or cv.height() <= 0:
+                return None
+            u, v, _n = self._axes_for(key)
+            pc = np.asarray(self._pc[key], float).copy()
+            P = [pc, pc + 10.0 * np.asarray(u, float),
+                 pc + 10.0 * np.asarray(v, float)]
+            g = [self._map_global(key, X) for X in P]
+            if any(x is None for x in g):
+                return None
+            return {"key": key, "h": int(cv.height()), "P": P, "g": g,
+                    "frame": [np.asarray(a, float).copy()
+                              for a in self._frame[key]], "pc": pc}
+        except Exception:                                # noqa: BLE001
+            return None
+
+    def _map_global(self, key, X):
+        from PyQt6.QtCore import QPoint
+        try:
+            sx, sy = self._cpr_screen_xy(key, self._world3d_to_out(key, X))
+            gp = self.pane[key].canvas.mapToGlobal(QPoint(0, 0))
+            return np.array([gp.x() + float(sx), gp.y() + float(sy)])
+        except Exception:                                # noqa: BLE001
+            return None
+
+    def _map_keep_restore(self, snap) -> bool:
+        """Put pane snap["key"]'s picture back where it was on the screen
+        (same plane only). True when the view was corrected."""
+        if not snap:
+            return False
+        key = snap["key"]
+        try:
+            same = (all(np.allclose(a, b, atol=1e-6) for a, b in
+                        zip(snap["frame"], self._frame[key]))
+                    and np.allclose(snap["pc"], self._pc[key], atol=1e-6))
+            cv = self.pane[key].canvas
+            if not same or cv.height() <= 0:
+                return False
+            done = False
+            h1 = int(cv.height())
+            if h1 != snap["h"]:                  # the same mm per pixel
+                ps = float(self._map_scale_get(key))
+                self._map_scale_set(key, ps * h1 / float(snap["h"]))
+                done = True
+            for _ in range(2):                   # the same place
+                now = [self._map_global(key, X) for X in snap["P"]]
+                if any(x is None for x in now):
+                    break
+                d = np.asarray(snap["g"][0]) - now[0]
+                if float(np.hypot(*d)) < 0.5:
+                    break
+                J = np.column_stack([(now[1] - now[0]) / 10.0,
+                                     (now[2] - now[0]) / 10.0])
+                if abs(float(np.linalg.det(J))) < 1e-9:
+                    break
+                self._map_shift_out(key, -np.linalg.solve(J, d))
+                done = True
+            if done:
+                self._refresh()
+            return done
+        except Exception:                                # noqa: BLE001
+            import traceback
+            traceback.print_exc()
+            return False
+
+    def _cpr_pick_end_near_view(self) -> bool:
+        """編集 opened (user 2026-12-21): the selected point (green) is the
+        line's first or last edit point — the one nearer the centre of the
+        long-axis pane as it is shown; the image is NOT moved (no pan,
+        angle or content change — only the short axis shows that point).
+        True when set."""
+        c = self._cpr
+        if c is None:
+            return False
+        p3 = self._cpr_ctrl_pts3d() or []
+        idxs = self._cpr_ctrl_indices()
+        if not p3 or len(idxs) != len(p3):
+            return False
+        which = c.get("src") or "B"
+        try:
+            cv = self.pane[which].canvas
+            cx, cy = 0.5 * float(cv.width()), 0.5 * float(cv.height())
+        except Exception:                                # noqa: BLE001
+            return False
+        best = None
+        for k in (0, len(p3) - 1):
+            try:
+                q = self._world3d_to_out(which, np.asarray(p3[k], float))
+                sx, sy = self._cpr_screen_xy(which, q)
+            except Exception:                            # noqa: BLE001
+                continue
+            d = math.hypot(float(sx) - cx, float(sy) - cy)
+            if best is None or d < best[0]:
+                best = (d, k)
+        if best is None:
+            return False
+        c["idx"] = int(idxs[best[1]])
+        self._cpr_sync_bar()
+        self._refresh()
+        try:
+            self.cpr_index_changed.emit(self._cpr_disp(c["idx"]))
+        except Exception:                                # noqa: BLE001
+            pass
+        return True
+
     def _cpr_goto_ctrl(self, k) -> None:
         """Show control point *k*'s short-axis section in the left pane (a
         click on that edit point on the map pane — no ◀ ▶ stepping needed).
