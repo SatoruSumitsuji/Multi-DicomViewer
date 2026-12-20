@@ -57,6 +57,7 @@ class TW:
     _tree_fix = W._tree_fix
     _rename_base = W._rename_base
     _batch_rename = W._batch_rename
+    _batch_rename_files = W._batch_rename_files
     _emit_renamed = W._emit_renamed
     _retarget_viewer_path = W._retarget_viewer_path
     _file_owner = W._file_owner

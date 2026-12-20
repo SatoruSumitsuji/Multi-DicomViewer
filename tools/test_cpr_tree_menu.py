@@ -437,6 +437,7 @@ class TW:
     _rename_base = W._rename_base
     _rename_plan_raw = W._rename_plan_raw
     _batch_rename = W._batch_rename
+    _batch_rename_files = W._batch_rename_files
     _emit_renamed = W._emit_renamed
     _rename = W._rename
     _rename_commit = W._rename_commit

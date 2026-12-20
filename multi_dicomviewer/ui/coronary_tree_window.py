@@ -744,6 +744,9 @@ class CoronaryTreeWindow(SnapDock):
         fix_row.addStretch(1)
         outer.addLayout(fix_row)
         self._last_batch = None              # undo record of the last 一括AutoTrace
+        # files of lines taken off the list (「リストから消去」 / 全消去) this
+        # session — a rename onto one moves it to _deleted without asking
+        self._list_removed: set = set()
         # ツリー表示 / 保存: in the LV/Coronary/Territory tab now (6.1.0);
         # 読込み = drag & drop of a .corotree.json.
         self._overlay_btn = None
@@ -4300,13 +4303,14 @@ class CoronaryTreeWindow(SnapDock):
                 QMessageBox.StandardButton.Yes,
             ) == QMessageBox.StandardButton.Yes
         self._tree.set_role(vid, role)
+        undo = {vid: (v.name, v.detail_name)}
         if rename:
             v.name = v.detail_name = role
         self._populate()
         self.treeChanged.emit()
         if rename:
             # the file follows at once (<name> + FixName), as with 名前を変更
-            self._batch_rename(only={vid}, ask=False)
+            self._batch_rename(only={vid}, ask=False, undo=undo)
 
     def _reverse(self, vid):
         """Flip a vessel's proximal↔distal direction. A connected branch is also
@@ -4378,6 +4382,7 @@ class CoronaryTreeWindow(SnapDock):
         name = (name or "").strip()
         if v is None or not name or name == self._display_name(v):
             return
+        undo = {vid: (v.name, v.detail_name)}
         # The Vessel-column name (the DetailName of old): the file becomes
         # <name> + FixName.
         v.name = v.detail_name = name
@@ -4387,8 +4392,9 @@ class CoronaryTreeWindow(SnapDock):
         def _apply():
             self._populate()
             self._emit_renamed()
-            # The file follows at once (<name> + FixName), no extra step.
-            self._batch_rename(only={vid}, ask=False)
+            # The file follows at once (<name> + FixName), no extra step;
+            # not renamed (変更しない …) → the old name back
+            self._batch_rename(only={vid}, ask=False, undo=undo)
         QTimer.singleShot(0, _apply)
 
     def _reparent(self):
@@ -4518,6 +4524,8 @@ class CoronaryTreeWindow(SnapDock):
         b = self._bundle()
         if mode == "file":
             self._retire_cpr_files(b, victims)
+        else:
+            self._note_list_removed(b, victims)
         for k in victims:
             self._tree.vessels.pop(k, None)
             b["paths"].pop(k, None)
@@ -4584,14 +4592,33 @@ class CoronaryTreeWindow(SnapDock):
         return "suffix" if ch is b_sfx else None
 
     def _file_owner(self, path: str):
-        """The vessel id (any CT) whose CPR file is *path*, else None."""
+        """The vessel id (any CT) whose CPR file is *path*, else None — only
+        a line still in the list counts (a path left behind by one taken off
+        it does not)."""
         key = os.path.normcase(os.path.abspath(path))
         bundles = getattr(self, "_by_uid", None) or {"": self._bundle()}
         for bb in bundles.values():
+            listed = getattr(bb.get("tree"), "vessels", None)
             for vid, p in (bb.get("paths") or {}).items():
+                if listed is not None and vid not in listed:
+                    continue
                 if p and os.path.normcase(os.path.abspath(p)) == key:
                     return vid
         return None
+
+    def _note_list_removed(self, b, vids) -> None:
+        """「リストから消去」 / 全消去 of *vids* (bundle *b*): their files stay
+        on disk but the user sees the lines gone (user 2026-12-20: a rename
+        onto 「LAD」 after LAD was taken off the list said the name was
+        taken) — remembered, so such a rename moves the file to _deleted
+        (as 上書き) without asking."""
+        rm = getattr(self, "_list_removed", None)
+        if rm is None:
+            rm = self._list_removed = set()
+        for vid in vids:
+            p = (b.get("paths") or {}).get(vid)
+            if p and os.path.isfile(p):
+                rm.add(os.path.normcase(os.path.abspath(p)))
 
     def _retire_path(self, p: str) -> bool:
         """Move file *p* into the DELETED_DIR beside it (a name already
@@ -4672,6 +4699,8 @@ class CoronaryTreeWindow(SnapDock):
             b = self._by_uid[uid]
             if mode == "file":
                 self._retire_cpr_files(b, vic)
+            else:
+                self._note_list_removed(b, vic)
             for v in vic:
                 b["tree"].vessels.pop(v, None)
                 b["hidden"].discard(v)
@@ -4719,6 +4748,9 @@ class CoronaryTreeWindow(SnapDock):
                 t("全ての血管を消去しますか?")) == QMessageBox.StandardButton.Yes:
             for b in self._by_uid.values():
                 _old = b["tree"]
+                self._note_list_removed(b, list(_old.vessels))
+                for v in list(_old.vessels):
+                    b["paths"].pop(v, None)
                 b["tree"] = CoronaryTree()
                 b["tree"].carry_marks(_old)      # AoRoute / os / Graft stay
                 b["hidden"] = set()
@@ -5388,7 +5420,8 @@ class CoronaryTreeWindow(SnapDock):
             out["vids"].append(vid)
         if out["roles"]:                         # their files follow
             try:
-                self._batch_rename(only=set(out["roles"]), ask=False)
+                self._batch_rename(only=set(out["roles"]), ask=False,
+                                   undo=self._stem_undo(b, out["roles"]))
             except Exception:                            # noqa: BLE001
                 traceback.print_exc()
         # every line drawn on the image at once (user 2026-12-11: nothing
@@ -5437,7 +5470,8 @@ class CoronaryTreeWindow(SnapDock):
         nv.name = nv.detail_name = "LM"
         out["vid"] = vid
         try:
-            self._batch_rename(only={vid}, ask=False)
+            self._batch_rename(only={vid}, ask=False,
+                               undo=self._stem_undo(b, [vid]))
             out["path"] = b["paths"].get(vid, out["path"])
         except Exception:                                # noqa: BLE001
             traceback.print_exc()
@@ -6969,7 +7003,46 @@ class CoronaryTreeWindow(SnapDock):
                 out.append((vid, base, new, path))
         return out
 
-    def _batch_rename(self, only=None, ask: bool = True) -> None:
+    def _batch_rename(self, only=None, ask: bool = True,
+                      undo=None) -> None:
+        """_batch_rename_files, then *undo* ({vid: (name, detail_name)} — the
+        names before a rename typed / chosen for those lines): a line whose
+        file was NOT renamed (変更しない / a clash / a failure) gets its old
+        name back, so the list never shows a name its file does not have
+        (user 2026-12-20). A line not yet saved keeps the new name."""
+        ok: set = set()
+        try:
+            self._batch_rename_files(only, ask, ok)
+        finally:
+            back = []
+            b = self._bundle()
+            for vid, (nm, dn) in (undo or {}).items():
+                v = self._tree.vessels.get(vid)
+                p = b["paths"].get(vid, "") or ""
+                if v is None or vid in ok or not p or not os.path.isfile(p):
+                    continue
+                v.name, v.detail_name = nm, dn
+                back.append(vid)
+            if back:
+                self._populate()
+                self._emit_renamed()
+                self._push_overlay()
+                self._refresh_rename_btn()
+
+    @staticmethod
+    def _stem_undo(b, vids) -> dict:
+        """*undo* for _batch_rename of new lines saved under a serial name
+        (01, 02 …) and then named by role: the file's own name."""
+        out = {}
+        for vid in vids:
+            p = (b.get("paths") or {}).get(vid) or ""
+            stem = os.path.basename(p)
+            if stem.lower().endswith(".cpr.json"):
+                out[vid] = (stem[:-len(".cpr.json")],) * 2
+        return out
+
+    def _batch_rename_files(self, only=None, ask: bool = True,
+                            ok=None) -> None:
         """ファイル名更新: rename each line's .cpr.json (and its vessel) to
         <vessel name> + the tree's FixName, write the names into the file (the
         name without FixName as detail_name), then run フォルダ更新
@@ -6978,7 +7051,10 @@ class CoronaryTreeWindow(SnapDock):
 
         *only* (a set of vids) limits it to those lines and *ask* False skips the
         preview — 名前を変更 renames that one line's file at once (a line not yet
-        saved to a .cpr.json is left alone; no Folder sync needed)."""
+        saved to a .cpr.json is left alone; no Folder sync needed). *ok* (a
+        set) gets the vids whose file has the new name afterwards."""
+        if ok is None:
+            ok = set()
         import re
         tree = self._tree
         b = self._bundle()
@@ -7020,13 +7096,21 @@ class CoronaryTreeWindow(SnapDock):
             same = os.path.normcase(os.path.abspath(dst)) \
                 == os.path.normcase(os.path.abspath(path))
             if old == new and same:
+                ok.add(vid)
                 continue                         # already named so
             if os.path.exists(dst) and not same:
                 # a file of that name is there (user 2026-11-26): 上書き /
-                # 「-1」 を付ける / 変更しない — 上書き only when no line uses it
+                # 「-1」 を付ける / 変更しない — 上書き only when no line uses it;
+                # the file of a line taken off the list this session goes to
+                # _deleted without asking (user 2026-12-20)
                 owner = self._file_owner(dst)
-                ch = self._ask_name_clash(new + ".cpr.json",
-                                          can_overwrite=owner is None)
+                dkey = os.path.normcase(os.path.abspath(dst))
+                if owner is None and dkey in (
+                        getattr(self, "_list_removed", None) or ()):
+                    ch = "overwrite"
+                else:
+                    ch = self._ask_name_clash(new + ".cpr.json",
+                                              can_overwrite=owner is None)
                 if ch is None:
                     problems.append(t("{a}: 同名ファイルが既にある",
                                       a=new + ".cpr.json"))
@@ -7104,6 +7188,9 @@ class CoronaryTreeWindow(SnapDock):
                     pass
             v.name, v.detail_name, v.fix_name = new, base, fix
             b["paths"][vid] = dst
+            ok.add(vid)
+            getattr(self, "_list_removed", set()).discard(
+                os.path.normcase(os.path.abspath(dst)))
             self._retarget_viewer_path(path, dst)
             done += 1
             fd = os.path.dirname(dst)
