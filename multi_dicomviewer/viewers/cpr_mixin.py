@@ -6044,9 +6044,9 @@ class CPRMixin:
                   "SaveEdit / SaveNext / SaveExit で確定します")
                 if how == "manual" else
                 t("端点の追加（AutoTrack）：端の先に点を置いてください（帯の"
-                  "中の内腔に沿った点になります。最初の点からビューは固定）。"
-                  "右クリック、または SaveEdit / SaveNext / SaveExit で確定"
-                  "します"))
+                  "中の内腔に沿った点になります。Rotation・Paging は Alt+"
+                  "ドラッグ）。右クリック、または SaveEdit / SaveNext / "
+                  "SaveExit で確定します"))
         except Exception:                                # noqa: BLE001
             pass
         return True
@@ -6055,6 +6055,7 @@ class CPRMixin:
         """After a click added a point to draft *d* (Measure): 端点の追加 by
         AutoTrack — refused within 2.5 mm of another line; ManualTrack's
         first point — a parent within 3 mm?"""
+        self._band_pv_note(d)                    # the image it was set on
         if self._end_add_auto_check(d):
             return
         self._manual_first_point_check(d)
@@ -8270,17 +8271,18 @@ class CPRMixin:
         menu.addSeparator()
         sers = self._seed_sers_get()
         sid = sers[k] if 0 <= k < len(sers) else None
+        # a series' point moves on the series' own pane, on any image
+        # (Paging / Rotation free — user 2026-12-20: it keeps the image
+        # it is set on)
         here = sid is None or (
-            self._seed_ser_on_view(sid)
-            and (self._seed_series_meta().get(sid) or {}).get(
-                "which") == which)
+            self._seed_series_meta().get(sid) or {}).get("which") == which
         a_mv = menu.addAction(t("この点を移動"))
-        a_mv.setEnabled(here)            # a series: on its own image only
+        a_mv.setEnabled(here)
         a_del = menu.addAction(t("この点を削除"))
         a_sdel = (menu.addAction(t("この一連の点を削除"))
                   if sid is not None else None)
         a_go = None
-        if not here:
+        if sid is not None and not (here and self._seed_ser_on_view(sid)):
             a_go = menu.addAction(t("この一連の点の画面に戻る"))
         try:
             pos = self.pane[which].canvas.mapToGlobal(QPoint(int(sx), int(sy)))
@@ -8505,12 +8507,14 @@ class CPRMixin:
             "AutoTrack：右の LM / LAD / LCX / RCA でグループを選び、冠動脈の"
             "上をクリックして点を置きます。1点だけのクリックは、その点から内腔"
             "中心線を両方向に延ばします。Shift+クリックで「一連の点」を始め、"
-            "同じ画像の上で続けてクリックして右クリックで確定します。点を通る"
-            "曲線と幅 5 mm の帯が表示されます（確定までは Paging・Rotation・"
-            "Spin・Thick は使えません）。一連の点の間は 3 mm ごとに帯の中の内腔中心"
+            "続けてクリックして右クリックで確定します。点を通る"
+            "曲線と幅 5 mm の帯が表示されます。点の間で Paging・Rotation・"
+            "Spin・Thick も使えます（各点は置いたときの画像を覚え、点の間の帯は"
+            "その画像から次の点の画像へ少しずつ移ります）。一連の点の間は 3 mm "
+            "ごとに帯の中の内腔中心"
             "点が置かれ、両端から外側へ Auto-Track で延ばします。帯の中に内腔が"
-            "ない所はギャップ点になります。一連の点は、置いた画像を表示している"
-            "ときだけ動かしたり、帯の右クリックで「点を追加」したりできます。"
+            "ない所はギャップ点になります。一連の点は、置いた側の画面で"
+            "動かしたり、帯の右クリックで「点を追加」したりできます。"
             "Center Correction がオンなら、置いた点は内腔の中心へ寄せます。"
             "始める前に LMend を設定（または No-LM）します。右クリックで"
             "グループ変更・削除、Ctrl+Z で取り消し。置き終わったらもう一度"
@@ -8990,15 +8994,11 @@ class CPRMixin:
         k = self._seed_hit(which, sx, sy)
         if k is not None:
             sid = self._seed_sers_get()[k]
-            if sid is not None and not (
-                    self._seed_ser_on_view(sid)
-                    and (self._seed_series_meta().get(sid) or {}).get(
-                        "which") == which):
-                # a series is changed on its own image only (12-16)
+            if sid is not None and (self._seed_series_meta().get(sid)
+                                    or {}).get("which") != which:
+                # a series is changed on its own pane (any image: 12-20)
                 self._seed_ser_refuse(t(
-                    "この一連の点は、設定した画像を表示しているときだけ"
-                    "動かせます（点または帯の右クリックで「この一連の点の"
-                    "画面に戻る」）。"))
+                    "この一連の点は、点を置いた側の画面で動かしてください。"))
                 return True
             self._seed_drag = {"k": k, "which": which,
                                "orig": self._seed_pts_get()[k].copy(),
@@ -9014,13 +9014,14 @@ class CPRMixin:
             return True
         if shift or getattr(self, "_seed_ser_open", None) is not None:
             # Shift + click begins a series; every click until the
-            # right-click 確定 goes into it (user 2026-12-16) — on the image
-            # it began on (the view is locked meanwhile)
+            # right-click 確定 goes into it (user 2026-12-16) — on the pane
+            # it began on; Paging / Rotation / Spin / Thick free between
+            # the clicks, each keeping its own image (user 2026-12-20)
             sid = getattr(self, "_seed_ser_open", None)
             if sid is not None and (self._seed_series_meta().get(sid)
                                     or {}).get("which") != which:
                 self._seed_ser_refuse(t(
-                    "一連の点は同じ画像の上に置いてください（右クリックで"
+                    "一連の点は同じ側の画面に置いてください（右クリックで"
                     "確定すると、次の点からは別になります）。"))
                 return True
             new = sid is None
@@ -9049,6 +9050,8 @@ class CPRMixin:
         self._seed_pts = pts
         self._seed_grps = grps + [self._seed_group_cur()]
         self._seed_sers = sers + [sid]
+        if sid is not None:
+            self._seed_pv_note(sid, P, which)
         self._seed_count_hint()
         if sid is None:
             self._seed_show_section(which, len(pts) - 1)
@@ -9077,6 +9080,9 @@ class CPRMixin:
             dr["moved"] = True
         pts[dr["k"]] = P
         self._seed_pts = pts
+        sers = self._seed_sers_get()
+        if 0 <= dr["k"] < len(sers) and sers[dr["k"]] is not None:
+            self._seed_pv_note(sers[dr["k"]], P, dr["which"])
         self._seed_redraw()
 
     def _seed_release(self) -> None:
@@ -9283,22 +9289,35 @@ class CPRMixin:
         return {"which": which, "u": u, "v": v, "n": n, "pc": pc,
                 "thick": th}
 
+    @staticmethod
+    def _seed_sig_same(a, b) -> bool:
+        """Two view signatures are one image (same plane, same slab; zoom /
+        pan / Spin do not matter)."""
+        n0 = a["n"] / (float(np.linalg.norm(a["n"])) or 1.0)
+        n1 = b["n"] / (float(np.linalg.norm(b["n"])) or 1.0)
+        if float(abs(n0 @ n1)) < 0.9999:
+            return False
+        if abs(float((b["pc"] - a["pc"]) @ n0)) > 0.05:
+            return False
+        return abs(float(b["thick"]) - float(a["thick"])) <= 0.05
+
     def _seed_ser_on_view(self, sid) -> bool:
-        """The series' own image is shown on its pane now (same plane,
-        same slab; zoom / pan do not matter)."""
+        """An image a point of the series was set on is shown on its pane
+        now (the series' first image or any point's own)."""
         m = self._seed_series_meta().get(sid)
         if not m:
             return False
         cur = self._seed_view_sig(m["which"])
         if cur is None or not self._seed_pane_ok(m["which"]):
             return False
-        n0 = m["n"] / (float(np.linalg.norm(m["n"])) or 1.0)
-        n1 = cur["n"] / (float(np.linalg.norm(cur["n"])) or 1.0)
-        if float(abs(n0 @ n1)) < 0.9999:
-            return False
-        if abs(float((cur["pc"] - m["pc"]) @ n0)) > 0.05:
-            return False
-        return abs(cur["thick"] - m["thick"]) <= 0.05
+        if self._seed_sig_same(m, cur):
+            return True
+        pts = self._seed_pts_get()
+        for k in self._seed_ser_idx(sid):
+            s = self._seed_pt_sig(sid, pts[k])
+            if s is not m and self._seed_sig_same(s, cur):
+                return True
+        return False
 
     def _seed_ser_plane(self, sid):
         from multi_dicomviewer.core.coronary_drawline import Plane
@@ -9307,11 +9326,45 @@ class CPRMixin:
             return None
         return Plane.make(m["pc"], m["n"], m["thick"])
 
+    # Each point of a series keeps the image it was set on (user 2026-12-20:
+    # Paging / Rotation / Spin / Thick free while a series is set — a
+    # Center-Corrected point lies in its own slab, so between two points
+    # the band goes over from the one image to the other: coronary_drawline
+    # .seg_plane). Kept by the point's place (an undone / redone point
+    # finds its image again); none → the series' first image.
+    @staticmethod
+    def _seed_pkey(P) -> tuple:
+        return tuple(round(float(c), 3)
+                     for c in np.asarray(P, float).reshape(3))
+
+    def _seed_pv_note(self, sid, P, which) -> None:
+        m = self._seed_series_meta().get(sid)
+        sig = self._seed_view_sig(which)
+        if not m or sig is None:
+            return
+        m.setdefault("pv", {})[self._seed_pkey(P)] = sig
+
+    def _seed_pt_sig(self, sid, P):
+        m = self._seed_series_meta().get(sid) or {}
+        return (m.get("pv") or {}).get(self._seed_pkey(P)) or m
+
+    def _seed_ser_planes(self, sid) -> list:
+        """Each point's own image (coronary_drawline.Plane), in the
+        series' order."""
+        from multi_dicomviewer.core.coronary_drawline import Plane
+        pts = self._seed_pts_get()
+        out = []
+        for k in self._seed_ser_idx(sid):
+            s = self._seed_pt_sig(sid, pts[k])
+            out.append(Plane.make(s["pc"], s["n"], s["thick"]))
+        return out
+
     def _seed_view_locked(self) -> bool:
-        """Paging / Rotation & co. greyed: a series is being set (Shift
-        held) or a トレース再開 is adding band points."""
-        return (getattr(self, "_seed_ser_open", None) is not None
-                or self._band_resume_active())
+        """Paging / Rotation & co. greyed while a series is being set /
+        a トレース再開 / 端点の追加 adds band points — never now (user
+        2026-12-20): each point keeps the image it is set on and the band
+        goes over between them (coronary_drawline.seg_plane)."""
+        return False
 
     def _seed_lock_changed(self) -> None:
         """The view lock came on / went off: the tools re-greyed (the tool
@@ -9426,7 +9479,8 @@ class CPRMixin:
         try:
             return bool(series_has_gap(vol, tuple(float(d) for d in dims),
                                        [pts[k] for k in ids], pl,
-                                       self._seed_ctrl_mm()))
+                                       self._seed_ctrl_mm(),
+                                       planes=self._seed_ser_planes(sid)))
         except Exception:                                # noqa: BLE001
             return False
 
@@ -9493,7 +9547,8 @@ class CPRMixin:
         if pl is None or len(ids) < 2:
             return None
         pts = self._seed_pts_get()
-        P, L, R = band_edges([pts[k] for k in ids], pl)
+        P, L, R = band_edges([pts[k] for k in ids], pl,
+                             planes=self._seed_ser_planes(sid))
         return (P, L, R) if len(P) >= 2 else None
 
     @staticmethod
@@ -9549,7 +9604,9 @@ class CPRMixin:
                 continue
             P, L, R = b
             m = self._seed_series_meta().get(sid) or {}
-            if m.get("which") == key and self._seed_ser_on_view(sid):
+            if m.get("which") == key and (
+                    sid == getattr(self, "_seed_ser_open", None)
+                    or self._seed_ser_on_view(sid)):
                 out.append((rgb, 2.0, proj(P)))
                 for E in (L, R):
                     for d in self._seed_dash(E, *self._SEED_BAND_DASH):
@@ -9604,11 +9661,12 @@ class CPRMixin:
         戻る」 (off its image) / 「この一連の点を削除」."""
         from PyQt6.QtCore import QPoint
         from PyQt6.QtWidgets import QMenu
-        on = self._seed_ser_on_view(sid) and \
-            (self._seed_series_meta().get(sid) or {}).get("which") == which
+        mine = (self._seed_series_meta().get(sid) or {}).get(
+            "which") == which
+        on = mine and self._seed_ser_on_view(sid)
         menu = QMenu(self)
         a_add = menu.addAction(t("点を追加"))
-        a_add.setEnabled(on)
+        a_add.setEnabled(mine)                   # any image (12-20)
         a_go = menu.addAction(t("この一連の点の画面に戻る"))
         a_go.setEnabled(not on)
         menu.addSeparator()
@@ -9633,7 +9691,7 @@ class CPRMixin:
         *sid* between the two points it lies between (else onto the
         nearer end) — one undo step."""
         from multi_dicomviewer.core.coronary_drawline import insert_index
-        if not self._seed_ser_on_view(sid):
+        if (self._seed_series_meta().get(sid) or {}).get("which") != which:
             return False
         P = self._seed_pick(which, sx, sy)
         if P is None:
@@ -9649,6 +9707,7 @@ class CPRMixin:
         grps.insert(pos, grps[ids[0]])
         sers.insert(pos, sid)
         self._seed_pts, self._seed_grps, self._seed_sers = pts, grps, sers
+        self._seed_pv_note(sid, P, which)
         self._seed_count_hint()
         self._seed_redraw()
         return True
@@ -9666,21 +9725,60 @@ class CPRMixin:
             m = self._seed_series_meta().get(sid)
             if len(ids) < 2 or not m:
                 continue
+            pts = self._seed_pts_get()
+            pls = []
+            for k in ids:
+                s = self._seed_pt_sig(sid, pts[k])
+                pls.append((np.asarray(s["pc"], float).copy(),
+                            np.asarray(s["n"], float).copy(),
+                            float(s["thick"])))
             out.append({"idx": ids, "plane": (m["pc"].copy(), m["n"].copy(),
-                                              float(m["thick"]))})
+                                              float(m["thick"])),
+                        "planes": pls})
         return out
 
 
     # ---- トレース再開 with the band (user 2026-12-16) ------------------------
     # Points added to a resumed CPR line (no Shift) form a series from the
-    # line's end: the spline + 5 mm band drawn on the image, the view
-    # locked from the first new point until the line is confirmed; on the
-    # confirm the added stretch becomes the band's 3 mm lumen points.
+    # line's end: the spline + 5 mm band drawn on the image; on the confirm
+    # the added stretch becomes the band's 3 mm lumen points. The view is
+    # free (user 2026-12-20): each point keeps the image it was set on
+    # (d["_band_pv"], by its place; the line's end: the image at the start).
     def _band_resume_begin(self, d) -> None:
         """_resume_trace: the draft remembers where its own points end."""
         if isinstance(d, dict) and getattr(self, "_coronary_mode", False) \
                 and d.get("type") == "polyline" and d.get("pts3d"):
             d["_band_n0"] = len(d["pts3d"])
+            sig = self._seed_view_sig(d.get("pane"))
+            d["_band_sig0"] = sig
+            d["_band_pv"] = {}
+            if sig is not None:
+                d["_band_pv"][self._seed_pkey(d["pts3d"][-1])] = sig
+
+    def _band_pv_note(self, d) -> None:
+        """A point just added to draft *d* (band points): the image it was
+        set on."""
+        if not (isinstance(d, dict) and d.get("_band_n0") is not None
+                and d.get("pts3d")):
+            return
+        sig = self._seed_view_sig(d.get("pane"))
+        if sig is not None:
+            d.setdefault("_band_pv", {})[
+                self._seed_pkey(d["pts3d"][-1])] = sig
+
+    def _band_resume_planes(self, d, pts) -> list | None:
+        """Each of *pts*' own image (Plane) — not noted: the image at the
+        start, else the one shown now."""
+        from multi_dicomviewer.core.coronary_drawline import Plane
+        pv = d.get("_band_pv") or {}
+        dflt = d.get("_band_sig0") or self._seed_view_sig(d.get("pane"))
+        out = []
+        for q in pts:
+            s = pv.get(self._seed_pkey(q)) or dflt
+            if s is None:
+                return None
+            out.append(Plane.make(s["pc"], s["n"], s["thick"]))
+        return out
 
     def _band_resume_active(self) -> bool:
         d = getattr(self, "_draft", None)
@@ -9714,7 +9812,8 @@ class CPRMixin:
         pl = self._band_resume_plane(key)
         if pl is None:
             return []
-        P, L, R_ = band_edges(bc[1], pl)
+        pls = self._band_resume_planes(self._draft, bc[1])
+        P, L, R_ = band_edges(bc[1], pl, planes=pls)
         if len(P) < 2:
             return []
         rgb = (255, 200, 60)
@@ -9752,7 +9851,12 @@ class CPRMixin:
         """_commit_draft of a resumed line with points added: the added
         stretch → the band's 3 mm lumen points (gap points kept as such).
         True when replaced."""
-        if not isinstance(d, dict) or d.get("_band_n0") is None:
+        if not isinstance(d, dict):
+            return False
+        # each point's image: used here, never kept on the line
+        bv = {"_band_pv": d.pop("_band_pv", None),
+              "_band_sig0": d.pop("_band_sig0", None), "pane": d.get("pane")}
+        if d.get("_band_n0") is None:
             return False
         n0 = int(d.pop("_band_n0"))
         p3 = d.get("pts3d") or []
@@ -9766,10 +9870,11 @@ class CPRMixin:
         if pl is None:
             return False
         from multi_dicomviewer.core.coronary_drawline import series_line
+        seg = [np.asarray(q, float) for q in p3[n0 - 1:]]
         try:
-            sl = series_line(vol, tuple(float(x) for x in dims),
-                             [np.asarray(q, float) for q in p3[n0 - 1:]],
-                             pl, self._seed_ctrl_mm())
+            sl = series_line(vol, tuple(float(x) for x in dims), seg,
+                             pl, self._seed_ctrl_mm(),
+                             planes=self._band_resume_planes(bv, seg))
         except Exception:                                # noqa: BLE001
             import traceback
             traceback.print_exc()

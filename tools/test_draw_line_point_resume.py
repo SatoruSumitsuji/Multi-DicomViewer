@@ -1,8 +1,8 @@
 """Draw Line/Point stage 3 (user 2026-12-16): one button 「Draw Line/Point」;
 the old Draw Line is no longer armed — its button is shown only with a
 short axis open, as 側枝候補; トレース再開: the points added (no Shift) get
-the line's band shown and the view locked until confirmed, and on the
-confirm the added stretch becomes the band's 3 mm lumen points (a stretch
+the line's band shown (the view free since 12-20: each point keeps its
+own image — test_draw_line_point_free_view), and on the confirm the added stretch becomes the band's 3 mm lumen points (a stretch
 with no lumen in the band → gap points).
 
     python tools/test_draw_line_point_resume.py          (VTK viewer)
@@ -141,15 +141,13 @@ def add(P):
 
 
 add(pc + 4.0 * u)
-check("a point added: the band shown, the view locked",
-      v._band_resume_active() and v._seed_view_locked())
+check("a point added: the band shown, the view NOT locked (12-20)",
+      v._band_resume_active() and not v._seed_view_locked())
 v._seed_lock_changed()
 app.processEvents()
-check("… Paging greyed, Zoom still usable",
-      not v._tool_btns["PAGING"].isEnabled()
+check("… Paging and Zoom usable",
+      v._tool_btns["PAGING"].isEnabled()
       and v._tool_btns["ZOOM"].isEnabled())
-check("… the crosshair cannot be grabbed",
-      v._cross_press("B", *v._seed_screen("B", pc)) is False)
 add(pc + 18.0 * u)
 bl = v._band_resume_draw("B")
 check("… the band's edges drawn on pane B (dashed, both sides)",

@@ -4845,13 +4845,19 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             return                        # 背景心臓 hidden: no paging
         if self._seed_view_locked() and not self._vr_on.get(key):
             return                        # a series being set (12-16)
+        # Shift + scroll comes sideways on macOS (dy 0, dx set): the
+        # sideways amount when there is no up / down one — a dy of 0 paged
+        # backward whichever way it went (user 2026-12-20)
+        dy = float(ev.get("dy", 0) or 0) or float(ev.get("dx", 0) or 0)
+        if not dy:
+            return
         # rendercanvas: wheel-up gives dy<0; page forward (+1) on wheel-up.
-        step = 1 if ev["dy"] < 0 else -1
+        step = 1 if dy < 0 else -1
         # Short-axis: the wheel scrolls the cross-section along the vessel —
         # wheel DOWN (dy > 0) = forward (user 2026-11-30, both viewers).
         if self._cpr is not None and key == "A":
             self._cpr_set_index(self._cpr_disp(self._cpr["idx"])
-                                + (1 if ev["dy"] > 0 else -1))
+                                + (1 if dy > 0 else -1))
             return
         self._wheel(key, step)
 

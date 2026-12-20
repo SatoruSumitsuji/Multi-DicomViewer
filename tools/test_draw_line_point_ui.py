@@ -1,10 +1,10 @@
-"""Draw Line/Point series UI (user 2026-12-16): Shift + clicks on one image
-= a series — the view locked while Shift is held (Paging / Rotation / Spin /
-Thick / the crosshair / the wheel; Zoom / Move / WL stay), the spline with
-its 5 mm band drawn, Shift released → closed (a stretch with no lumen in the
-band told); changed only on its own image (else dotted, 「この一連の点の画面
-に戻る」); 「点を追加」 into the nearest stretch; undo keeps the series; the
-run passes the series on.
+"""Draw Line/Point series UI (user 2026-12-16): Shift + clicks = a series —
+the view NOT locked any more (user 2026-12-20: Paging / Rotation / Spin /
+Thick free; each point keeps its own image — test_draw_line_point_free_view),
+the spline with its 5 mm band drawn, the right-click 確定 closes it (a
+stretch with no lumen in the band told); changed on its own pane (off its
+images drawn dotted, 「この一連の点の画面に戻る」); 「点を追加」 into the
+nearest stretch; undo keeps the series; the run passes the series on.
 
     python tools/test_draw_line_point_ui.py          (VTK viewer)
     MDV_PYGFX=1 python tools/test_draw_line_point_ui.py   (Mac viewer)
@@ -125,20 +125,17 @@ v._set_tool("ZOOM")
 app.processEvents()
 A_ = [pc + s * u for s in (-15.0, -3.0, 13.0)]
 click("B", A_[0])
-check("Shift + click: a series begun, the view locked",
-      v._seed_ser_open is not None and v._seed_view_locked())
+check("Shift + click: a series begun, the view NOT locked (12-20)",
+      v._seed_ser_open is not None and not v._seed_view_locked())
 sid = v._seed_ser_open
 dis = {k: not b.isEnabled() for k, b in v._tool_btns.items()}
-check("… Paging / Rotate / Spin / Thick greyed, Zoom / Move / WL usable",
-      all(dis.get(k, True) for k in ("PAGING", "ROTATE", "SPIN", "THICK")
-          if k in dis)
-      and not any(dis.get(k, False) for k in ("ZOOM", "MOVE", "WL")), dis)
+check("… every tool usable (Paging / Rotate / Spin / Thick too)",
+      not any(dis.get(k, False) for k in ("PAGING", "ROTATE", "SPIN",
+                                          "THICK", "ZOOM", "MOVE", "WL")),
+      dis)
 v._set_tool("PAGING")
-check("… Paging cannot be chosen (its key too)", v._tool != "PAGING", v._tool)
-check("… the crosshair cannot be grabbed",
-      v._cross_press("B", *v._seed_screen("B", pc)) is False)
-se = getattr(v, "_spin_eq_btn", None)
-check("… Spin= greyed", se is None or not se.isEnabled())
+check("… Paging can be chosen", v._tool == "PAGING", v._tool)
+v._set_tool("ZOOM")
 click("B", A_[1])
 SHIFT["on"] = False                     # Shift let go: the series goes on
 click("B", A_[2])
@@ -146,9 +143,9 @@ sers = v._seed_sers_get()
 check("Shift-click, then clicks (Shift or not): one series of 3 points, "
       "in click order, still open",
       sers == [sid] * 3 and len(v._seed_pts_get()) == 3
-      and v._seed_ser_open == sid and v._seed_view_locked(), sers)
+      and v._seed_ser_open == sid, sers)
 click("A", pc + 5.0 * n)
-check("a Shift-click on the OTHER pane is refused (one image)",
+check("a Shift-click on the OTHER pane is refused (one pane)",
       len(v._seed_pts_get()) == 3)
 bl = v._seed_band_lines("B")
 widths = sorted({round(w, 1) for _c, w, _xy in bl})
@@ -204,9 +201,10 @@ v._refresh()
 app.processEvents()
 check("paged away: the series is off its image", not v._seed_ser_on_view(sid))
 click("B", A_[1] + 3.0 * n)
-check("… its point cannot be dragged there (and nothing added)",
-      getattr(v, "_seed_drag", None) is None
+check("… its point can be grabbed there too (its own pane; nothing added)",
+      getattr(v, "_seed_drag", None) is not None
       and len(v._seed_pts_get()) == 4)
+v._seed_release()                       # (not moved: nothing changes)
 bl = v._seed_band_lines("B")
 check("… drawn dotted (no band edges)", bl and all(w == 1.5 for _c, w, _xy
                                                    in bl))

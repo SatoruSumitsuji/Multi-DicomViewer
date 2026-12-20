@@ -2249,11 +2249,15 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
         if (self._owner._seed_view_locked()
                 and not self._owner._vr_on.get(self._which)):
             return                        # a series being set: no paging
-        if self._owner._vr_on.get(self._which):
-            self._owner._vr_zoom(
-                self._which, 1.1 if e.angleDelta().y() > 0 else 1 / 1.1)
+        # Shift + wheel comes as a sideways scroll on some systems (macOS):
+        # the sideways amount when there is no up / down one (12-20)
+        dy = e.angleDelta().y() or e.angleDelta().x()
+        if not dy:
             return
-        self._owner._wheel(self._which, e.angleDelta().y())
+        if self._owner._vr_on.get(self._which):
+            self._owner._vr_zoom(self._which, 1.1 if dy > 0 else 1 / 1.1)
+            return
+        self._owner._wheel(self._which, dy)
 
     def keyPressEvent(self, e):
         self._owner.keyPressEvent(e)  # tool/colormap shortcuts

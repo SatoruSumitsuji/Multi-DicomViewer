@@ -304,8 +304,8 @@ d["pts"].append(v._world3d_to_out(d["pane"], P))
 v._track_point_check(d)
 check("… a point 1 mm from ANOTHER line taken back (2.5 mm)",
       len(d["pts3d"]) == len(line) + 1 and len(d["pts"]) == len(line) + 1)
-check("… the view locked once a point is added (the band)",
-      v._seed_view_locked())
+check("… the view free with a point added (the band; 12-20)",
+      not v._seed_view_locked() and d.get("_band_n0") is not None)
 v._cpr_pt_btn.click()                            # AutoTrack again: confirmed
 for _ in range(5):
     app.processEvents()

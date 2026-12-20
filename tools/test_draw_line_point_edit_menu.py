@@ -1,7 +1,7 @@
 """Draw Line/Point right-click editing after the 確定 (user 2026-12-17):
 on a point 「この点を移動」 (it follows the cursor with no button held, a
 left click sets it, a right click / Ctrl+Z puts it back; a series' point
-only on its own image), on a point or the band 「この一連の点を削除」 (one
+on its own pane, any image since 12-20), on a point or the band 「この一連の点を削除」 (one
 undo step); the on-line warning's 「OK（次回以降は1秒表示）」 (from then on it
 closes by itself after 1 s).
 
@@ -241,15 +241,16 @@ names = [s for s, _e in MENU["seen"][-1]]
 check("a single point's menu: 移動, 削除 last, no series delete",
       t("この点を移動") in names and names[-1] == t("この点を削除")
       and t("この一連の点を削除") not in names, names)
-# off its image: 移動 greyed
+# off its image: 移動 still offered (its own pane, the view free since
+# 12-20), 戻る offered too
 v._pc["B"] = pc + 3.0 * n
 v._refresh()
 app.processEvents()
 k = v._seed_menu_hit("B", *scr(pc - 3.0 * u + 3.0 * n))
 v._seed_menu("B", k, *scr(pc - 3.0 * u + 3.0 * n))
 items = dict(MENU["seen"][-1])
-check("a series' point off its image: 移動 greyed, 戻る offered",
-      items.get(t("この点を移動")) is False
+check("a series' point off its image: 移動 usable, 戻る offered",
+      items.get(t("この点を移動")) is True
       and t("この一連の点の画面に戻る") in items, MENU["seen"][-1])
 
 # ---- the on-line warning: 「OK（次回以降は1秒表示）」 ----------------------

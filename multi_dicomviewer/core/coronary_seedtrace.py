@@ -434,7 +434,9 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
 
     *series* (Draw Line/Point, user 2026-12-16): [{"idx": [point indices
     in their order], "plane": coronary_drawline.Plane or (origin, normal,
-    thick mm)}] — points set with Shift on one image. Each series' line
+    thick mm), "planes" (optional, user 2026-12-20): each point's own image
+    the same way — Paging / Rotation between the clicks}] — points set
+    with Shift. Each series' line
     is made first (core.coronary_drawline.series_line: the points and,
     between them, a lumen point every ctrl_mm in the 5 mm band; no lumen
     → a gap point) and counts as a line already there; then, at the place
@@ -845,9 +847,10 @@ def _series_lines(vol, dims, S, series, prm, log) -> list:
             except Exception:                            # noqa: BLE001
                 log.append({"series": n, "error": "bad plane"})
                 continue
+        pls = _series_pt_planes(sr, idx)
         try:
             sl = dl.series_line(vol, dims, [S[j] for j in idx], pl,
-                                prm.ctrl_mm)
+                                prm.ctrl_mm, planes=pls)
         except Exception as exc:                         # noqa: BLE001
             log.append({"series": n, "error": type(exc).__name__})
             continue
@@ -857,6 +860,22 @@ def _series_lines(vol, dims, S, series, prm, log) -> list:
         out.append({"n": n, "idx": idx, "ctrl": np.asarray(sl.ctrl, float),
                     "gaps": list(sl.gaps)})
     return out
+
+
+def _series_pt_planes(sr, idx):
+    """A series' "planes" (each point's own image) for the points *idx*
+    kept of its "idx" — None when not given."""
+    try:
+        raw = list(sr.get("planes") or [])
+        full = [int(j) for j in (sr.get("idx") or [])]
+    except (TypeError, ValueError, AttributeError):
+        return None
+    if not raw or len(raw) != len(full):
+        return None
+    by = {}
+    for j, q in zip(full, raw):
+        by.setdefault(j, q)
+    return [by.get(j) for j in idx]
 
 
 def _seg_dist(P, a, b) -> float:
@@ -1184,12 +1203,14 @@ def force_point(vol, dims, P, normal=None, depth_mm: float = 0.0,
     return pts[i].copy()
 
 
-def forced_sets(n: int, groups=None, series=None) -> list:
+def forced_sets(n: int, groups=None, series=None,
+                per_point: bool = False) -> list:
     """Which points make which Make Line line: [(indices in their order,
     slab normal or None, half the slab mm)]. Each Draw Line series of
     ≥ 2 points one line; with no series, each group's (LAD / LCX / RCA /
     none) points in the set order one line (≥ 2 points). [] = none (a
-    single point cannot make a line)."""
+    single point cannot make a line). *per_point*: a 4th item, each
+    point's (normal, half) from the series' "planes" (else None)."""
     from multi_dicomviewer.core import coronary_drawline as dl
     groups = list(groups or [])
     out = []
@@ -1210,14 +1231,31 @@ def forced_sets(n: int, groups=None, series=None) -> list:
             nv, half = np.asarray(pl.normal, float).copy(), float(pl.half)
         except Exception:                                # noqa: BLE001
             nv, half = None, 0.0
-        out.append((idx, nv, half))
+        if not per_point:
+            out.append((idx, nv, half))
+            continue
+        pp = None
+        pls = _series_pt_planes(sr, idx)
+        if pls is not None:
+            pp = []
+            for q in pls:
+                try:
+                    if not isinstance(q, dl.Plane):
+                        o, nrm, th = q
+                        q = dl.Plane.make(o, nrm, th)
+                    pp.append((np.asarray(q.normal, float).copy(),
+                               float(q.half)))
+                except Exception:                        # noqa: BLE001
+                    pp.append((nv, half))
+        out.append((idx, nv, half, pp))
     if out:
         return out
     by: dict = {}
     for i in range(int(n)):
         g = groups[i] if i < len(groups) else ""
         by.setdefault(g or "", []).append(i)
-    return [(idx, None, 0.0) for idx in by.values() if len(idx) >= 2]
+    return [((idx, None, 0.0, None) if per_point else (idx, None, 0.0))
+            for idx in by.values() if len(idx) >= 2]
 
 
 def forced_lines(vol, dims, seeds, groups=None, series=None,
@@ -1227,8 +1265,11 @@ def forced_lines(vol, dims, seeds, groups=None, series=None,
     they are (stops "forced"); the end nearer *ao_root* first."""
     S = [np.asarray(p, float).reshape(3) for p in seeds]
     out = []
-    for idx, nv, half in forced_sets(len(S), groups, series):
-        C = [force_point(vol, dims, S[j], nv, half) for j in idx]
+    for idx, nv, half, pp in forced_sets(len(S), groups, series,
+                                         per_point=True):
+        # each point along its own image's line of sight (12-20)
+        C = [force_point(vol, dims, S[j], *(pp[i] if pp else (nv, half)))
+             for i, j in enumerate(idx)]
         keep = [C[0]]
         for Q in C[1:]:                          # (two on one sample)
             if float(np.linalg.norm(Q - keep[-1])) > 1e-3:
