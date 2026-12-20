@@ -3902,12 +3902,14 @@ class MainWindow(QMainWindow):
                         except Exception:                # noqa: BLE001
                             pass
                 self.coronary_overlay_refresh()
-                # 編集 opens at the most proximal edit point = |◀ of 短軸：
-                # (user 2026-12-01; was the middle of the bar). A SaveEdit
-                # reopen (*state*) stays where it was.
-                if not (isinstance(state, dict) and state.get("state"))                         and hasattr(v, "_cpr_bar_ctrl_end"):
+                # 編集 opens at the most DISTAL edit point (the line's last
+                # point), at the image centre (user 2026-12-21: the distal
+                # part is what is edited mostly; was the most proximal,
+                # 2026-12-01). A SaveEdit reopen (*state*) stays where it was.
+                if not (isinstance(state, dict) and state.get("state")) \
+                        and hasattr(v, "_cpr_jump_ctrl_end"):
                     try:
-                        v._cpr_bar_ctrl_end(False)
+                        v._cpr_jump_ctrl_end(True)
                     except Exception:                    # noqa: BLE001
                         import traceback
                         traceback.print_exc()

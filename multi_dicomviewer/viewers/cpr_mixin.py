@@ -1387,6 +1387,63 @@ class CPRMixin:
         return (m.get("type") == "polyline" and m.get("_lv") is None
                 and bool(m.get("_cpr_src") or m.get("_cpr_saved")))
 
+    # ---- 番号を表示 (user 2026-12-21): the number drawn by a selected CPR
+    # line's first point, shown / hidden from the line's right-click menu —
+    # for every CPR line, remembered between sessions.
+    def _cpr_num_shown(self) -> bool:
+        v = getattr(self, "_cpr_num_on", None)
+        if v is None:
+            try:
+                from multi_dicomviewer.core import settings as _st
+                v = bool(_st.load_ui_state("cpr_line_number_shown", True))
+            except Exception:                            # noqa: BLE001
+                v = True
+            self._cpr_num_on = v
+        return bool(v)
+
+    def _cpr_num_hidden_for(self, m) -> bool:
+        """Measure *m*'s number label is left out: numbers hidden and *m*
+        a CPR line (a plain Measure polyline keeps its number)."""
+        if self._cpr_num_shown():
+            return False
+        if m.get("type") != "polyline" or m.get("_lv") is not None:
+            return False
+        if self._cpr_is_cpr_line(m) or m.get("_cpr_file"):
+            return True
+        try:                                     # the line open in the short axis
+            return (getattr(self, "_cpr", None) is not None
+                    and self._cpr_src_measure() is m)
+        except Exception:                                # noqa: BLE001
+            return False
+
+    def _cpr_num_set(self, on: bool) -> None:
+        self._cpr_num_on = bool(on)
+        try:
+            from multi_dicomviewer.core import settings as _st
+            _st.save_ui_state("cpr_line_number_shown", bool(on))
+        except Exception:                                # noqa: BLE001
+            pass
+        for k in ("A", "B"):
+            try:
+                self._redraw_meas(k)
+            except Exception:                            # noqa: BLE001
+                pass
+
+    def _cpr_num_act(self, menu):
+        """「番号を表示」 (checkable) for a CPR line's menu — toggles the
+        numbers when chosen (its own signal: the menus' dispatch is not
+        touched)."""
+        a = menu.addAction(t("番号を表示"))
+        try:
+            a.setCheckable(True)
+            a.setChecked(self._cpr_num_shown())
+            a.setToolTip(t("CPR線の最初の点の横に出る番号を表示します（オフで"
+                           "すべての CPR 線の番号を隠します）"))
+            a.triggered.connect(lambda on: self._cpr_num_set(bool(on)))
+        except Exception:                                # noqa: BLE001
+            pass
+        return a
+
     def _cpr_tree_hit(self, which, sx, sy):
         """(mi or None, vid or None) of a tree CPR line under the cursor that
         should get the short 編集 menu, or None (normal right-click flow: no
@@ -5841,6 +5898,8 @@ class CPRMixin:
             ──
             スプライン解除 / 上書き保存 / 名前を付けて保存… / 色を変更 /
             透明度を変更 / コピー  (+ the rest, as they were)
+            ──
+            番号を表示 (✓; user 2026-12-21)
 
         *top* = {"recalc", "add", "del", "cut", "multi", "split",
         "delete"} and *bottom* = {"spline", "save", "save_as", "copy"}
@@ -5890,10 +5949,11 @@ class CPRMixin:
                  sub.get(t("Change Transparency")), bottom.get("copy")]
         upper = [a for a in upper if a is not None]
         lower = [a for a in lower if a is not None]
+        num = self._cpr_num_act(menu)            # 番号を表示 (12-21)
         gone = {id(a) for a in drop if a is not None}
         if top.get("recalc") is not None and recalc is None:
             gone.add(id(top["recalc"]))
-        placed = {id(a) for a in upper + lower} | gone
+        placed = {id(a) for a in upper + lower} | gone | {id(num)}
         if desel is not None:
             placed.add(id(desel))
         rest = [a for a in menu.actions()
@@ -5909,6 +5969,8 @@ class CPRMixin:
             menu.addSeparator()
         for a in lower + rest:
             menu.addAction(a)
+        menu.addSeparator()
+        menu.addAction(num)
         return distal
 
     # ---- 「端点の追加」 (user 2026-12-19; was 遠位点の追加): the end the

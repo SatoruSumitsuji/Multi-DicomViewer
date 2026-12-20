@@ -13315,7 +13315,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                         off_pts.append(q)
                     else:
                         handles.append(q)
-                labels.append((str(m["id"]), self._anchor(m)))
+                if not self._cpr_num_hidden_for(m):   # 番号を表示 (12-21)
+                    labels.append((str(m["id"]), self._anchor(m)))
             if m["type"] in ("ellipse", "polygon") and not is_valve:
                 maj, mnr, _, _ = self._major_minor(m)
                 # Long/short-diameter lines wear the polygon-vertex colour

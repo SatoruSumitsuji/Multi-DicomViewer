@@ -15,6 +15,9 @@ its frame; a plain polyline's menu unchanged. VTK CTViewer (pygfx without VTK); 
 no dialogs.
 
 途中点の追加 on the edit-point menu too (user 2026-12-20).
+「番号を表示」 (✓) last in both menus (user 2026-12-21): the number by a CPR
+line's first point hidden / shown for every CPR line, remembered; a plain
+polyline keeps its number.
 
     python tools/test_cpr_menu_order.py
 """
@@ -186,6 +189,69 @@ check("a plain polyline: 点の追加 first, トレース再開 kept, 削除",
       lab and lab[0] == t("Add point") and RES in lab
       and lab[-1] == t("Delete") and DIST not in lab, lab)
 check("… not made draggable", not drag[-1])
+check("… no 番号を表示 there", t("番号を表示") not in lab, lab)
+
+# 番号を表示 (user 2026-12-21)
+NUM = t("番号を表示")
+got_lab = {}
+_rb = v._rebuild_labels if hasattr(v, "_rebuild_labels") else None
+if _rb is not None:
+    def _cap(p, labels, _o=_rb):
+        got_lab[id(p)] = [s for s, _xy in labels]
+        return _o(p, labels)
+    v._rebuild_labels = _cap
+
+
+def nums():
+    got_lab.clear()
+    v._redraw_meas(src)
+    return got_lab.get(id(v.pane[src]), None)
+
+
+v._outline_right(src, mi, float(mid[0]), float(mid[1]))
+lab = seen[-1]
+check("番号を表示: last in the outline menu, after a separator",
+      lab[-2:] == ["—", NUM], lab)
+k = len(m["pts"]) - 1
+v._handle_right(src, (mi, k), *v._cpr_screen_xy(src, m["pts"][k]))
+check("… and in the edit-point menu", seen[-1][-2:] == ["—", NUM],
+      seen[-1])
+n0 = nums()
+check("shown at first: the CPR line's number drawn",
+      v._cpr_num_shown() and (n0 is None or str(m["id"]) in n0), n0)
+
+
+def choose(label, checked_out):
+    def ex(self, *a, **k):
+        for x in self.actions():
+            if x.text() == label:
+                checked_out.append(x.isChecked())
+                x.trigger()
+                return x
+        return None
+    QMenu.exec = ex
+
+
+st0 = []
+choose(NUM, st0)
+v._outline_right(src, mi, float(mid[0]), float(mid[1]))
+QMenu.exec = grab
+n1 = nums()
+check("chosen (was ✓): numbers hidden", st0 == [True]
+      and not v._cpr_num_shown() and v._cpr_num_hidden_for(m), st0)
+check("… the CPR line's number not drawn, the plain polyline's kept",
+      n1 is None or (str(m["id"]) not in n1 and "99" in n1), n1)
+check("… remembered", settings.load_ui_state("cpr_line_number_shown",
+                                             True) is False)
+st1 = []
+choose(NUM, st1)
+v._handle_right(src, (mi, k), *v._cpr_screen_xy(src, m["pts"][k]))
+QMenu.exec = grab
+n2 = nums()
+check("chosen again (✓ off): numbers shown again", st1 == [False]
+      and v._cpr_num_shown() and (n2 is None or str(m["id"]) in n2), st1)
+v._cpr_num_on = None                             # a new session
+check("… remembered as shown", v._cpr_num_shown())
 QMenu.exec = orig_exec
 
 for f in ("ct_viewer.py", "ct_viewer_pygfx.py"):

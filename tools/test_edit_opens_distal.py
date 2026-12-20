@@ -1,11 +1,14 @@
 # -*- coding: utf-8 -*-
-"""編集 (a name double-clicked in the vessel list / 編集 on the image line's
-right-click) opens the short-axis at the most proximal edit point — as
-|◀ of 短軸： (user 2026-12-01; it opened at the middle). A SaveEdit reopen
-(a state passed) stays where it was.
-MainWindow.coronary_resume_edit on a real VTK CTViewer; fake HOME.
+"""編集 (a CPR line selected — orange: a name double-clicked in the vessel
+list / 編集 on the image line's right-click) opens the short-axis at the
+most DISTAL edit point (the line's last point), that point at the centre of
+the long-axis pane (user 2026-12-21: the distal part is what is edited
+mostly; it was the most proximal since 2026-12-01). A SaveEdit reopen (a
+state passed) stays where it was.
+MainWindow.coronary_resume_edit on a real CTViewer; fake HOME.
 
-    python tools/test_edit_opens_proximal.py
+    python tools/test_edit_opens_distal.py
+    MDV_PYGFX=1 python tools/test_edit_opens_distal.py   (Mac viewer)
 """
 import os
 import sys
@@ -34,7 +37,11 @@ for nm in ("information", "warning", "critical"):
 from multi_dicomviewer.core.dicom_io import LoadedSeries  # noqa: E402
 from multi_dicomviewer.core.study_model import Modality  # noqa: E402
 from multi_dicomviewer.ui.main_window import MainWindow  # noqa: E402
-from multi_dicomviewer.viewers import ct_viewer as ctv  # noqa: E402
+
+if os.environ.get("MDV_PYGFX"):
+    from multi_dicomviewer.viewers import ct_viewer_pygfx as ctv  # noqa
+else:
+    from multi_dicomviewer.viewers import ct_viewer as ctv  # noqa: E402
 
 fails = []
 
@@ -77,11 +84,16 @@ MainWindow.coronary_resume_edit(sh, "lad")
 app.processEvents()
 c = v._cpr
 idxs = sorted(set(v._cpr_ctrl_indices())) if c is not None else []
-first = (idxs[-1] if v._cpr_bar_flipped() else idxs[0]) if idxs else None
+last = idxs[-1] if idxs else None
 check("編集: the short-axis open", c is not None)
-check("… at the most proximal edit point (= |◀)",
-      c is not None and c["idx"] == first and c["idx"] < c["cl"].n // 4,
-      (c and c["idx"], first, c and c["cl"].n))
+check("… at the most distal edit point (the line's last point)",
+      c is not None and c["idx"] == last and c["idx"] > 3 * c["cl"].n // 4,
+      (c and c["idx"], last, c and c["cl"].n))
+P = np.asarray(c["cl"].points[c["idx"]], float) if c is not None else None
+check("… that point at the long-axis pane's centre",
+      P is not None and np.allclose(np.asarray(v._pc["B"], float), P,
+                                    atol=0.6),
+      (P, v._pc.get("B")))
 
 v._exit_cpr()
 MainWindow.coronary_resume_edit(sh, "lad",

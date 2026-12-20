@@ -2664,8 +2664,9 @@ class _Overlay(QWidget):
             if (not locked and mi == edit_mi and not edit_ca
                     and edit_vi is not None and 0 <= edit_vi < len(m["pts"])):
                 dots([m["pts"][edit_vi]], QColor(59, 219, 90), 7.0)  # green
-            # numeric id label at the anchor (hidden for a deselected CPR line)
-            if not cpr_idle:
+            # numeric id label at the anchor (hidden for a deselected CPR line
+            # / a CPR line with 番号を表示 off — user 2026-12-21)
+            if not cpr_idle and not v._cpr_num_hidden_for(m):
                 p.setPen(QColor(255, 217, 0))
                 fb = QFont("monospace", v._rfs(TAG_FONT_PT_DEFAULT))
                 fb.setBold(True)
