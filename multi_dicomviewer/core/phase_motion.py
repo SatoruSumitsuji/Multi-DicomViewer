@@ -19,6 +19,25 @@ import numpy as np
 #: the slices compared, nearest the middle of the volume
 N_SLICES = 200
 
+#: the first two closer than this (% of the first's score): said to be about
+#: the same — the index cannot tell them apart (provisional, user 2026-12-21:
+#: three phases all at 7.9 HU)
+NEAR_PCT = 1.0
+
+
+def display_digits(scores) -> int:
+    """Decimals to show the scores with (user 2026-12-21: 「数値として表示」
+    — three phases all read 7.9 HU): 3, or 4 when two scores, or a score's
+    lead over the first, would still read the same at 3."""
+    sc = [float(s) for s in scores]
+    for dg in (3,):
+        txt = [f"{s:.{dg}f}" for s in sc]
+        same = len(set(txt)) < len(txt)
+        zero = any(f"{s - sc[0]:.{dg}f}" == f"{0:.{dg}f}" for s in sc[1:])
+        if not (same or zero):
+            return dg
+    return 4
+
 
 def slice_range(nz: int, n_slices: int = N_SLICES) -> tuple[int, int]:
     """[lo, hi) of the slices scored: *n_slices* round the middle, each with

@@ -2176,11 +2176,24 @@ class MainWindow(QMainWindow):
             QApplication.restoreOverrideCursor()
         ranked, skipped = res["ranked"], res["skipped"]
         lines = []
+        s0 = ranked[0][1] if ranked else 0.0
+        # 3 decimals, 4 when 3 would still show two the same (user
+        # 2026-12-21: the numbers themselves shown)
+        dg = pm.display_digits([s for _i, s in ranked])
+
+        def num(x):
+            return f"{x:.{dg}f}"
         for r, (i, s) in enumerate(ranked, 1):
-            mark = "★ " if r == 1 else ""
-            lines.append(t("{r}位  {m}{lab}  （ブレの指標 {s:.1f} HU）",
-                           r=r, m=mark, lab=self._phase_motion_label(
-                               cand[i][0]), s=s))
+            lab = self._phase_motion_label(cand[i][0])
+            if r == 1:
+                lines.append(t("{r}位  ★ {lab}  ブレの指標 {s} HU",
+                               r=r, lab=lab, s=num(s)))
+            else:                # how far behind the first (user 2026-12-21)
+                d = s - s0
+                p = 100.0 * d / s0 if s0 > 0 else 0.0
+                lines.append(t("{r}位  {lab}  ブレの指標 {s} HU"
+                               "（1位より +{d} HU、+{p}%）",
+                               r=r, lab=lab, s=num(s), d=num(d), p=num(p)))
         for i, why in skipped:
             lines.append(t("対象外  {lab}  （{why}）",
                            lab=self._phase_motion_label(cand[i][0]),
@@ -2198,11 +2211,16 @@ class MainWindow(QMainWindow):
         except Exception:                                # noqa: BLE001
             traceback.print_exc()
         n = len(range(*pm.slice_range(res["slices"] or 0)))
+        s1 = ranked[1][1]
+        gap = 100.0 * (s1 - s0) / s0 if s0 > 0 else 0.0
+        near = ("\n\n" + t("1位と2位の差は {p}% しかありません。ほぼ同等"
+                            "で、この指標ではブレの差ははっきりしません。",
+                            p=num(gap))) if gap < pm.NEAR_PCT else ""
         QMessageBox.information(
             self, t("最少ブレ位相"),
             t("最もブレが少ないフェーズ: {lab}",
               lab=self._phase_motion_label(best)) + "\n\n"
-            + "\n".join(lines) + "\n\n"
+            + "\n".join(lines) + near + "\n\n"
             + t("上下中央付近の {n} 断面それぞれと前後1枚の断面との HU の差"
                 "（断面全体の平均）。小さいほどブレが少ない。", n=n))
 

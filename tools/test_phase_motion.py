@@ -12,6 +12,10 @@ smallest average wins.
   not; a phase with another number of slices is left out
 * the shell (Tools ▸ 最少ブレ位相の自動選択): the ranking shown (★ on the
   first), the best one made the active pane; fewer than 2 → a note
+* the scores and each one's lead over #1 in HU and % shown with 3
+  decimals, 4 when 3 would still show two the same (user 2026-12-21:
+  three phases all shown as 7.9 HU — 「数値として表示」が重要);
+  #1 and #2 closer than NEAR_PCT % → said to be about the same
 
 Synthetic volumes; fake HOME; no real dialogs.
 
@@ -174,6 +178,54 @@ check("… the ranking shown, ★ on the first, pane + series named",
       msg.find("Se4") < msg.find("Se5") < msg.find("Se3")
       and "★" in msg and t("画面 {n}", n=2) in msg, msg)
 check("… 200 slices said", "200" in msg, msg)
+s_cl, s_li, s_he = (pm.motion_score(v) for v in (clean, light, heavy))
+d_li, d_he = s_li - s_cl, s_he - s_cl
+check("decimals: 3 when that tells them apart",
+      pm.display_digits([7.9312, 7.9354, 7.9401]) == 3)
+check("… 4 when two would read the same at 3",
+      pm.display_digits([7.9312, 7.9314, 7.9401]) == 4)
+check("… 4 when a lead over #1 would read 0.000",
+      pm.display_digits([7.93121, 7.93164]) == 4)
+K2 = "{r}位  {lab}  ブレの指標 {s} HU（1位より +{d} HU、+{p}%）"
+dg = pm.display_digits([s_cl, s_li, s_he])
+
+
+def f(x):
+    return f"{x:.{dg}f}"
+
+
+check(f"… scores and the others' lead over #1 in HU and % ({dg} decimals)",
+      dg in (3, 4)
+      and t("{r}位  ★ {lab}  ブレの指標 {s} HU", r=1,
+            lab=t("画面 {n}", n=2) + "  Se4  20%", s=f(s_cl)) in msg
+      and t(K2, r=2, lab=t("画面 {n}", n=3) + "  Se5  30%", s=f(s_li),
+            d=f(d_li), p=f(100 * d_li / s_cl)) in msg
+      and t(K2, r=3, lab=t("画面 {n}", n=1) + "  Se3  10%", s=f(s_he),
+            d=f(d_he), p=f(100 * d_he / s_cl)) in msg, msg)
+check("… a clear lead: no 'about the same' note",
+      t("1位と2位の差は {p}% しかありません。ほぼ同等で、この指標では"
+        "ブレの差ははっきりしません。", p=f(100 * d_li / s_cl)) not in msg
+      and d_li / s_cl * 100 > pm.NEAR_PCT, msg)
+
+# almost the same (noise like a real CT; one small step in 200 slices):
+# about the same, said so
+noisy = base + np.random.default_rng(7).normal(0, 20, base.shape).astype(
+    np.float32)
+near = blur(noisy, [150], dx=1)
+sh = shell([near, noisy])
+INFO.clear()
+MainWindow._phase_motion_run(sh)
+msg = str(INFO[-1]) if INFO else ""
+s_no = pm.motion_score(noisy)
+s_ne = pm.motion_score(near)
+gap = 100 * (s_ne - s_no) / s_no
+dg = pm.display_digits([s_no, s_ne])
+check("#1 and #2 within NEAR_PCT %: said to be about the same "
+      f"(gap {gap:.4f} %, {dg} decimals)", 0 < gap < pm.NEAR_PCT
+      and t("1位と2位の差は {p}% しかありません。ほぼ同等で、この指標では"
+            "ブレの差ははっきりしません。", p=f(gap)) in msg
+      and f"{s_no:.{dg}f} HU" in msg and f"{s_ne:.{dg}f} HU" in msg
+      and sh.active == [sh.panes[1]], msg)
 
 sh = shell([clean, base[:250], light])
 INFO.clear()
