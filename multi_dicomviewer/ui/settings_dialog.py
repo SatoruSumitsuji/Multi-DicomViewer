@@ -97,6 +97,7 @@ class SettingsDialog(QDialog):
         outer = QVBoxLayout(self)
         _scroll = QScrollArea()
         _scroll.setWidgetResizable(True)
+        self._scroll = _scroll
         _content = QWidget()
         _scroll.setWidget(_content)
         outer.addWidget(_scroll, 1)
@@ -587,6 +588,52 @@ class SettingsDialog(QDialog):
         btns.rejected.connect(self.reject)
         bottom.addWidget(btns)
         outer.addLayout(bottom)
+        self._width_fitted = False
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        if not self._width_fitted:          # the first show only: the
+            self._width_fitted = True       # user's own resize is kept
+            self._fit_width()
+
+    def _fit_width(self) -> None:
+        """Open wide enough for the whole content — no sideways scroll bar,
+        no field cut off at the right (user 2026-12-21: Windows cut the 3DCT
+        同時操作画面数 box's right edge; both OSes opened with a horizontal
+        scroll bar) — but never wider than the screen."""
+        try:
+            sc = self._scroll
+            c = sc.widget()
+            c.adjustSize()
+            need = max(c.sizeHint().width(), c.minimumSizeHint().width())
+            need += 2 * sc.frameWidth()
+            need += sc.verticalScrollBar().sizeHint().width()
+            m = self.layout().contentsMargins()
+            need += m.left() + m.right()
+            a = self._screen_rect()
+            if a is not None:
+                need = min(need, int(a.width() * 0.95))
+            if need > self.width():
+                g = self.geometry()
+                self.resize(need, self.height())
+                if a is not None:           # same centre, on the screen
+                    x = g.x() - (need - g.width()) // 2
+                    x = min(x, a.right() - need)
+                    self.move(max(a.left(), x), self.y())
+        except Exception:                                # noqa: BLE001
+            import traceback
+            traceback.print_exc()
+
+    def _screen_rect(self):
+        """The room on the screen the dialog opens on (QRect) or None."""
+        scr = None
+        par = self.parentWidget()
+        if par is not None and par.screen() is not None:
+            scr = par.screen()
+        if scr is None:
+            from PyQt6.QtGui import QGuiApplication
+            scr = QGuiApplication.primaryScreen()
+        return scr.availableGeometry() if scr is not None else None
 
     def _on_ct_count_changed(self, val: int) -> None:
         """Confirm before enabling multiple live CT panes — the memory/GPU load
