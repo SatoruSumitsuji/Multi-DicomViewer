@@ -12,6 +12,10 @@ it too.
   right-click (a double-click event) does the same
 * held → a left-click on an item runs it and ends the hold
 * held → the pointer leaving / the grid turned off ends the hold
+* after the click (left or right) that ended the hold the items do NOT
+  flash up again: they stay hidden until the pointer moves on (a jitter
+  of a few px does not count), then show after 起動時間 as usual
+  (user 2026-12-22); a plain click (no hold) still re-arms as before
 * the corner hint says how to let it go while held
 
 Synthetic frame; fake HOME; no real dialogs or menus.
@@ -87,6 +91,42 @@ def right_click(x=W / 2, y=H / 2):
     mouse(QEvent.Type.MouseButtonRelease, Qt.MouseButton.RightButton, x, y)
 
 
+def move_to(x, y):
+    ev = QMouseEvent(QEvent.Type.MouseMove, QPointF(x, y), QPointF(x, y),
+                     Qt.MouseButton.NoButton, Qt.MouseButton.NoButton,
+                     Qt.KeyboardModifier.NoModifier)
+    c.mouseMoveEvent(ev)
+
+
+def quiet_after_hold(label, x, y):
+    """The hold was just ended by a click at (x, y): no flash of the items
+    until the pointer moves on, then the usual 起動時間 reveal."""
+    check(f"{label}: no 起動時間 timer right after",
+          not c._grid_hover_timer.isActive())
+    pump(450)                                 # > 起動時間 (200 ms)
+    check(f"{label}: the items do not show again at rest",
+          not g.show_overlay)
+    move_to(x, y)                             # a repeated move, same spot
+    move_to(x + 3, y - 2)                     # jitter
+    pump(450)
+    check(f"{label}: a move event at the spot / a jitter does not bring "
+          "them back", not g.show_overlay
+          and not c._grid_hover_timer.isActive())
+    move_to(x + 25, y + 25)                   # moved on
+    check(f"{label}: moving on re-arms 起動時間",
+          c._grid_hover_timer.isActive())
+    # (表示時間 is 200 ms here, so catch the reveal as it happens)
+    shown = False
+    end = time.time() + 1.5
+    while time.time() < end and not shown:
+        app.processEvents()
+        shown = g.show_overlay
+        time.sleep(0.005)
+    check(f"{label}: then they show at rest as usual", shown)
+    c._grid_display_timer.stop()
+    c._grid.show_overlay = False
+
+
 def reveal():
     c._grid.show_overlay = False
     c._grid_hover_show()
@@ -129,9 +169,7 @@ right_click()
 check("held → right-click lets it go (hidden, no menu)",
       not g.pinned and not g.show_overlay and len(menus) == 1,
       (g.pinned, g.show_overlay, menus))
-check("let go → it returns after the next 起動時間 of rest",
-      c._grid_hover_timer.isActive())
-c._grid_hover_timer.stop()
+quiet_after_hold("let go by a right-click", W / 2, H / 2)
 seen = []
 reveal()
 mg_mod.t = lambda s, **kw: (seen.append(s), _orig_t(s, **kw))[1]
@@ -147,6 +185,7 @@ mouse(QEvent.Type.MouseButtonDblClick, Qt.MouseButton.RightButton, W / 2, H / 2)
 mouse(QEvent.Type.MouseButtonRelease, Qt.MouseButton.RightButton, W / 2, H / 2)
 check("held → a quick second right-click (double-click) lets it go",
       not g.pinned and not g.show_overlay and len(menus) == 1)
+quiet_after_hold("let go by a quick second right-click", W / 2, H / 2)
 
 # ---- held: clicking an item runs it and ends the hold -----------------------
 reveal()
@@ -159,8 +198,18 @@ mouse(QEvent.Type.MouseButtonPress, Qt.MouseButton.LeftButton, x, y)
 mouse(QEvent.Type.MouseButtonRelease, Qt.MouseButton.LeftButton, x, y)
 check("held → clicking an item runs it",
       dispatched == ["next_frame"], dispatched)
-check("held → clicking an item ends the hold (hidden, returns after rest)",
-      not g.pinned and not g.show_overlay and c._grid_hover_timer.isActive())
+check("held → clicking an item ends the hold (hidden)",
+      not g.pinned and not g.show_overlay)
+quiet_after_hold("item clicked while held", x, y)
+
+# a plain click (no hold) re-arms 起動時間 at once, as before
+reveal()
+dispatched.clear()
+mouse(QEvent.Type.MouseButtonPress, Qt.MouseButton.LeftButton, x, y)
+mouse(QEvent.Type.MouseButtonRelease, Qt.MouseButton.LeftButton, x, y)
+check("no hold → clicking an item runs it and re-arms 起動時間 as before",
+      dispatched == ["next_frame"] and not g.show_overlay
+      and c._grid_hover_timer.isActive(), dispatched)
 c._grid_hover_timer.stop()
 
 # ---- held: leaving the image / grid off ends it -----------------------------
