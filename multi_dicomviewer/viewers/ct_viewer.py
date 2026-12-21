@@ -1410,7 +1410,8 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
             self._cross = False
             self._meas_drag = False
             return
-        # LADos / LCXos / Graft: a right-click on the mark → delete
+        # LMend (its circle or text) / Graft / the AoRoute + : a right-click
+        # on the mark → its menu (削除 / 非表示)
         if (e.button() == Qt.MouseButton.RightButton
                 and not (e.modifiers() & Qt.KeyboardModifier.AltModifier)
                 and hasattr(o, "_coro_lm_hit")):

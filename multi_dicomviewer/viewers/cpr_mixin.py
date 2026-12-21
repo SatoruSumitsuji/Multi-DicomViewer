@@ -7979,31 +7979,99 @@ class CPRMixin:
                         (float(x), float(y))))
         return out
 
-    def _coro_lm_hit(self, which, sx, sy):
-        """(kind, index) of the ostium / Graft mark under the cursor."""
-        best = None
-        for k, i, _l, _c, (x, y) in self._coro_lm_mark_pts(which):
+    #: the LMend label: this much (px) round its text still takes the click
+    _LM_LABEL_PAD_PX = 3.0
+    #: the AoRoute + : this close (px, either way) to its centre
+    _AO_HIT_PX = 12.0
+
+    def _coro_lm_label_box(self, which, qx, qy, label):
+        """(x0, y0, x1, y1) in Qt px: the box of a mark's label (LMend) as
+        each viewer draws it, the mark at (qx, qy) — VTK a bold billboard
+        text of _rfs(13) px centred (22, 12) display px up-right of the
+        mark; pygfx bold _rfs(11) pt above-right of it."""
+        from PyQt6.QtGui import QFont, QFontMetricsF
+        f = QFont()
+        f.setBold(True)
+        if hasattr(self, "_world_to_qt"):                # VTK
             try:
-                if hasattr(self, "_world_to_qt"):
-                    qx, qy = self._world_to_qt(which, x, y)
-                else:
-                    qx, qy = self._world_to_screen(which, x, y)
+                dpr = float(self.pane[which].canvas.devicePixelRatioF())
+            except Exception:                            # noqa: BLE001
+                dpr = 1.0
+            f.setPixelSize(max(1, int(self._rfs(13))))
+            fm = QFontMetricsF(f)
+            w, h = fm.horizontalAdvance(label), fm.height()
+            cx, cy = qx + 22.0 / dpr, qy - 12.0 / dpr
+            return (cx - w / 2.0, cy - h / 2.0, cx + w / 2.0, cy + h / 2.0)
+        f.setPointSize(max(1, int(self._rfs(11))))       # pygfx
+        fm = QFontMetricsF(f)
+        w, h = fm.horizontalAdvance(label) + 4.0, fm.height()
+        return (qx + 8.0, qy - 8.0 - h, qx + 8.0 + w, qy - 8.0)
+
+    def _coro_lm_hit(self, which, sx, sy):
+        """(kind, index) of the mark under the cursor: an ostium (its circle
+        or its label — user 2026-12-21: the 「LMend」 text too), a Graft ×,
+        or ("AoRoute", 0) — the green + of the AoRoute点 (user 2026-12-21).
+        None while a line is being clicked (its right-click confirms it)."""
+        try:
+            if self._coro_click_busy() in ("draw", "draft"):
+                return None
+        except Exception:                                # noqa: BLE001
+            pass
+
+        def to_qt(x, y):
+            if hasattr(self, "_world_to_qt"):
+                return self._world_to_qt(which, x, y)
+            return self._world_to_screen(which, x, y)
+        best = None
+        pad = self._LM_LABEL_PAD_PX
+        for k, i, lab, _c, (x, y) in self._coro_lm_mark_pts(which):
+            try:
+                qx, qy = to_qt(x, y)
             except Exception:                            # noqa: BLE001
                 continue
             dd = float(np.hypot(qx - sx, qy - sy))
-            if dd <= self._LM_HIT_PX and (best is None or dd < best[0]):
+            if dd > self._LM_HIT_PX and lab:
+                try:
+                    x0, y0, x1, y1 = self._coro_lm_label_box(which, qx, qy,
+                                                             lab)
+                except Exception:                        # noqa: BLE001
+                    continue
+                if not (x0 - pad <= sx <= x1 + pad
+                        and y0 - pad <= sy <= y1 + pad):
+                    continue
+                dd = self._LM_HIT_PX                     # (after a mark)
+            elif dd > self._LM_HIT_PX:
+                continue
+            if best is None or dd < best[0]:
                 best = (dd, (k, i))
+        try:
+            pt = self._coro_ao_mark_pt(which)
+            if pt is not None:
+                qx, qy = to_qt(pt[0], pt[1])
+                if (abs(qx - sx) <= self._AO_HIT_PX
+                        and abs(qy - sy) <= self._AO_HIT_PX):
+                    dd = float(np.hypot(qx - sx, qy - sy))
+                    if best is None or dd < best[0]:
+                        best = (dd, ("AoRoute", 0))
+        except Exception:                                # noqa: BLE001
+            pass
         return None if best is None else best[1]
 
     def _coro_lm_menu(self, which, hit, sx, sy) -> None:
-        """Right-click on an ostium / Graft mark: 「削除」「非表示」."""
+        """Right-click on an ostium / Graft mark: 「削除」「非表示」; on the
+        AoRoute + : 「AoRoute を非表示」 (shown again from the AoRoute
+        button's right-click, or when set again)."""
         from PyQt6.QtCore import QPoint
         from PyQt6.QtWidgets import QMenu
         kind, _i = hit
         menu = QMenu(self)
-        nm = self._LM_LABEL[kind] if kind != "Graft" else t("Graft ×")
-        a_del = menu.addAction(t("{m} を削除", m=nm))
-        a_hide = menu.addAction(t("{m} を非表示", m=nm))
+        if kind == "AoRoute":
+            a_del = None
+            a_hide = menu.addAction(t("{m} を非表示", m="AoRoute"))
+        else:
+            nm = self._LM_LABEL[kind] if kind != "Graft" else t("Graft ×")
+            a_del = menu.addAction(t("{m} を削除", m=nm))
+            a_hide = menu.addAction(t("{m} を非表示", m=nm))
         try:
             pos = self.pane[which].canvas.mapToGlobal(QPoint(int(sx), int(sy)))
         except Exception:                                # noqa: BLE001
@@ -8012,10 +8080,15 @@ class CPRMixin:
         chosen = menu.exec(pos)
         if hasattr(self, "_reset_pointer_state"):
             self._reset_pointer_state()
-        if chosen is a_del:
+        if chosen is None:
+            return
+        if a_del is not None and chosen is a_del:
             self._coro_lm_delete(hit)
         elif chosen is a_hide:
-            self._coro_lm_hide_mark(hit)
+            if kind == "AoRoute":
+                self._coro_lm_set_hidden("AoRoute", True)
+            else:
+                self._coro_lm_hide_mark(hit)
 
     def _coro_lm_delete(self, hit) -> None:
         kind, i = hit

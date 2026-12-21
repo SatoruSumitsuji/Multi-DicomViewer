@@ -3950,7 +3950,8 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                 and self._coro_ao_pick_click(key, x, y)):
             self._reset_pointer_state()
             return
-        # LADos / LCXos / Graft: a right-click on the mark → delete
+        # LMend (its circle or text) / Graft / the AoRoute + : a right-click
+        # on the mark → its menu (削除 / 非表示)
         if (self._drag_btn == 2 and "Alt" not in (ev.get("modifiers") or ())
                 and self._coro_lm_hit(key, x, y) is not None):
             _h = self._coro_lm_hit(key, x, y)

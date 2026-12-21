@@ -6,10 +6,18 @@
 that starts on the frame — or on a separator — moves the open menu, the
 cursor showing the move arrows there. The items work as before, and the
 menu stays open after the drag (its release is not passed on, which would
-close it)."""
+close it).
+
+The move arrows are an application override cursor, on only while the
+cursor is on the frame (user 2026-12-21: they stayed on over the image and
+the items now and then): the open menu holds the mouse, so a cursor set on
+the menu window itself was not put back once the mouse left the menu from
+its frame (Windows) — the override is set and removed on the screen at
+once, wherever the mouse is."""
 from __future__ import annotations
 
 from PyQt6.QtCore import QEvent, QObject, Qt
+from PyQt6.QtWidgets import QApplication
 
 #: the frame (px) round the items that grabs the menu
 FRAME_PX = 8
@@ -20,6 +28,21 @@ class _MenuDrag(QObject):
         super().__init__(menu)
         self._menu = menu
         self._off = None             # cursor − menu top-left while dragging
+        self._arrows = False         # the move-arrows override is on
+
+    def _set_arrows(self, on: bool) -> None:
+        """The move arrows on (the frame) / off (anywhere else)."""
+        on = bool(on)
+        if on == self._arrows:
+            return
+        try:
+            if on:
+                QApplication.setOverrideCursor(Qt.CursorShape.SizeAllCursor)
+            else:
+                QApplication.restoreOverrideCursor()
+            self._arrows = on
+        except Exception:                              # noqa: BLE001
+            pass
 
     def _on_frame(self, pos) -> bool:
         m = self._menu
@@ -40,16 +63,18 @@ class _MenuDrag(QObject):
             if self._off is not None:
                 self._menu.move(ev.globalPosition().toPoint() - self._off)
                 return True
-            if self._on_frame(ev.position().toPoint()):
-                self._menu.setCursor(Qt.CursorShape.SizeAllCursor)
-            else:
-                self._menu.unsetCursor()
+            self._set_arrows(self._on_frame(ev.position().toPoint()))
         elif et == QEvent.Type.MouseButtonRelease:
             if self._off is not None:
                 self._off = None
+                self._set_arrows(self._on_frame(ev.position().toPoint()))
                 return True          # (a release off the items closes it)
-        elif et == QEvent.Type.Hide:
+        elif et == QEvent.Type.Leave:
+            if self._off is None:
+                self._set_arrows(False)          # (a submenu, the image)
+        elif et in (QEvent.Type.Hide, QEvent.Type.Close):
             self._off = None
+            self._set_arrows(False)
         return False
 
 
