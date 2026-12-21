@@ -7,9 +7,9 @@ neither end the user is guided; then AutoTrack or ManualTrack:
   shown; confirmed with SaveNext / the right-click;
 - a first-point (proximal) add: the line keeps its first → last order and,
   once saved, is connected again (its parent let go);
-- AutoTrack: the band (3 mm lumen points on the confirm), the AutoTrack
-  button lit; a point within 2.5 mm of ANOTHER line taken back — the line
-  itself left out of that check (its points passed as skip);
+- AutoTrack (user 2026-12-21): Auto-Track from that end — exactly the
+  short axis' 「Auto-Track 開始」 (from the first point: from_start; the
+  last: guided); stopped → AutoTrack goes on from the corrected end;
 - the short axis closed between the menu and the button → cancelled.
 
 Plus: the CPR line's menu is moved by dragging its frame (menu_drag), and
@@ -272,7 +272,59 @@ check("… saved (SaveEdit), then connected AGAIN from its new first point",
       saves and ("reconnect", [-4.0, 20.0, 15.0]) in Shell.calls,
       (saves, Shell.calls))
 
-# ---- AutoTrack: the band, the 2.5 mm rule (the line itself left out) --------
+# ---- AutoTrack (user 2026-12-21): Auto-Track from that end — exactly the
+# short axis' 「Auto-Track 開始」 (no band, no draft) ---------------------------
+AT = []
+_real_at = v._cpr_autotrack
+
+
+def _fake_at(which, mi, guided=False, from_start=False):
+    AT.append({"which": which, "mi": mi, "guided": guided,
+               "from_start": from_start, "at": v._cpr_at_ctrl()})
+    return None
+
+
+v._cpr_autotrack = _fake_at
+v._coro_work_on = lambda: True
+for end, last in (("distal", True), ("proximal", False)):
+    v._draft = None
+    if v._cpr is not None:
+        v._exit_cpr(keep_view=True)
+    src, mi, m = open_line(line)
+    v._cpr_bar_ctrl_end(last)
+    app.processEvents()
+    menu_end_add()
+    AT.clear()
+    v._cpr_pt_btn.click()                        # AutoTrack
+    app.processEvents()
+    want = ({"guided": True, "from_start": False} if last
+            else {"guided": False, "from_start": True})
+    check(f"AutoTrack at the {end} end: Auto-Track from it, as the short "
+          "axis' 「Auto-Track 開始」", len(AT) == 1
+          and AT[0]["which"] == src and AT[0]["mi"] == mi
+          and AT[0]["guided"] == want["guided"]
+          and AT[0]["from_start"] == want["from_start"]
+          and AT[0]["at"] == (len(line) - 1 if last else 0), AT)
+    check("… no band / draft, the choice gone", v._draft is None
+          and not v._end_add_picking()
+          and getattr(v, "_seed_state", None) is None)
+
+# stopped (the stop section shown, its centre to be set): AutoTrack goes on
+v._cpr_at_pending = {"which": src, "mi": mi, "keep": None}
+v._coronary_sync_ui()
+check("stopped: AutoTrack usable (to go on)", v._cpr_pt_btn.isEnabled())
+AT.clear()
+v._cpr_pt_btn.click()
+app.processEvents()
+check("… pressed: Auto-Track on from the corrected end (guided)",
+      len(AT) == 1 and AT[0]["guided"] is True, AT)
+v._cpr_at_pending = None
+v._coronary_sync_ui()
+check("… not stopped: AutoTrack not offered while the line is open",
+      not v._cpr_pt_btn.isEnabled())
+
+# Auto-Track cannot run (not CoronaryTreeモード) → told, nothing run
+v._coro_work_on = lambda: False
 v._draft = None
 if v._cpr is not None:
     v._exit_cpr(keep_view=True)
@@ -280,36 +332,13 @@ src, mi, m = open_line(line)
 v._cpr_bar_ctrl_end(True)
 app.processEvents()
 menu_end_add()
-v._cpr_pt_btn.click()                            # AutoTrack
+AT.clear()
+v._cpr_pt_btn.click()
 app.processEvents()
-d = v._draft
-check("AutoTrack: open for adding with the band; AutoTrack lit, "
-      "ManualTrack not", isinstance(d, dict)
-      and d.get("_end_add_how") == "auto"
-      and d.get("_band_n0") == len(line) and v._cpr_pt_btn.isChecked()
-      and not v._cpr_draw_btn.isChecked()
-      and getattr(v, "_seed_state", None) is None,
-      d and (d.get("_end_add_how"), d.get("_band_n0")))
-Shell.calls.clear()
-P = np.array([33.0, 20.0, 15.0])                 # 1 mm beyond its own end
-d["pts3d"].append(P)
-d["pts"].append(v._world3d_to_out(d["pane"], P))
-v._track_point_check(d)
-check("… a point just beyond its own end kept (the line left out: "
-      "its points passed as skip)", len(d["pts3d"]) == len(line) + 1
-      and ("near", len(line)) in Shell.calls, Shell.calls)
-P = np.array([38.0, 23.0, 15.0])                 # 1 mm from another line
-d["pts3d"].append(P)
-d["pts"].append(v._world3d_to_out(d["pane"], P))
-v._track_point_check(d)
-check("… a point 1 mm from ANOTHER line taken back (2.5 mm)",
-      len(d["pts3d"]) == len(line) + 1 and len(d["pts"]) == len(line) + 1)
-check("… the view free with a point added (the band; 12-20)",
-      not v._seed_view_locked() and d.get("_band_n0") is not None)
-v._cpr_pt_btn.click()                            # AutoTrack again: confirmed
-for _ in range(5):
-    app.processEvents()
-check("AutoTrack again: confirmed", v._draft is None)
+check("Auto-Track not possible: nothing run, no draft", not AT
+      and v._draft is None and not v._end_add_picking(), AT)
+v._cpr_autotrack = _real_at
+del v._coro_work_on
 
 # ---- the short axis closed between the menu and the button → cancelled ------
 v._draft = None

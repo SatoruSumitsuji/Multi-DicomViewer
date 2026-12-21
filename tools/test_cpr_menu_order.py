@@ -15,9 +15,11 @@ its frame; a plain polyline's menu unchanged. VTK CTViewer (pygfx without VTK); 
 no dialogs.
 
 途中点の追加 on the edit-point menu too (user 2026-12-20).
-「番号を表示」 (✓) last in both menus (user 2026-12-21): the number by a CPR
-line's first point hidden / shown for every CPR line, remembered; a plain
-polyline keeps its number.
+「この血管名」 / 「全血管名」 (✓) then 「CPRのPolyline番号」 (✓) last in both
+menus (user 2026-12-21): the vessel's name of the line being edited / of
+every line shown / hidden; the Measure polyline's number by a CPR line's
+first point hidden by default (it was taken for the vessel name), shown /
+hidden for every CPR line, remembered; a plain polyline keeps its number.
 
     python tools/test_cpr_menu_order.py
 """
@@ -189,10 +191,14 @@ check("a plain polyline: 点の追加 first, トレース再開 kept, 削除",
       lab and lab[0] == t("Add point") and RES in lab
       and lab[-1] == t("Delete") and DIST not in lab, lab)
 check("… not made draggable", not drag[-1])
-check("… no 番号を表示 there", t("番号を表示") not in lab, lab)
+check("… no CPRのPolyline番号 / この血管名 / 全血管名 there",
+      t("CPRのPolyline番号") not in lab and t("この血管名") not in lab
+      and t("全血管名") not in lab, lab)
 
-# 番号を表示 (user 2026-12-21)
-NUM = t("番号を表示")
+# 血管名 / CPRのPolyline番号 (user 2026-12-21)
+NUM, NAME, ALLN = t("CPRのPolyline番号"), t("この血管名"), t("全血管名")
+v._coro_edit_vid = "lad"                         # a tree vessel being edited
+v._coro_names = set()
 got_lab = {}
 _rb = v._rebuild_labels if hasattr(v, "_rebuild_labels") else None
 if _rb is not None:
@@ -210,15 +216,17 @@ def nums():
 
 v._outline_right(src, mi, float(mid[0]), float(mid[1]))
 lab = seen[-1]
-check("番号を表示: last in the outline menu, after a separator",
-      lab[-2:] == ["—", NUM], lab)
+check("この血管名 / 全血管名 right above CPRのPolyline番号, last in the "
+      "outline menu, after a separator", lab[-4:] == ["—", NAME, ALLN, NUM],
+      lab)
 k = len(m["pts"]) - 1
 v._handle_right(src, (mi, k), *v._cpr_screen_xy(src, m["pts"][k]))
-check("… and in the edit-point menu", seen[-1][-2:] == ["—", NUM],
-      seen[-1])
+check("… and in the edit-point menu",
+      seen[-1][-4:] == ["—", NAME, ALLN, NUM], seen[-1])
 n0 = nums()
-check("shown at first: the CPR line's number drawn",
-      v._cpr_num_shown() and (n0 is None or str(m["id"]) in n0), n0)
+check("hidden at first: the CPR line's polyline number not drawn",
+      not v._cpr_num_shown() and (n0 is None or str(m["id"]) not in n0), n0)
+check("… the plain polyline's number kept", n0 is None or "99" in n0, n0)
 
 
 def choose(label, checked_out):
@@ -237,21 +245,134 @@ choose(NUM, st0)
 v._outline_right(src, mi, float(mid[0]), float(mid[1]))
 QMenu.exec = grab
 n1 = nums()
-check("chosen (was ✓): numbers hidden", st0 == [True]
-      and not v._cpr_num_shown() and v._cpr_num_hidden_for(m), st0)
-check("… the CPR line's number not drawn, the plain polyline's kept",
-      n1 is None or (str(m["id"]) not in n1 and "99" in n1), n1)
-check("… remembered", settings.load_ui_state("cpr_line_number_shown",
-                                             True) is False)
+check("chosen (was off): polyline numbers shown", st0 == [False]
+      and v._cpr_num_shown() and not v._cpr_num_hidden_for(m), st0)
+check("… the CPR line's number drawn",
+      n1 is None or (str(m["id"]) in n1 and "99" in n1), n1)
+check("… remembered", settings.load_ui_state("cpr_polyline_number_shown",
+                                             False) is True)
+v._cpr_num_on = None                             # a new session
+check("… remembered as shown", v._cpr_num_shown())
 st1 = []
 choose(NUM, st1)
 v._handle_right(src, (mi, k), *v._cpr_screen_xy(src, m["pts"][k]))
 QMenu.exec = grab
 n2 = nums()
-check("chosen again (✓ off): numbers shown again", st1 == [False]
-      and v._cpr_num_shown() and (n2 is None or str(m["id"]) in n2), st1)
-v._cpr_num_on = None                             # a new session
-check("… remembered as shown", v._cpr_num_shown())
+check("chosen again (✓ on): hidden again", st1 == [True]
+      and not v._cpr_num_shown() and (n2 is None or str(m["id"]) not in n2),
+      st1)
+
+# 血管名: the vessel's name of the line being edited (open in the short
+# axis again)
+v._cpr_apply_saved([list(q) for q in line], None, {}, keep_view=True)
+app.processEvents()
+src, mi = v._cpr["src"], v._cpr["src_mi"]
+m = v._measures[src][mi]
+m["_cpr_src"] = True
+p0 = np.asarray(v._cpr_screen_xy(src, m["pts"][1]), float)
+p1 = np.asarray(v._cpr_screen_xy(src, m["pts"][2]), float)
+mid = 0.5 * (p0 + p1)
+k = len(m["pts"]) - 1
+v._coro_edit_vid = "lad"                         # (cleared by the reopen)
+
+
+class _TW:
+    def vessel_name(self, vid):
+        return {"lad": "LAD"}.get(vid, "")
+
+
+v._coro_tree_win = lambda: _TW()
+redrawn = []
+_rg = v._redraw_geom
+v._redraw_geom = lambda k, _o=_rg: (redrawn.append(k), _o(k))
+st2 = []
+choose(NAME, st2)
+v._outline_right(src, mi, float(mid[0]), float(mid[1]))
+QMenu.exec = grab
+check("血管名 chosen (was off): the vessel's name shown", st2 == [False]
+      and "lad" in v._coro_names and set(redrawn) >= {"A", "B"},
+      (st2, v._coro_names, redrawn))
+
+
+def drawn(n, want):
+    """*want*(labels) on the VTK viewer's labels (the Mac viewer paints
+    them: _cpr_label_text checked there)."""
+    if _rb is None:
+        return n is None
+    return n is not None and want(n)
+
+
+n3 = nums()
+check("… drawn by the edited line (its tree line is hidden while edited), "
+      "no polyline number", v._cpr_label_text(m) == "LAD"
+      and drawn(n3, lambda n: "LAD" in n and str(m["id"]) not in n), n3)
+v._cpr_num_set(True)
+n4 = nums()
+both = f"{m['id']}  LAD"
+check("… with CPRのPolyline番号 too: number and name side by side",
+      v._cpr_label_text(m) == both and drawn(n4, lambda n: both in n), n4)
+v._cpr_num_set(False)
+check("… CPRのPolyline番号 untouched", not v._cpr_num_shown())
+st3 = []
+choose(NAME, st3)
+v._handle_right(src, (mi, k), *v._cpr_screen_xy(src, m["pts"][k]))
+QMenu.exec = grab
+check("血管名 chosen again (✓ on): hidden", st3 == [True]
+      and "lad" not in v._coro_names, (st3, v._coro_names))
+n5 = nums()
+check("… no name drawn", v._cpr_label_text(m) is None
+      and drawn(n5, lambda n: not any("LAD" in s for s in n)), n5)
+
+# 全血管名: every line's name (the tree lines drawn + the one edited)
+_ov = v._coro_overlay
+v._coro_overlay = [{"vid": "lcx", "points": [], "name": "LCX"},
+                   {"vid": "rca", "points": [], "name": "RCA"}]
+st4 = []
+choose(ALLN, st4)
+v._outline_right(src, mi, float(mid[0]), float(mid[1]))
+QMenu.exec = grab
+check("全血管名 chosen (was off): every line's name shown, the edited one "
+      "too", st4 == [False] and v._coro_names == {"lad", "lcx", "rca"}
+      and v._cpr_label_text(m) == "LAD", (st4, v._coro_names))
+seen.clear()
+v._outline_right(src, mi, float(mid[0]), float(mid[1]))
+st5 = []
+
+
+def ex_chk(self, *a, **k):
+    for x in self.actions():
+        if x.text() in (NAME, ALLN):
+            st5.append((x.text(), x.isChecked()))
+    return None
+
+
+QMenu.exec = ex_chk
+v._outline_right(src, mi, float(mid[0]), float(mid[1]))
+check("… both ✓ then", st5 == [(NAME, True), (ALLN, True)], st5)
+st6 = []
+choose(ALLN, st6)
+v._handle_right(src, (mi, k), *v._cpr_screen_xy(src, m["pts"][k]))
+QMenu.exec = grab
+check("全血管名 again (✓ on): all hidden", st6 == [True]
+      and v._coro_names == set() and v._cpr_label_text(m) is None,
+      (st6, v._coro_names))
+v._coro_overlay = _ov
+v._redraw_geom = _rg
+v._coro_edit_vid = ""                            # not a tree vessel
+en = []
+
+
+def ex_en(self, *a, **k):
+    for x in self.actions():
+        if x.text() == NAME:
+            en.append(x.isEnabled())
+    return None
+
+
+QMenu.exec = ex_en
+v._outline_right(src, mi, float(mid[0]), float(mid[1]))
+check("血管名 greyed on a line that is not a Coronary Tree vessel",
+      en == [False], en)
 QMenu.exec = orig_exec
 
 for f in ("ct_viewer.py", "ct_viewer_pygfx.py"):

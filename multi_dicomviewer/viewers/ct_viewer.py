@@ -13315,8 +13315,10 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
                         off_pts.append(q)
                     else:
                         handles.append(q)
-                if not self._cpr_num_hidden_for(m):   # 番号を表示 (12-21)
-                    labels.append((str(m["id"]), self._anchor(m)))
+            # the number (CPRのPolyline番号) / the edited line's 血管名 (12-21)
+            _lt = self._cpr_label_text(m, is_valve or cpr_idle)
+            if _lt:
+                labels.append((_lt, self._anchor(m)))
             if m["type"] in ("ellipse", "polygon") and not is_valve:
                 maj, mnr, _, _ = self._major_minor(m)
                 # Long/short-diameter lines wear the polygon-vertex colour

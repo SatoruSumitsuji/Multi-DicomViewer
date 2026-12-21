@@ -2665,14 +2665,16 @@ class _Overlay(QWidget):
                     and edit_vi is not None and 0 <= edit_vi < len(m["pts"])):
                 dots([m["pts"][edit_vi]], QColor(59, 219, 90), 7.0)  # green
             # numeric id label at the anchor (hidden for a deselected CPR line
-            # / a CPR line with 番号を表示 off — user 2026-12-21)
-            if not cpr_idle and not v._cpr_num_hidden_for(m):
+            # / a CPR line with CPRのPolyline番号 off) + the edited line's
+            # 血管名 — user 2026-12-21
+            _lt = v._cpr_label_text(m, cpr_idle)
+            if _lt:
                 p.setPen(QColor(255, 217, 0))
                 fb = QFont("monospace", v._rfs(TAG_FONT_PT_DEFAULT))
                 fb.setBold(True)
                 p.setFont(fb)
                 ax, ay = v._world_to_screen(key, *v._anchor(m))
-                p.drawText(QPointF(ax + 6, ay - 6), str(m["id"]))
+                p.drawText(QPointF(ax + 6, ay - 6), _lt)
 
         # CPR: mark the CURRENT edit (control) point GREEN on the MAP pane so it's
         # clear which point the short-axis shows. Only when the section sits ON a
@@ -11079,7 +11081,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
     def _coronary_menu(self, which, vid, sx, sy):
         """Deferred menu (out of the pointer handler) on a coronary line —
         Windows parity: on the VR pane 「ここにターゲット設定」/「この血管を非表示」;
-        on an MPR pane the short CPR-line menu (編集 (Edit) / 名前を表示)."""
+        on an MPR pane the short CPR-line menu (編集 (Edit) / この血管名 / 全血管名)."""
         if self._vr_on.get(which):
             self._vr_vessel_menu(which, vid, sx, sy)
             return

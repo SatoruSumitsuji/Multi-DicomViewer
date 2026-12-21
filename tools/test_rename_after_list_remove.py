@@ -200,4 +200,7 @@ rename(w, "n", "D1")
 check("unsaved line keeps the new name", tr.vessels["n"].name == "D1")
 
 print("\nALL PASS" if not fails else f"\n{len(fails)} FAILED: {fails}")
-sys.exit(1 if fails else 0)
+sys.stdout.flush()
+# os._exit: the Qt windows torn down at interpreter exit crashed now and
+# then (segfault AFTER "ALL PASS" — the full suite counted it a failure)
+os._exit(1 if fails else 0)

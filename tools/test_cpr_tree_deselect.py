@@ -1,5 +1,5 @@
 """CPR line right-click ▸ 選択を解除 (Deselect): a click on a Coronary Tree line
-selects it (orange); the short menu (編集 / 名前を表示) now also offers
+selects it (orange); the short menu (編集 / この血管名 / 全血管名) now also offers
 選択を解除 under them, which clears the tree selection so the orange highlight
 goes. Shared CPRMixin menu → both viewers. Fake menu (nothing pops up).
 """
@@ -97,9 +97,9 @@ h = Host()
 FakeMenu.pick = None
 h._cpr_tree_menu("B", 3, 4, None, "v7")
 texts = [a.text for a in FakeMenu.seen[-1]]
-check("menu: 編集 / 名前を表示 / 選択を解除 (in that order)",
-      texts == [t("編集 (Edit)"), t("名前を表示"), t("選択を解除 (Deselect)")],
-      str(texts))
+check("menu: 編集 / この血管名 / 全血管名 / 選択を解除 (in that order)",
+      texts == [t("編集 (Edit)"), t("この血管名"), t("全血管名"),
+                t("選択を解除 (Deselect)")], str(texts))
 check("選択を解除 enabled while a line is selected (orange)",
       FakeMenu.seen[-1][-1].enabled)
 FakeMenu.pick = t("選択を解除 (Deselect)")

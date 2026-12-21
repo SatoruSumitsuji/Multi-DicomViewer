@@ -1,7 +1,7 @@
 """CPR line right-click on the Coronary Tree lines + Coronary Tree tab tweaks.
 
 * Every tree CPR line (overlay line, or a CPR line of this session that is not
-  the one being edited) gets the SAME short menu — 編集 (Edit) / 名前を表示 —
+  the one being edited) gets the SAME short menu — 編集 (Edit) / この血管名 / 全血管名 —
   with Measure on or off; 編集 opens the full edit menu (a tree vessel is
   resumed first). The line being edited and ordinary measures keep their menus.
 * The edit menu: no Auto-Trace / lumen snap; no Hide on CPR lines; Save split
@@ -78,6 +78,12 @@ class FakeAct:
 
     def setToolTip(self, _s):
         pass
+
+    def setCheckable(self, _b):          # (この血管名 / 全血管名, 12-21)
+        pass
+
+    def setChecked(self, b):
+        self.checked = bool(b)
 
     def setData(self, _d):               # (途中点の追加 on a point, 12-20)
         pass
@@ -232,11 +238,21 @@ h = Host()
 FakeMenu.seen, FakeMenu.pick = [], None
 h._cpr_tree_menu("B", 3, 4, None, "v7")
 items = FakeMenu.seen[-1]
-check("short menu = 編集 + 名前を表示 (nothing else)",
-      items == [t("編集 (Edit)"), t("名前を表示")], f"{items}")
-FakeMenu.pick = t("名前を表示")
+NAMES = [t("この血管名"), t("全血管名")]
+check("short menu = 編集 + この血管名 / 全血管名 (nothing else)",
+      items == [t("編集 (Edit)")] + NAMES, f"{items}")
+FakeMenu.pick = t("この血管名")
 h._cpr_tree_menu("B", 3, 4, None, "v7")
-check("名前を表示 → name shown", h._coro_names == {"v7"})
+check("この血管名 → name shown", h._coro_names == {"v7"})
+h._coro_overlay = [{"vid": "v7"}, {"vid": "v8"}, {"vid": "v9"}]
+FakeMenu.pick = t("全血管名")
+h._cpr_tree_menu("B", 3, 4, None, "v7")
+check("全血管名 → every line's name shown",
+      h._coro_names == {"v7", "v8", "v9"}, h._coro_names)
+h._cpr_tree_menu("B", 3, 4, None, "v8")
+check("全血管名 again (all shown) → all hidden", h._coro_names == set(),
+      h._coro_names)
+h._coro_overlay = None
 FakeMenu.pick = t("編集 (Edit)")
 h._cpr_tree_menu("B", 3, 4, None, "v7")
 check("編集 on a tree vessel → resumed, then the full menu on the live line",
@@ -372,8 +388,9 @@ class MacHost(Host):
 mh = MacHost()
 FakeMenu.seen, FakeMenu.pick = [], None
 mh._coronary_menu("B", "v3", 1, 1)
-check("pygfx: MPR overlay line → 編集 / 名前を表示 only",
-      FakeMenu.seen[-1] == [t("編集 (Edit)"), t("名前を表示")], f"{FakeMenu.seen[-1]}")
+check("pygfx: MPR overlay line → 編集 / この血管名 / 全血管名 only",
+      FakeMenu.seen[-1] == [t("編集 (Edit)"), t("この血管名"), t("全血管名")],
+      f"{FakeMenu.seen[-1]}")
 mh._vr_on = {"A": True}
 mh._coronary_menu("A", "v3", 1, 1)
 check("pygfx: VR vessel → ここにターゲット設定 / 編集 / この血管を非表示 "

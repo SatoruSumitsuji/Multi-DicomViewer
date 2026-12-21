@@ -2600,6 +2600,16 @@ class CoronaryTreeWindow(SnapDock):
         else:
             self._tree_w.scrollTo(self._tree_w.indexFromItem(target))
 
+    def vessel_name(self, vid: str) -> str:
+        """*vid*'s vessel name ("" if unknown) — the active CT's first."""
+        uids = [self._active_uid] + [u for u in self._by_uid
+                                     if u != self._active_uid]
+        for uid in uids:
+            b = self._by_uid.get(uid)
+            if b is not None and vid in b["tree"].vessels:
+                return str(b["tree"].vessels[vid].name or "")
+        return ""
+
     def _bundle_uid(self, vid: str):
         """The CT bundle key owning *vid*, or None. Unlike _ct_of_vessel the
         key may be "" (a CT without a SeriesInstanceUID still has a bundle),

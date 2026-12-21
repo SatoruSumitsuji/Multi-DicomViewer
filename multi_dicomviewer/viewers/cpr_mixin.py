@@ -1377,27 +1377,31 @@ class CPRMixin:
                 out.append(pts)
         return out
 
-    # ---- CPR line right-click: 編集 / 名前を表示 first, then the edit menu -------
+    # ---- CPR line right-click: 編集 / 血管名 first, then the edit menu ---------
     # Every CPR line of the tree (the Coronary Tree overlay line, or a CPR line
     # of this session that is not the one being edited) gets the SAME short
-    # menu — 編集 (Edit) / 名前を表示・非表示 — whether Measure is on or off.
+    # menu — 編集 (Edit) / この血管名 / 全血管名 — whether Measure is on or off.
     # 編集 opens the full edit menu (_outline_right) on that line; a tree vessel
     # is resumed first (its short-axis rebuilt) so the menu acts on the live line.
     def _cpr_is_cpr_line(self, m) -> bool:
         return (m.get("type") == "polyline" and m.get("_lv") is None
                 and bool(m.get("_cpr_src") or m.get("_cpr_saved")))
 
-    # ---- 番号を表示 (user 2026-12-21): the number drawn by a selected CPR
-    # line's first point, shown / hidden from the line's right-click menu —
-    # for every CPR line, remembered between sessions.
+    # ---- CPRのPolyline番号 (user 2026-12-21): the Measure polyline's number
+    # drawn by a CPR line's first point — NOT the vessel's name, so hidden by
+    # default (it was taken for the name); shown / hidden from the line's
+    # right-click menu for every CPR line, remembered between sessions. The
+    # vessel's name (血管名) has its own toggle right above it.
+    _CPR_NUM_KEY = "cpr_polyline_number_shown"
+
     def _cpr_num_shown(self) -> bool:
         v = getattr(self, "_cpr_num_on", None)
         if v is None:
             try:
                 from multi_dicomviewer.core import settings as _st
-                v = bool(_st.load_ui_state("cpr_line_number_shown", True))
+                v = bool(_st.load_ui_state(self._CPR_NUM_KEY, False))
             except Exception:                            # noqa: BLE001
-                v = True
+                v = False
             self._cpr_num_on = v
         return bool(v)
 
@@ -1420,7 +1424,7 @@ class CPRMixin:
         self._cpr_num_on = bool(on)
         try:
             from multi_dicomviewer.core import settings as _st
-            _st.save_ui_state("cpr_line_number_shown", bool(on))
+            _st.save_ui_state(self._CPR_NUM_KEY, bool(on))
         except Exception:                                # noqa: BLE001
             pass
         for k in ("A", "B"):
@@ -1430,19 +1434,141 @@ class CPRMixin:
                 pass
 
     def _cpr_num_act(self, menu):
-        """「番号を表示」 (checkable) for a CPR line's menu — toggles the
-        numbers when chosen (its own signal: the menus' dispatch is not
+        """「CPRのPolyline番号」 (checkable) for a CPR line's menu — toggles
+        the numbers when chosen (its own signal: the menus' dispatch is not
         touched)."""
-        a = menu.addAction(t("番号を表示"))
+        a = menu.addAction(t("CPRのPolyline番号"))
         try:
             a.setCheckable(True)
             a.setChecked(self._cpr_num_shown())
-            a.setToolTip(t("CPR線の最初の点の横に出る番号を表示します（オフで"
-                           "すべての CPR 線の番号を隠します）"))
+            a.setToolTip(t("CPR線の最初の点の横に出る Polyline（計測線）の番号"
+                           "を表示します。血管名ではありません（すべての CPR "
+                           "線に効きます。既定はオフ）"))
             a.triggered.connect(lambda on: self._cpr_num_set(bool(on)))
         except Exception:                                # noqa: BLE001
             pass
         return a
+
+    # ---- この血管名 / 全血管名 (user 2026-12-21): the Coronary Tree
+    # vessel's name by the line's first point (hidden by default), shown /
+    # hidden for this line or for every line — from the CPR line's menus
+    # (above CPRのPolyline番号) and the tree line's short menu (_coro_names;
+    # "what is this line?" was looked up one line at a time).
+    def _cpr_name_vid(self, which, mi):
+        """The Coronary Tree vessel of the CPR line *mi* on *which* (the
+        line being edited), or None."""
+        try:
+            if self._cpr_is_src(which, mi):
+                return getattr(self, "_coro_edit_vid", "") or None
+        except Exception:                                # noqa: BLE001
+            pass
+        return None
+
+    def _cpr_name_text_for(self, m):
+        """The vessel name drawn by the line being edited (*m* = the open
+        short axis' line) when its 血管名 is on — its tree line (which
+        carries the name otherwise) is hidden while it is edited — or None."""
+        vid = getattr(self, "_coro_edit_vid", "") or ""
+        if not vid or vid not in (getattr(self, "_coro_names", None) or ()):
+            return None
+        try:
+            if getattr(self, "_cpr", None) is None \
+                    or self._cpr_src_measure() is not m:
+                return None
+            tw = self._coro_tree_win()
+            if tw is None or not hasattr(tw, "vessel_name"):
+                return None
+            return tw.vessel_name(vid) or None
+        except Exception:                                # noqa: BLE001
+            return None
+
+    def _cpr_label_text(self, m, idle: bool = False):
+        """The label by measure *m*'s anchor: its number (unless *idle* or
+        CPRのPolyline番号 hides it) and, on the line being edited, its vessel
+        name (血管名) — joined, or None for no label."""
+        parts = []
+        if not idle and not self._cpr_num_hidden_for(m):
+            parts.append(str(m.get("id", "")))
+        nm = self._cpr_name_text_for(m)
+        if nm:
+            parts.append(nm)
+        return "  ".join(p for p in parts if p) or None
+
+    def _cpr_name_set(self, vid, on: bool) -> None:
+        names = getattr(self, "_coro_names", None)
+        if names is None or not vid:
+            return
+        if on:
+            names.add(vid)
+        else:
+            names.discard(vid)
+        for k in ("A", "B"):
+            for f in ("_redraw_geom", "_redraw_meas"):
+                try:
+                    getattr(self, f)(k)
+                except Exception:                        # noqa: BLE001
+                    pass
+
+    def _cpr_all_name_vids(self, extra=None) -> set:
+        """Every tree line that can show its name: the drawn ones, the one
+        being edited (its tree line hidden meanwhile) and *extra*."""
+        vids = {e.get("vid") for e in (getattr(self, "_coro_overlay", None)
+                                       or []) if isinstance(e, dict)}
+        vids.add(getattr(self, "_coro_edit_vid", "") or "")
+        if extra:
+            vids.add(extra)
+        vids.discard("")
+        vids.discard(None)
+        return vids
+
+    def _cpr_all_names_shown(self, extra=None) -> bool:
+        vids = self._cpr_all_name_vids(extra)
+        names = getattr(self, "_coro_names", None) or set()
+        return bool(vids) and vids <= set(names)
+
+    def _cpr_all_names_set(self, on: bool, extra=None) -> None:
+        """全血管名: every line's name shown (*on*) / all hidden."""
+        names = getattr(self, "_coro_names", None)
+        if names is None:
+            return
+        if on:
+            names.update(self._cpr_all_name_vids(extra))
+        else:
+            names.clear()
+        for k in ("A", "B"):
+            for f in ("_redraw_geom", "_redraw_meas"):
+                try:
+                    getattr(self, f)(k)
+                except Exception:                        # noqa: BLE001
+                    pass
+
+    def _cpr_name_acts(self, menu, vid, signals: bool = True):
+        """「この血管名」 and 「全血管名」 (checkable) added to *menu* for
+        tree line *vid* (None: this one greyed). *signals*: they act when
+        chosen (the CPR line menus); else the caller dispatches (the short
+        menu)."""
+        names = getattr(self, "_coro_names", None) or set()
+        one = menu.addAction(t("この血管名"))
+        allv = menu.addAction(t("全血管名"))
+        try:
+            one.setCheckable(True)
+            one.setChecked(bool(vid) and vid in names)
+            one.setEnabled(bool(vid))
+            one.setToolTip(t("この CPR 線の血管名（Coronary Tree の名前）を"
+                             "最初の点の横に表示します（既定は非表示）"))
+            allv.setCheckable(True)
+            allv.setChecked(self._cpr_all_names_shown(vid))
+            allv.setEnabled(bool(self._cpr_all_name_vids(vid)))
+            allv.setToolTip(t("すべての CPR 線の血管名を表示します（もう一度"
+                              "選ぶとすべて非表示）"))
+            if signals:
+                one.triggered.connect(
+                    lambda on, _v=vid: self._cpr_name_set(_v, bool(on)))
+                allv.triggered.connect(
+                    lambda on, _v=vid: self._cpr_all_names_set(bool(on), _v))
+        except Exception:                                # noqa: BLE001
+            pass
+        return one, allv
 
     def _cpr_tree_hit(self, which, sx, sy):
         """(mi or None, vid or None) of a tree CPR line under the cursor that
@@ -1513,7 +1639,7 @@ class CPRMixin:
 
     def _cpr_tree_menu(self, which, sx, sy, mi, vid,
                        with_target: bool = False) -> None:
-        """The short CPR-line menu: 編集 (Edit) / 名前を表示・非表示 (and the
+        """The short CPR-line menu: 編集 (Edit) / この血管名 / 全血管名 (and the
         Territory 「ここにターゲット設定」 where the viewer offers it)."""
         from PyQt6.QtCore import QPoint
         from PyQt6.QtWidgets import QMenu
@@ -1547,13 +1673,10 @@ class CPRMixin:
             auto_act.setEnabled(
                 vid != (getattr(self, "_coro_edit_vid", "") or ""))
         names = getattr(self, "_coro_names", set())
-        show_act = hide_all = None
-        if vid is not None:
+        show_act = all_act = None
+        if vid is not None:                      # この血管名 / 全血管名
             menu.addSeparator()
-            show_act = menu.addAction(
-                t("名前を非表示") if vid in names else t("名前を表示"))
-        if names:
-            hide_all = menu.addAction(t("すべての名前を非表示"))
+            show_act, all_act = self._cpr_name_acts(menu, vid, signals=False)
         # 選択を解除: drop the Coronary Tree selection so the orange highlight
         # goes away (a click on a line selects it; nothing un-selected it).
         desel_act = None
@@ -1600,8 +1723,9 @@ class CPRMixin:
             return
         if show_act is not None and chosen is show_act:
             names.discard(vid) if vid in names else names.add(vid)
-        elif hide_all is not None and chosen is hide_all:
-            names.clear()
+        elif all_act is not None and chosen is all_act:
+            self._cpr_all_names_set(not self._cpr_all_names_shown(vid), vid)
+            return
         for k in ("A", "B"):
             self._redraw_geom(k)
 
@@ -2426,8 +2550,9 @@ class CPRMixin:
             b.blockSignals(False)
             b.setStyleSheet(self._SEED_BTN_GO if seed == "confirm"
                             else sty.get("trace", "") if on else off_sty)
-            b.setEnabled(pick or on or (have_ao and not editing
-                                        and not self._cpr_branch_on()))
+            b.setEnabled(pick or on or self._cpr_autotrack_end_ok()
+                         or (have_ao and not editing
+                             and not self._cpr_branch_on()))
         gbs = getattr(self, "_seed_grp_btns", None) or {}
         bg = getattr(self, "_seed_grp_bg", None)
         cur = getattr(self, "_seed_group", None)
@@ -6012,7 +6137,8 @@ class CPRMixin:
             スプライン解除 / 上書き保存 / 名前を付けて保存… / 色を変更 /
             透明度を変更 / コピー  (+ the rest, as they were)
             ──
-            番号を表示 (✓; user 2026-12-21)
+            この血管名 (✓) / 全血管名 (✓)
+            CPRのPolyline番号 (✓, off by default; user 2026-12-21)
 
         *top* = {"recalc", "add", "del", "cut", "multi", "split",
         "delete"} and *bottom* = {"spline", "save", "save_as", "copy"}
@@ -6039,9 +6165,11 @@ class CPRMixin:
             distal = menu.addAction(t("端点の追加"))     # (placed below)
             distal.setToolTip(t(
                 "短軸が今いる端（|◀ / ▶| で選ぶ：最初の点・最後の点）から線を"
-                "延長します。選んだ後、AutoTrack か ManualTrack を押して端の先"
-                "に点を置き、右クリック、または SaveEdit / SaveNext / SaveExit "
-                "で確定します"))
+                "延長します。選んだ後、AutoTrack（その端から Auto-Track で自動"
+                "延長。止まったら短軸で中心を直し、AutoTrack か右クリックの"
+                "「Auto-Track 開始」で続けます）か ManualTrack（端の先に点を置き、"
+                "右クリック、または SaveEdit / SaveNext / SaveExit で確定）を"
+                "押します"))
         recalc = top.get("recalc")
         if recalc is not None and self._cpr_is_src(which, mi):
             recalc = None                        # (open already: not offered)
@@ -6062,11 +6190,14 @@ class CPRMixin:
                  sub.get(t("Change Transparency")), bottom.get("copy")]
         upper = [a for a in upper if a is not None]
         lower = [a for a in lower if a is not None]
-        num = self._cpr_num_act(menu)            # 番号を表示 (12-21)
+        vname, vall = self._cpr_name_acts(       # この血管名 / 全血管名
+            menu, self._cpr_name_vid(which, mi))
+        num = self._cpr_num_act(menu)            # CPRのPolyline番号
         gone = {id(a) for a in drop if a is not None}
         if top.get("recalc") is not None and recalc is None:
             gone.add(id(top["recalc"]))
-        placed = {id(a) for a in upper + lower} | gone | {id(num)}
+        placed = ({id(a) for a in upper + lower} | gone
+                  | {id(num), id(vname), id(vall)})
         if desel is not None:
             placed.add(id(desel))
         rest = [a for a in menu.actions()
@@ -6083,20 +6214,20 @@ class CPRMixin:
         for a in lower + rest:
             menu.addAction(a)
         menu.addSeparator()
+        menu.addAction(vname)
+        menu.addAction(vall)
         menu.addAction(num)
         return distal
 
     # ---- 「端点の追加」 (user 2026-12-19; was 遠位点の追加): the end the
     # short axis is at (|◀ / ▶|: the line's first point or its last) is
     # extended; at neither (or no short axis on the line) → guided. Then
-    # AutoTrack (the band: the new stretch becomes 3 mm lumen points on the
-    # confirm, the view locked from the first new point; no point within
-    # 2.5 mm of ANOTHER line — the line's own end is free) or ManualTrack
-    # (the points as placed, the view free — Alt+drag) adds beyond it;
-    # confirmed with the right-click (or the button again) or SaveEdit /
-    # SaveNext / SaveExit. A first-point (proximal) add: the line keeps its
-    # order (first → last) and, once saved, lets go of its parent and is
-    # connected again (接続).
+    # AutoTrack (user 2026-12-21: Auto-Track from that end, exactly the
+    # short axis' 「Auto-Track 開始」 — see _end_add_autotrack) or
+    # ManualTrack (the points as placed, the view free — Alt+drag; confirmed
+    # with the right-click or SaveEdit / SaveNext / SaveExit; a first-point
+    # (proximal) add keeps the line's order (first → last) and, once saved,
+    # lets go of its parent and is connected again (接続)).
     def _cpr_end_add_vi(self, which, mi):
         """The end of CPR line *mi* of *which* the short axis is at: 0 (its
         first point) / the last index, or None (no short axis on the line,
@@ -6135,8 +6266,8 @@ class CPRMixin:
         self._coronary_sync_ui()
         try:
             self._cpr_autotrack_hint(t(
-                "端点の追加：{end}を延長します。AutoTrack（帯の中の内腔に沿った"
-                "点）か ManualTrack（置いた点のまま）を押してください",
+                "端点の追加：{end}を延長します。AutoTrack（その端から Auto-Track "
+                "で自動延長）か ManualTrack（置いた点のまま）を押してください",
                 end=(t("近位端（最初の点）") if vi == 0
                      else t("遠位端（最後の点）"))))
         except Exception:                                # noqa: BLE001
@@ -6185,6 +6316,8 @@ class CPRMixin:
             return False
         m = lst[mi]
         vi = 0 if int(pk["vi"]) == 0 else len(m["pts"]) - 1
+        if how == "auto":
+            return self._end_add_autotrack(which, mi, vi)
         rid = m.get("id")
         self._cpr_resume_capture(which, mi)      # before _exit_cpr forgets it
         self._exit_cpr(keep_view=True)
@@ -6194,11 +6327,8 @@ class CPRMixin:
             return False
         d["_end_add"] = "start" if vi == 0 else "end"
         d["_end_add_how"] = how
-        if how == "manual":
-            d.pop("_band_n0", None)      # no band: as placed, the view free
-            self._coro_manual_live = True
-        elif d.get("_band_n0") is None:
-            self._band_resume_begin(d)
+        d.pop("_band_n0", None)          # no band: as placed, the view free
+        self._coro_manual_live = True
         try:
             sh = self.window()
             if hasattr(sh, "coronary_overlay_refresh"):
@@ -6216,70 +6346,55 @@ class CPRMixin:
             self._cpr_autotrack_hint(
                 t("端点の追加（ManualTrack）：端の先に点を置いてください"
                   "（Rotation・Paging は Alt+ドラッグ）。右クリック、または "
-                  "SaveEdit / SaveNext / SaveExit で確定します")
-                if how == "manual" else
-                t("端点の追加（AutoTrack）：端の先に点を置いてください（帯の"
-                  "中の内腔に沿った点になります。Rotation・Paging は Alt+"
-                  "ドラッグ）。右クリック、または SaveEdit / SaveNext / "
-                  "SaveExit で確定します"))
+                  "SaveEdit / SaveNext / SaveExit で確定します"))
+        except Exception:                                # noqa: BLE001
+            pass
+        return True
+
+    def _end_add_autotrack(self, which, mi, vi) -> bool:
+        """端点の追加 by AutoTrack (user 2026-12-21): Auto-Track from that
+        end — exactly the short axis' right-click 「Auto-Track 開始」 there
+        (from the first point the line is turned round for the run; the
+        tree keeps its proximal → distal on the save). Where it stops, the
+        stop section is shown: its centre set with a click, AutoTrack (or
+        「Auto-Track 開始」) goes on; 「Auto-Track 終了」 / SaveNext /
+        SaveExit when it can go no further."""
+        c = getattr(self, "_cpr", None)
+        if c is None or not self._cpr_autotrack_ok(which, mi, vi):
+            self._cpr_autotrack_hint(t(
+                "端点の追加：この線では Auto-Track を開始できません"))
+            self._coronary_sync_ui()
+            return False
+        idxs = self._cpr_ctrl_indices()
+        if idxs:                                 # the short axis on that end
+            c["idx"] = int(idxs[0] if vi == 0 else idxs[-1])
+            try:
+                self._cpr_sync_bar()
+            except Exception:                            # noqa: BLE001
+                pass
+        try:
+            self._cpr_autotrack_hint(t(
+                "端点の追加（AutoTrack）：{end}から Auto-Track で延長します。"
+                "止まったら短軸で中心を直し、AutoTrack（または右クリックの"
+                "「Auto-Track 開始」）で続けます。延ばせなければ SaveNext / "
+                "SaveExit へ進みます",
+                end=(t("近位端（最初の点）") if vi == 0
+                     else t("遠位端（最後の点）"))))
+        except Exception:                                # noqa: BLE001
+            pass
+        self._coronary_sync_ui()
+        self._cpr_autotrack_resume()
+        try:
+            self._coronary_sync_ui()
         except Exception:                                # noqa: BLE001
             pass
         return True
 
     def _track_point_check(self, d) -> None:
-        """After a click added a point to draft *d* (Measure): 端点の追加 by
-        AutoTrack — refused within 2.5 mm of another line; ManualTrack's
+        """After a click added a point to draft *d* (Measure): ManualTrack's
         first point — a parent within 3 mm?"""
         self._band_pv_note(d)                    # the image it was set on
-        if self._end_add_auto_check(d):
-            return
         self._manual_first_point_check(d)
-
-    def _end_add_auto_check(self, d) -> bool:
-        """端点の追加 by AutoTrack: a new point within 2.5 mm of ANOTHER
-        line (AutoTrack's rule; the extended line itself is free) is taken
-        back. True when taken back."""
-        if not (isinstance(d, dict) and d.get("_end_add_how") == "auto"):
-            return False
-        n0 = d.get("_band_n0")
-        p3 = d.get("pts3d") or []
-        if n0 is None or len(p3) <= int(n0) \
-                or len(p3) != len(d.get("pts") or []):
-            return False
-        hit = self._end_add_near_other(np.asarray(p3[-1], float),
-                                       p3[:int(n0)])
-        if hit is None:
-            return False
-        p3.pop()
-        d["pts"].pop()
-        pane = d.get("pane")
-        if pane in ("A", "B"):
-            self._redraw_meas(pane)
-        dist, name, lim = hit
-        self._cpr_autotrack_hint(t(
-            "端点の追加：この点は既存の線「{n}」から {d} mm です（{lim} mm "
-            "以内には置けません）", n=name, d=f"{dist:.1f}", lim=f"{lim:g}"))
-        return True
-
-    def _end_add_near_other(self, P, own):
-        """(mm, name, limit) when *P* lies within AutoTrack's limit of a tree
-        line other than the one being extended (*own*: its points), else
-        None."""
-        from multi_dicomviewer.core.coronary_seedtrace import (
-            ON_LINE_MM, SeedTraceParams)
-        shell = (self._ct_mode_shell() if hasattr(self, "_ct_mode_shell")
-                 else None)
-        if shell is None or not hasattr(shell, "coronary_line_near"):
-            return None
-        try:
-            hit = shell.coronary_line_near(
-                self, P, skip=np.asarray(own, float).reshape(-1, 3))
-        except Exception:                                # noqa: BLE001
-            return None
-        lim = max(ON_LINE_MM, SeedTraceParams().meet_mm)
-        if not hit or hit[0] is None or float(hit[0]) > lim:
-            return None
-        return float(hit[0]), str(hit[1]), float(lim)
 
     def _end_add_commit(self, d) -> None:
         """_commit_draft of a 端点の追加 line: a first-point add turned back
@@ -8803,8 +8918,8 @@ class CPRMixin:
             self._end_add_start("auto")
             self._seed_sync()
             return
-        if self._end_add_how() == "auto":        # pressed again: confirmed
-            self._measure_finish_draft()
+        if self._cpr_autotrack_end_ok():         # stopped, the centre set:
+            self._cpr_autotrack_resume()         # on as 「Auto-Track 開始」
             self._seed_sync()
             return
         st = getattr(self, "_seed_state", None)
