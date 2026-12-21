@@ -4658,6 +4658,45 @@ class CPRMixin:
     # with two ends selected offers 「connect」 (two lines → one).
     _CORO_END_PX = 12.0
 
+    def _coro_click_busy(self):
+        """What is under way that a left click belongs to (a short reason),
+        or None — then a click on a Coronary Tree line may select it.
+        User 2026-12-21: while setting a CPR line a click near an existing
+        line selected that line (orange); a click there is the job's own."""
+        def g(name, default=None):
+            return getattr(self, name, default)
+        if g("_coronary_mode", False):
+            return "coronary"                    # the CPR-line row (Draw …)
+        if g("_coronary_mpr_pending", False) or g("_coro_manual_live", False):
+            return "draw"                        # ManualTrack / Draw armed
+        if g("_draft") is not None:
+            return "draft"                       # a line being clicked
+        if g("_seed_state") is not None:
+            return "autotrack"                   # AutoTrack points / confirm
+        try:
+            if self._end_add_picking():
+                return "end_add"                 # 端点の追加: the end chosen
+        except Exception:                                # noqa: BLE001
+            pass
+        if g("_cpr") is not None:
+            return "cpr"                         # a line open (編集 / short axis)
+        if g("_cpr_at_pending") is not None or g("_cpr_fork_marks"):
+            return "auto_track"                  # Auto-Track stopped / a fork
+        if g("_meas_on", False) and g("_meas_type"):
+            return "measure"                     # a Measure tool armed
+        if g("_coro_target_mode", False):
+            return "target"                      # Territory: setting a target
+        if (g("_lv_valve_edit") is not None
+                or g("_center_angle_target") is not None
+                or g("_lv_apex_drag") is not None):
+            return "lv"
+        return None
+
+    def _coro_click_select_ok(self) -> bool:
+        """A left click on a Coronary Tree line selects it (orange) — only
+        when no other job is under way (_coro_click_busy)."""
+        return self._coro_click_busy() is None
+
     def _coro_work_on(self) -> bool:
         """CoronaryTree work: the CPR session or CoronaryTreeモード."""
         if getattr(self, "_coronary_mode", False):

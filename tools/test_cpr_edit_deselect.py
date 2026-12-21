@@ -145,9 +145,10 @@ check("auto edit points ≥ 3 mm apart in space", bool(np.all(dd >= 3.0 - 1e-6))
 
 for fn in ("ct_viewer.py", "ct_viewer_pygfx.py"):
     src = (ROOT / "multi_dicomviewer/viewers" / fn).read_text(encoding="utf-8")
+    # (2026-12-21: the CPR-line row is one of the jobs _coro_click_busy
+    # names — see test_coro_click_select_busy)
     check(f"{fn}: no click-select while setting CPR lines",
-          'and not getattr(o, "_coronary_mode", False)):' in src
-          or 'and not getattr(self, "_coronary_mode", False)):' in src)
+          "_coro_click_select_ok()" in src)
     check(f"{fn}: Draw click ignores other CPR lines' points",
           "or self._cpr_is_cpr_line(self._measures[which][hit[0]]))):" in src)
     check(f"{fn}: Deselect in both line menus",

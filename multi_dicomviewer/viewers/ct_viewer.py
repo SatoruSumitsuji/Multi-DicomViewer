@@ -1454,13 +1454,15 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
         # centreline or VR tube) selects that vessel's row in the panel (highlights
         # the branch / CPR line). Non-consuming side-effect — the normal gesture
         # (orbit / tool / target) still proceeds.
-        # Not while setting CPR lines (_coronary_mode): there a line is picked
-        # only by its right-click ▸ 編集 — a click to start a branch on its parent
-        # must not select the parent.
+        # Not while another job is under way (_coro_click_busy — user
+        # 2026-12-21: setting a CPR line, a click near an existing line
+        # selected it): there a line is picked only by its right-click ▸
+        # 編集 — a click to start a branch on its parent must not select the
+        # parent.
         if (e.button() == Qt.MouseButton.LeftButton
                 and getattr(o, "_coro_select_cb", None) is not None
                 and getattr(o, "_coro_overlay", None)
-                and not getattr(o, "_coronary_mode", False)):
+                and o._coro_click_select_ok()):
             px, py = e.position().x(), e.position().y()
             if o._vr_on.get(self._which):
                 _hit = o._vr_pick_vessel(self._which, px, py)

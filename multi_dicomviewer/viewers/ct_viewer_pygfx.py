@@ -3998,12 +3998,14 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # line selects that vessel's row in the panel (highlights the branch / CPR
         # line). Non-consuming side-effect — the normal gesture (orbit / tool /
         # target) still proceeds; works on either pane (_coronary_pick handles VR).
-        # Not while setting CPR lines (_coronary_mode): there a line is picked
-        # only by its right-click ▸ 編集 — a click to start a branch on its parent
-        # must not select the parent.
+        # Not while another job is under way (_coro_click_busy — user
+        # 2026-12-21: setting a CPR line, a click near an existing line
+        # selected it): there a line is picked only by its right-click ▸
+        # 編集 — a click to start a branch on its parent must not select the
+        # parent.
         if (self._drag_btn == 1 and self._coro_select_cb is not None
                 and self._coro_overlay
-                and not getattr(self, "_coronary_mode", False)):
+                and self._coro_click_select_ok()):
             _svid = self._coronary_pick(key, x, y)
             if _svid is not None:
                 try:
