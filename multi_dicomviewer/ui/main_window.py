@@ -1193,6 +1193,10 @@ DOCK_TAB_CSS = (
 )
 
 
+#: 最少ブレ位相: the indent of a phase's lead over #1 (its own line)
+PHASE_MOTION_LEAD_INDENT = "\u3000\u3000\u3000"
+
+
 class MainWindow(QMainWindow):
     #: ui_state.json keys: the Anonymize / DICOM Info (shown / hidden)
     #: choice kept across a restart (user 2026-12-19)
@@ -2191,9 +2195,13 @@ class MainWindow(QMainWindow):
             else:                # how far behind the first (user 2026-12-21)
                 d = s - s0
                 p = 100.0 * d / s0 if s0 > 0 else 0.0
-                lines.append(t("{r}位  {lab}  ブレの指標 {s} HU"
-                               "（1位より +{d} HU、+{p}%）",
-                               r=r, lab=lab, s=num(s), d=num(d), p=num(p)))
+                lines.append(t("{r}位  {lab}  ブレの指標 {s} HU",
+                               r=r, lab=lab, s=num(s)))
+                # the lead on a line of its own (user 2026-12-21: easier
+                # to read)
+                lines.append(PHASE_MOTION_LEAD_INDENT
+                             + t("（1位より +{d} HU、+{p}%）",
+                                 d=num(d), p=num(p)))
         for i, why in skipped:
             lines.append(t("対象外  {lab}  （{why}）",
                            lab=self._phase_motion_label(cand[i][0]),

@@ -186,7 +186,17 @@ check("… 4 when two would read the same at 3",
       pm.display_digits([7.9312, 7.9314, 7.9401]) == 4)
 check("… 4 when a lead over #1 would read 0.000",
       pm.display_digits([7.93121, 7.93164]) == 4)
-K2 = "{r}位  {lab}  ブレの指標 {s} HU（1位より +{d} HU、+{p}%）"
+# #2 … : the score on one line, the lead over #1 on the next, indented
+# (user 2026-12-21: easier to read)
+from multi_dicomviewer.ui.main_window import PHASE_MOTION_LEAD_INDENT  # noqa
+
+
+def K2_text(r, lab, s, d, p):
+    return (t("{r}位  {lab}  ブレの指標 {s} HU", r=r, lab=lab, s=s) + "\n"
+            + PHASE_MOTION_LEAD_INDENT
+            + t("（1位より +{d} HU、+{p}%）", d=d, p=p))
+
+
 dg = pm.display_digits([s_cl, s_li, s_he])
 
 
@@ -198,10 +208,11 @@ check(f"… scores and the others' lead over #1 in HU and % ({dg} decimals)",
       dg in (3, 4)
       and t("{r}位  ★ {lab}  ブレの指標 {s} HU", r=1,
             lab=t("画面 {n}", n=2) + "  Se4  20%", s=f(s_cl)) in msg
-      and t(K2, r=2, lab=t("画面 {n}", n=3) + "  Se5  30%", s=f(s_li),
-            d=f(d_li), p=f(100 * d_li / s_cl)) in msg
-      and t(K2, r=3, lab=t("画面 {n}", n=1) + "  Se3  10%", s=f(s_he),
-            d=f(d_he), p=f(100 * d_he / s_cl)) in msg, msg)
+      and K2_text(2, t("画面 {n}", n=3) + "  Se5  30%", f(s_li),
+                  f(d_li), f(100 * d_li / s_cl)) in msg
+      and K2_text(3, t("画面 {n}", n=1) + "  Se3  10%", f(s_he),
+                  f(d_he), f(100 * d_he / s_cl)) in msg
+      and PHASE_MOTION_LEAD_INDENT.strip() == "", msg)
 check("… a clear lead: no 'about the same' note",
       t("1位と2位の差は {p}% しかありません。ほぼ同等で、この指標では"
         "ブレの差ははっきりしません。", p=f(100 * d_li / s_cl)) not in msg
