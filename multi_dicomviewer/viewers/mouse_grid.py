@@ -83,6 +83,10 @@ class MouseGrid:
         # is still for ~1 s, hidden on any move/action) so it never obscures the
         # image; interaction stays live whenever `enabled`, regardless.
         self.show_overlay = False
+        #: 表示固定: a right-click while the overlay is shown holds it up (no
+        #: auto-hide) until a cell is clicked, the right button is clicked again,
+        #: or the pointer leaves the image. Managed by the canvas.
+        self.pinned = False
         #: Draw the 3×3 divider lines (user toggle). Cell labels/tints are
         #: independent — only the grid lines are suppressed when this is False.
         self.show_lines = True
@@ -115,6 +119,7 @@ class MouseGrid:
         was = self.enabled
         self.enabled = bool(on)
         if was != self.enabled:
+            self.pinned = False
             self._stop_repeat()
             self._drag_action = self._press_cell = None
             self.canvas.update()
@@ -387,11 +392,14 @@ class MouseGrid:
                 p, cell, int(Qt.AlignmentFlag.AlignCenter),
                 t(_LABELS.get(act, act)),
                 QColor(255, 230, 120) if drag else QColor(235, 235, 235))
-        # A small corner hint that mouse-grid mode is ON.
+        # A small corner hint that mouse-grid mode is ON (and, while held by a
+        # right-click, how to let it go).
         self._outlined_text(
             p, QRectF(4, 2, w - 8, 16),
             int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop),
-            t("マウス操作グリッド ON"), QColor(255, 196, 0, 220))
+            t("マウス操作グリッド ON（表示固定中：右クリックで解除）")
+            if self.pinned else t("マウス操作グリッド ON"),
+            QColor(255, 196, 0, 220))
         p.restore()
 
     @staticmethod
