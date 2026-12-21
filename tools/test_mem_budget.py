@@ -8,10 +8,13 @@ of image data, not the number of studies.
 - settings: auto by default, a user GB persists, the CT count cap saved in
   the same file keeps it (and vice versa);
 - main window: ONE budget for every live pane (CT + angio + IVUS) — the
-  least-recently-used panes go to stills first, a pane mid-LV-analysis and
-  the kept pane never; still over → False + a status message; angio has no
-  count cap any more, the 3DCT count cap stays;
-- Settings dialog: auto / GB, the guide in studies, no angio count spin.
+  least-recently-used angio / IVUS panes go to stills first, the kept pane
+  never; a 3DCT is NEVER made a still by the budget (user 2026-12-21: with
+  4 live 3DCT panes set the Mac's budget left only 2 — the 3DCT count cap
+  alone decides) but its memory counts; still over → False + a status
+  message; angio has no count cap any more, the 3DCT count cap stays;
+- Settings dialog: auto / GB, the guide (angio runs, one 3DCT's GB), the
+  note says a 3DCT is not limited by the budget, no angio count spin.
 
     python tools/test_mem_budget.py
 """
@@ -98,6 +101,7 @@ check("auto stored as 'auto'", d.get("mem_budget_gb") == "auto"
 
 # ---- main window budget logic (its own methods on a light stand-in) -------------
 from multi_dicomviewer.ui.main_window import MainWindow  # noqa: E402
+from multi_dicomviewer.i18n import t  # noqa: E402
 
 
 class Pane:
@@ -154,10 +158,24 @@ C = Pane("C", Modality.CT, 1.0, lv=True)
 D = Pane("D", Modality.CT, 1.0)
 w = Win([A, B, C, D], 3.0)
 ok = w._fit_mem_budget(incoming=int(1.0 * GB))
-check("budget: oldest first across modalities (CT A, then angio B)",
-      ok and A.still and B.still and not C.still and not D.still,
-      str([(p.name, p.still) for p in w._panes]))
+# user 2026-12-21: 4 live 3DCT panes set, the Mac's budget left only 2 live
+# — a 3DCT is never made a still by the budget (the count cap decides)
+check("budget: angio given up (B); a 3DCT never, though the CTs go over "
+      "→ False + the status bar says why",
+      ok is False and B.still and not A.still and not C.still
+      and not D.still
+      and t("表示中の画像がメモリ予算（{b:.1f} GB）を超えています（推定 "
+            "{u:.1f} GB）。3DCT はメモリ予算では静止画にしません（同時に"
+            "表示する数は Settings の3DCT 同時操作画面数で決まります）。",
+            b=3.0, u=4.0) == w.bar.msg,
+      str([(p.name, p.still) for p in w._panes]) + " " + w.bar.msg)
 check("…the LV-analysis pane is never demoted", not C.still)
+
+big = [Pane(f"b{i}", Modality.CT, 1.5) for i in range(4)]
+w = Win(list(big), 3.0, ct_cap=4)
+w._enforce_live_caps(keep=big[-1])
+check("4 big 3DCTs (6 GB) on a 3 GB budget, cap 4: all 4 stay live",
+      not any(p.still for p in big), str([p.still for p in big]))
 
 A2, C2 = Pane("A2", Modality.CT, 1.0, lv=True), Pane("C2", Modality.CT, 2.5)
 w = Win([A2, C2], 2.0)
@@ -183,12 +201,20 @@ E, F_, G = (Pane("E", Modality.CT, 0.8), Pane("F", Modality.XA, 0.5),
 new = Pane("new", Modality.CT, 0.0)
 w = Win([E, F_, G, new], 2.0, ct_cap=4)
 w._free_live_for_incoming(new, Modality.CT, int(0.8 * GB))
-check("before a load: the incoming CT's RAM counts, the oldest go first",
-      E.still and F_.still and not G.still and not new.still,
+check("before a load: the incoming CT's RAM counts; angio given up, "
+      "the 3DCTs kept (cap 4)",
+      F_.still and not E.still and not G.still and not new.still,
+      str([(p.name, p.still) for p in w._panes]))
+w = Win([E2 := Pane("E2", Modality.CT, 0.8), G2 := Pane("G2", Modality.CT,
+                                                       0.8),
+         new2 := Pane("new2", Modality.CT, 0.0)], 2.0, ct_cap=2)
+w._free_live_for_incoming(new2, Modality.CT, int(0.8 * GB))
+check("…the 3DCT count cap still frees the oldest (cap 2 → E2)",
+      E2.still and not G2.still and not new2.still,
       str([(p.name, p.still) for p in w._panes]))
 
 # ---- Settings dialog --------------------------------------------------------------
-from PyQt6.QtWidgets import QMessageBox  # noqa: E402
+from PyQt6.QtWidgets import QLabel, QMessageBox  # noqa: E402
 
 QMessageBox.warning = staticmethod(lambda *a, **k: QMessageBox.StandardButton.Ok)
 from multi_dicomviewer.ui.settings_dialog import SettingsDialog  # noqa: E402
@@ -198,8 +224,21 @@ dlg = SettingsDialog({"CT": 2, "XA": 6}, settings.load_display_quality(), None,
 check("dialog: user GB shown, editable", dlg._mem_gb.value() == 4.0
       and dlg._mem_gb.isEnabled() and not dlg._mem_auto.isChecked())
 hint = dlg._mem_hint.text()
-check("dialog: guide in studies + in use now",
-      "500" in hint and "150" in hint and "2.2" in hint, hint)
+check("dialog: guide — angio runs, one 3DCT's GB (not a count) + in use "
+      "now",
+      t("Guide (512 × 512): angio 200 frames ≈ {x} runs. One 3DCT uses "
+        "about {a:.1f} GB (500 slices) / {b:.1f} GB (300) / {c:.1f} GB "
+        "(150).", x=mb.how_many(4.0, mb.xa_bytes(200)),
+        a=mb.ct_bytes(500) / GB, b=mb.ct_bytes(300) / GB,
+        c=mb.ct_bytes(150) / GB) in hint and "2.2" in hint, hint)
+check("dialog: the note says a 3DCT is not limited by the budget",
+      any(t("Angio and IVUS stay fully loaded up to the memory budget (the "
+            "amount of image data counts, not the number of studies; the "
+            "3DCTs shown count too). Beyond it the least-recently-used "
+            "angio / IVUS panes become a still snapshot; click one to reload "
+            "it. A 3DCT is never made a still by the budget: the Live 3DCT "
+            "panes number below decides how many stay live.") == lb.text()
+          for lb in dlg.findChildren(QLabel)))
 check("dialog: no angio count spin; caps() = 3DCT only",
       list(dlg._spins) == ["CT"] and dlg.caps() == {"CT": 2})
 dlg._mem_gb.setValue(mb.max_budget_gb())

@@ -1102,7 +1102,7 @@
   "表示中のシリーズがありません。": "No series is being shown.",
   "表示中のシリーズのみ更新できます（先に「表示」）": "Only a series being shown can be updated ('Show' it first)",
   "表示中の画像がありません。": "No image is being shown.",
-  "表示中の画像がメモリ予算（{b:.1f} GB）を超えています（推定 {u:.1f} GB）。解析中の 3DCT は自動で静止画にできません。": "The images on screen exceed the memory budget ({b:.1f} GB; about {u:.1f} GB in use). A 3DCT under analysis can't be turned into a still automatically.",
+  "表示中の画像がメモリ予算（{b:.1f} GB）を超えています（推定 {u:.1f} GB）。3DCT はメモリ予算では静止画にしません（同時に表示する数は Settings の3DCT 同時操作画面数で決まります）。": "The images on screen exceed the memory budget ({b:.1f} GB; about {u:.1f} GB in use). A 3DCT is not made a still by the budget (how many are shown is set by the Live 3DCT panes number in Settings).",
   "表示中フェーズの元3DCTを読み込み、結果と重ねて表示（閲覧のみ）。スライダーを動かすと自動で解除": "Load the shown phase's source 3DCT and show it with the results (view only). Moving the slider turns it off.",
   "表示中フェーズを通常のLVモードで開いて修正": "Open the shown phase in the normal LV mode to edit it",
   "表示時間": "Display time",

@@ -9755,10 +9755,13 @@ class MainWindow(QMainWindow):
 
     def _fit_mem_budget(self, incoming: int = 0, exclude=None,
                         keep=None) -> bool:
-        """Demote the least-recently-used live panes (any modality; never
-        *keep* / *exclude* nor a pane mid-LV-analysis) until the live total
-        plus *incoming* bytes fits the memory budget. False when it still
-        does not fit (only protected panes are left) — the status bar says so."""
+        """Demote the least-recently-used live angio / IVUS panes (never
+        *keep* / *exclude*) until the live total plus *incoming* bytes fits
+        the memory budget. A 3DCT is never demoted by the budget (user
+        2026-12-21: with 4 live 3DCT panes set, the Mac's budget left only 2
+        live — the 3DCT count of Settings alone decides; _enforce_live_caps)
+        but its memory still counts in the total. False when it still does
+        not fit — the status bar says so."""
         budget = int(getattr(self, "_mem_budget", 0) or 0)
         if budget <= 0:
             return True
@@ -9769,12 +9772,15 @@ class MainWindow(QMainWindow):
                 break
             if p is keep or self._pane_lv_busy(p):
                 continue
+            if self._pane_live_modality(p) == Modality.CT:
+                continue                  # 3DCT: the count cap only
             mem = self._pane_mem(p)
             if p.demote_to_still(getattr(p, "_series_ref", None)):
                 total -= mem
         if total > budget:
             msg = t("表示中の画像がメモリ予算（{b:.1f} GB）を超えています（推定 "
-                    "{u:.1f} GB）。解析中の 3DCT は自動で静止画にできません。",
+                    "{u:.1f} GB）。3DCT はメモリ予算では静止画にしません（同時に"
+                    "表示する数は Settings の3DCT 同時操作画面数で決まります）。",
                     b=budget / 1024 ** 3, u=total / 1024 ** 3)
 
             def _show():
@@ -9854,10 +9860,9 @@ class MainWindow(QMainWindow):
 
         Two limits are enforced (oldest demoted first):
           * the COUNT cap — keep at most cap-1 others (the incoming makes cap);
-          * a raw-volume MEMORY budget — so a high count cap (e.g. CT=4) can't
-            let several huge volumes pile up: small series still use the whole
-            cap, but big ones auto-free the oldest until the live total
-            (incl. the incoming one) fits the budget.
+          * the MEMORY budget — angio / IVUS panes are freed, oldest first,
+            until the live total (incl. the incoming one) fits; a 3DCT is not
+            freed by the budget (user 2026-12-21), only by the count cap.
         The post-build _enforce_live_caps still runs for the general case."""
         others = [p for p in self._panes
                   if p is not incoming_pane
