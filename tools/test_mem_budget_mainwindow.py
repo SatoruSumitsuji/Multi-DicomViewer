@@ -6,9 +6,9 @@ count cap at 4; synthetic 150-slice CTs and 200-frame angio runs are put
 through the real load-finish path (_finish_open_series):
 - each pane records its ESTIMATED RAM (raw × factor + overhead), not the raw
   bytes;
-- after every load the live total stays within the budget and the newest pane
-  is live; the least-recently-used panes became stills (CT and angio share
-  the one budget);
+- the newest pane is always live; a 3DCT is never made a still by the
+  budget (user 2026-12-21: the 3DCT count cap alone decides) — its memory
+  counts, so the least-recently-used angio runs give way;
 - a CT mid-LV-analysis is never frozen — over the budget the status bar says
   so;
 - raising the budget in Settings (saved + applied) lets more stay live.
@@ -55,6 +55,13 @@ def check(name, ok, info=""):
 settings.save_live_caps({"CT": 4})
 settings.save_mem_budget(False, 1.5)
 from multi_dicomviewer.ui.main_window import MainWindow  # noqa: E402
+from multi_dicomviewer.viewers.xa_viewer import XAViewer  # noqa: E402
+
+# The panes of this test window are not visible on screen, and the angio
+# viewer's snapshot takes the VISIBLE canvases only (None here) — so an
+# angio pane could never become a still in this test. Grab the viewer
+# instead (what the real, visible pane gives).
+XAViewer.snapshot = lambda self: self.grab()
 
 m = MainWindow()
 m.resize(1400, 900)
@@ -106,23 +113,27 @@ for i in range(3):
 check("pane records the estimated RAM (not raw bytes)",
       m._pane_mem(P[0]) == est_ct or P[0].is_still(),
       f"{m._pane_mem(P[0]) / 1e6:.0f} MB vs est {est_ct / 1e6:.0f} MB")
-n_fit = int(m._mem_budget // est_ct)
 live_ct = [p for p in P[:3] if not p.is_still()]
-check(f"3 CTs into the budget: {n_fit} fit, the oldest frozen first",
-      len(live_ct) == min(3, n_fit) and not P[2].is_still()
-      and all(over), str([p.is_still() for p in P[:3]]))
+check("3 CTs, the 3DCT count cap 4: all 3 live",
+      len(live_ct) == 3, str([p.is_still() for p in P[:3]]))
 
 load(P[3], xa("xa0"))
 load(P[4], xa("xa1"))
-check("angio shares the budget: total within it, newest live",
-      live_total() <= m._mem_budget and not P[4].is_still(),
-      f"{live_total() / GB:.2f} GB")
+check("angio shares the budget: over it the older angio gives way, the "
+      "3DCTs never; the newest live",
+      P[3].is_still() and not P[4].is_still()
+      and not any(p.is_still() for p in P[:3]),
+      f"{live_total() / GB:.2f} GB "
+      + str([p.is_still() for p in P[:5]]))
 
 # an LV session is protected
 P[2]._cur_viewer.lv_active = lambda: True
 load(P[5], ct("ct_big", 400))
 check("a CT mid-LV-analysis is never frozen", not P[2].is_still())
 check("…newest live", not P[5].is_still())
+check("…4 3DCTs (the cap) all live though over the budget",
+      not any(p.is_still() for p in (P[0], P[1], P[2], P[5])),
+      f"{live_total() / GB:.2f} GB")
 for _ in range(5):
     app.processEvents()
 msg = m.statusBar().currentMessage()
