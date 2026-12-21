@@ -140,10 +140,11 @@ check("the summary names the counts", "6" in w._hint.text(), w._hint.text())
 out2 = w.install_auto_tree(V[:2], os.path.join(D, "AutoTree_y"), replace=False)
 check("追加する: added to the tree", len(tr.vessels) == 8, len(tr.vessels))
 fy = sorted(os.listdir(os.path.join(D, "AutoTree_y")))
-check("… a name already in the tree is not used twice (serial instead)",
-      fy == ["01.cpr.json", "02.cpr.json"]
-      and sorted(w._display_name(v) for v in tr.vessels.values()).count(
-          "LAD") == 1, fy)
+nms = sorted(w._display_name(v) for v in tr.vessels.values())
+check("… a role name already in the tree is not used twice: 「役割-2」 "
+      "(user 2026-12-21; was a serial name)",
+      fy == ["LAD-2.cpr.json", "LM-2.cpr.json"] and nms.count("LAD") == 1
+      and nms.count("LAD-2") == 1 and nms.count("LM-2") == 1, (fy, nms))
 
 # ---- buttons -----------------------------------------------------------------
 for fn in ("ct_viewer.py", "ct_viewer_pygfx.py"):

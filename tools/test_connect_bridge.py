@@ -130,13 +130,17 @@ tree.add_vessel("d4", "D4", "branch",
                 CenterLine.from_points(d4_ctrl, step_mm=0.5).points, ctrl=d4_ctrl)
 b["paths"]["d4"] = p4
 w._populate()
-QInputDialog.getItem = staticmethod(lambda *a, **k: ("LAD", True))
+PICK = []
+w._reparent_pick = lambda top, rest, cur=None: (
+    PICK.append([k for _l, k, _ok in top]) or "lad")   # (no real window)
 w.selected_vid = lambda: "d4"
 for name in ("_set_parent", "_change_parent", "_reparent"):
     if hasattr(w, name):
         getattr(w, name)()
         break
 v4 = tree.vessels["d4"]
+check("親を変更: the LAD among the connectable lines (top)",
+      PICK and "lad" in PICK[0], PICK)
 check("親を変更: connected and extended to the LAD",
       v4.parent == "lad" and np.linalg.norm(v4.points[0] - [5, 0, 0]) < 0.3,
       (v4.parent, v4.points[0]))

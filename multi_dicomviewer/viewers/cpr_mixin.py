@@ -762,9 +762,17 @@ class CPRMixin:
         except Exception:                                # noqa: BLE001
             self._cpr_resume_show = None
 
+    #: after SaveEdit of points added at an end (端点の追加 / トレース再開):
+    #: the long-axis pane centred on the end point too (2026-12-18). Off
+    #: for now (user 2026-12-21: 「移動オフ」 — try the image staying where
+    #: it is; the short axis still goes to the point).
+    _CPR_RESUME_RECENTER = False
+
     def _cpr_show_resume_point(self) -> bool:
         """After SaveEdit: the short-axis on the remembered トレース再開
-        point (once), the long axis centred on it. True when moved there."""
+        point (once); the long axis centred on it only with
+        _CPR_RESUME_RECENTER (off: the image stays). True when moved
+        there."""
         P = getattr(self, "_cpr_resume_show", None)
         self._cpr_resume_show = None
         c = getattr(self, "_cpr", None)
@@ -782,8 +790,10 @@ class CPRMixin:
                 return False
             self._cpr_sync_bar()
             # the right long axis on it too — the green (selected) point at
-            # the image centre (user 2026-12-18: only the short axis moved)
-            self._cpr_center_map_on_current()
+            # the image centre (user 2026-12-18: only the short axis moved);
+            # off for now (user 2026-12-21: 「移動オフ」)
+            if self._CPR_RESUME_RECENTER:
+                self._cpr_center_map_on_current()
             self._refresh()
             return True
         except Exception:                                # noqa: BLE001
@@ -1639,8 +1649,9 @@ class CPRMixin:
 
     def _cpr_tree_menu(self, which, sx, sy, mi, vid,
                        with_target: bool = False) -> None:
-        """The short CPR-line menu: 編集 (Edit) / この血管名 / 全血管名 (and the
-        Territory 「ここにターゲット設定」 where the viewer offers it)."""
+        """The short CPR-line menu: 編集 (Edit) / Auto-Track ─ 選択を解除
+        (Deselect) ─ この血管名 / 全血管名 (and the Territory 「ここにター
+        ゲット設定」 first where the viewer offers it)."""
         from PyQt6.QtCore import QPoint
         from PyQt6.QtWidgets import QMenu
         menu = QMenu(self)
@@ -1673,21 +1684,24 @@ class CPRMixin:
             auto_act.setEnabled(
                 vid != (getattr(self, "_coro_edit_vid", "") or ""))
         names = getattr(self, "_coro_names", set())
-        show_act = all_act = None
-        if vid is not None:                      # この血管名 / 全血管名
-            menu.addSeparator()
-            show_act, all_act = self._cpr_name_acts(menu, vid, signals=False)
         # 選択を解除: drop the Coronary Tree selection so the orange highlight
         # goes away (a click on a line selects it; nothing un-selected it).
+        # Below 編集 / Auto-Track between two separators (user 2026-12-21:
+        # last in the menu it was easily missed; not the very top either).
         desel_act = None
         sel_cb = getattr(self, "_coro_select_cb", None)
         if vid is not None and sel_cb is not None:
+            menu.addSeparator()
             desel_act = menu.addAction(t("選択を解除 (Deselect)"))
             desel_act.setEnabled(any(
                 e.get("selected") for e in (getattr(self, "_coro_overlay", None)
                                             or []))
                 and not (tw is not None and hasattr(tw, "editing_vid")
                          and tw.editing_vid()))
+        show_act = all_act = None
+        if vid is not None:                      # この血管名 / 全血管名
+            menu.addSeparator()
+            show_act, all_act = self._cpr_name_acts(menu, vid, signals=False)
         gpos = self.pane[which].canvas.mapToGlobal(QPoint(int(sx), int(sy)))
         try:
             chosen = menu.exec(gpos)

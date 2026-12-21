@@ -1718,6 +1718,15 @@ class MainWindow(QMainWindow):
             "other as the same delta (needs two CT panes shown)"
         ))
         self._syncview_act.triggered.connect(self._toggle_syncview)
+        # 最少ブレ位相 (user 2026-12-21): the phase of one examination with
+        # the least motion, among the 3DCTs shown side by side
+        self._phase_motion_act = QAction(t("最少ブレ位相の自動選択…"), self)
+        self._phase_motion_act.setToolTip(t(
+            "横に並べて表示した同じ検査の異なるフェーズの3DCT（同じ断面数、"
+            "最大CT表示数まで）から、最もブレが少ないフェーズを選びます。"
+            "上下中央付近の200断面それぞれで、前後1枚の断面との HU の差"
+            "（断面全体の平均）を求め、その平均が最も小さいフェーズが1位です"))
+        self._phase_motion_act.triggered.connect(self._phase_motion_run)
         self._casepres_act = QAction(t("Case Presentation…"), self)
         self._casepres_act.setToolTip(t(
             "Build a time-ordered list of the open series (XA / IVUS / CT …) "
@@ -1761,7 +1770,8 @@ class MainWindow(QMainWindow):
         # The Tools order (user 2026-12-13): image tools, then the case /
         # panel / file tools
         for a in (self._rupture_act, self._ortho_act, self._coaxial_act,
-                  self._coreg_act, self._syncview_act, self._mplv_act,
+                  self._coreg_act, self._syncview_act,
+                  self._phase_motion_act, self._mplv_act,
                   self._calmeas_act):
             tm.addAction(a)
         tm.addSeparator()
@@ -2098,7 +2108,8 @@ class MainWindow(QMainWindow):
     # ============================ SyncCT =============================
     def _syncview_ct_viewers(self) -> list:
         """The shown CT viewers eligible for a SyncCT link (plain-MPR / 2-D
-        CT with an image), in reading order — at most the first two."""
+        CT with an image), in reading order (the link takes up to
+        _syncview_max() of them)."""
         out = []
         for pane in self._shown_panes():
             v = pane.current_viewer() if hasattr(pane, "current_viewer") else None
@@ -2107,6 +2118,93 @@ class MainWindow(QMainWindow):
                     and v.sync_view_available()):
                 out.append(v)
         return out
+
+    @staticmethod
+    def _syncview_max() -> int:
+        """How many CTs one SyncCT link takes: the live-3DCT-pane count of
+        Settings, at least 2 (user 2026-12-21: 3 or 4 CTs as well as 2)."""
+        try:
+            return max(2, int(settings.load_live_caps().get("CT", 2)))
+        except Exception:                                # noqa: BLE001
+            return 2
+
+    # ============================ 最少ブレ位相 ==========================
+    def _phase_motion_candidates(self) -> list:
+        """[(pane, viewer)] of the 3DCTs shown (reading order, a volume
+        loaded), at most the live-3DCT count (_syncview_max)."""
+        out = []
+        for pane in self._shown_panes():
+            v = pane.current_viewer() if hasattr(pane, "current_viewer") \
+                else None
+            if (v is None or getattr(v, "handles_modality", "") != "CT"
+                    or getattr(v, "_vol", None) is None):
+                continue
+            out.append((pane, v))
+        return out[:self._syncview_max()]
+
+    def _phase_motion_label(self, pane) -> str:
+        """「画面 n  Se… description」 of a pane."""
+        lab = t("画面 {n}", n=int(getattr(pane, "index", 0)) + 1)
+        uid = pane.shown_series_uid() if hasattr(pane, "shown_series_uid") \
+            else None
+        for p in (getattr(self, "_patients", None) or {}).values():
+            for st in p.studies.values():
+                se = st.series.get(uid) if uid else None
+                if se is not None:
+                    return f"{lab}  Se{se.number}  {se.description}".rstrip()
+        return lab
+
+    def _phase_motion_run(self) -> None:
+        """Tools ▸ 最少ブレ位相の自動選択 (user 2026-12-21): each shown 3DCT
+        phase scored (core.phase_motion: the HU difference of each of the
+        200 middle slices to the slice before / after, the whole slice);
+        the ranking shown, the phase with the least motion made the active
+        pane."""
+        from multi_dicomviewer.core import phase_motion as pm
+        cand = self._phase_motion_candidates()
+        if len(cand) < 2:
+            QMessageBox.information(
+                self, t("最少ブレ位相"),
+                t("同じ検査の異なるフェーズの3DCTを2つ以上、横に並べて表示"
+                  "してから実行してください。"))
+            return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            res = pm.rank_phases([(i, v._vol) for i, (_p, v) in
+                                  enumerate(cand)])
+        finally:
+            QApplication.restoreOverrideCursor()
+        ranked, skipped = res["ranked"], res["skipped"]
+        lines = []
+        for r, (i, s) in enumerate(ranked, 1):
+            mark = "★ " if r == 1 else ""
+            lines.append(t("{r}位  {m}{lab}  （ブレの指標 {s:.1f} HU）",
+                           r=r, m=mark, lab=self._phase_motion_label(
+                               cand[i][0]), s=s))
+        for i, why in skipped:
+            lines.append(t("対象外  {lab}  （{why}）",
+                           lab=self._phase_motion_label(cand[i][0]),
+                           why=t("断面の枚数が違います") if why == "slices"
+                           else t("画像がありません")))
+        if len(ranked) < 2:
+            QMessageBox.information(
+                self, t("最少ブレ位相"),
+                t("断面の枚数が同じ3DCTが2つ以上必要です。") + "\n\n"
+                + "\n".join(lines))
+            return
+        best = cand[ranked[0][0]][0]
+        try:
+            self._set_active_pane(best)          # the best one framed
+        except Exception:                                # noqa: BLE001
+            traceback.print_exc()
+        n = len(range(*pm.slice_range(res["slices"] or 0)))
+        QMessageBox.information(
+            self, t("最少ブレ位相"),
+            t("最もブレが少ないフェーズ: {lab}",
+              lab=self._phase_motion_label(best)) + "\n\n"
+            + "\n".join(lines) + "\n\n"
+            + t("上下中央付近の {n} 断面それぞれと前後1枚の断面との HU の差"
+                "（断面全体の平均）。小さいほどブレが少ない。", n=n))
 
     @staticmethod
     def _sv_sep():
@@ -2444,7 +2542,7 @@ class MainWindow(QMainWindow):
                   "SyncCT on."),
             )
             return
-        viewers = viewers[:2]
+        viewers = viewers[:self._syncview_max()]  # 2 … N (user 2026-12-21)
         from multi_dicomviewer.ui import sync_view as _sv
         # 1) Image alignment (user 2026-11-23): keep the current views, or move
         #    each CT so its MV-AoV point / Apex point is the image centre, or
@@ -2469,7 +2567,7 @@ class MainWindow(QMainWindow):
         # starts with Spin= (head up / feet down) — before the link, so the
         # roll isn't mirrored onto the other CT a second time.
         self._sv_spin_left(viewers)
-        self._syncview_link = _sv.SyncViewLink(viewers[0], viewers[1], self)
+        self._syncview_link = _sv.SyncViewLink(list(viewers), self)
         self._syncview_link.set_undo_callback(self._sv_update_undo_buttons)
         if self._syncview_link.level_link_active():
             if how in _sv.LANDMARKS:

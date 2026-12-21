@@ -49,21 +49,24 @@ class FakeAct:
 
 
 class FakeMenu:
-    pick, seen = None, []
+    pick, seen, seqs = None, [], []
 
     def __init__(self, *_a):
         self.items = []
+        self.seq = []                            # texts and "─" separators
 
     def addAction(self, text):
         a = FakeAct(text)
         self.items.append(a)
+        self.seq.append(text)
         return a
 
     def addSeparator(self):
-        pass
+        self.seq.append("─")
 
     def exec(self, *_a):
         FakeMenu.seen.append(self.items)
+        FakeMenu.seqs.append(self.seq)
         for a in self.items:
             if FakeMenu.pick and a.text == FakeMenu.pick:
                 return a
@@ -96,19 +99,27 @@ QtW.QMenu = FakeMenu
 h = Host()
 FakeMenu.pick = None
 h._cpr_tree_menu("B", 3, 4, None, "v7")
-texts = [a.text for a in FakeMenu.seen[-1]]
-check("menu: 編集 / この血管名 / 全血管名 / 選択を解除 (in that order)",
-      texts == [t("編集 (Edit)"), t("この血管名"), t("全血管名"),
-                t("選択を解除 (Deselect)")], str(texts))
+texts = FakeMenu.seqs[-1]
+check("menu: 編集 ─ 選択を解除 ─ この血管名 / 全血管名 (user 2026-12-21: "
+      "not last — between separators below 編集)",
+      texts == [t("編集 (Edit)"), "─", t("選択を解除 (Deselect)"), "─",
+                t("この血管名"), t("全血管名")], str(texts))
+
+
+def desel_item():
+    return next(a for a in FakeMenu.seen[-1]
+                if a.text == t("選択を解除 (Deselect)"))
+
+
 check("選択を解除 enabled while a line is selected (orange)",
-      FakeMenu.seen[-1][-1].enabled)
+      desel_item().enabled)
 FakeMenu.pick = t("選択を解除 (Deselect)")
 h._cpr_tree_menu("B", 3, 4, None, "v7")
 check("選択を解除 → select callback with '' (clear)", h.sel == [""], str(h.sel))
 h._coro_overlay = [{"vid": "v7", "selected": False}]
 FakeMenu.pick = None
 h._cpr_tree_menu("B", 3, 4, None, "v7")
-check("nothing selected → 選択を解除 greyed", not FakeMenu.seen[-1][-1].enabled)
+check("nothing selected → 選択を解除 greyed", not desel_item().enabled)
 check("i18n en", i18n.t("選択を解除 (Deselect)") == "選択を解除 (Deselect)")
 
 

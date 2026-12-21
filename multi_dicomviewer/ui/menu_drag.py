@@ -17,7 +17,6 @@ once, wherever the mouse is."""
 from __future__ import annotations
 
 from PyQt6.QtCore import QEvent, QObject, Qt
-from PyQt6.QtWidgets import QApplication
 
 #: the frame (px) round the items that grabs the menu
 FRAME_PX = 8
@@ -36,7 +35,8 @@ class _MenuDrag(QObject):
         if on == self._arrows:
             return
         try:
-            if on:
+            from PyQt6.QtWidgets import QApplication     # (here: a stand-in
+            if on:                                       # QtWidgets in tests)
                 QApplication.setOverrideCursor(Qt.CursorShape.SizeAllCursor)
             else:
                 QApplication.restoreOverrideCursor()

@@ -458,6 +458,7 @@ class TW:
     _emit_renamed = W._emit_renamed
     _rename = W._rename
     _rename_commit = W._rename_commit
+    _name_owner = W._name_owner                  # one name per line (12-21)
     _retarget_viewer_path = W._retarget_viewer_path
 
     def _populate(self):

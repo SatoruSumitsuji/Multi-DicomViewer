@@ -22,6 +22,11 @@ Two layers of mirroring:
    viewers' lv_cosync_* contract (built for the retired LV-CoSync).
 
 Both layers are re-entrancy guarded so a mirrored change never echoes back.
+
+Up to the live-3DCT-pane count (user 2026-12-21: 3 or 4 CTs too): the link
+takes 2 … N viewers; an operation in one is mirrored to EVERY other one the
+same way (the level link too), the undo snapshots hold all of them and the
+same-scale match makes every one the first one's scale.
 """
 from __future__ import annotations
 
@@ -76,9 +81,17 @@ def center_on_point(viewers, which: str) -> bool:
 
 
 class SyncViewLink(QObject):
-    def __init__(self, viewer_a, viewer_b, parent=None):
+    def __init__(self, viewer_a, viewer_b=None, parent=None):
+        """SyncViewLink(a, b[, parent]) — or SyncViewLink([a, b, c …][,
+        parent]): 2 … N viewers."""
+        if isinstance(viewer_a, (list, tuple)):
+            viewers = [v for v in viewer_a if v is not None]
+            if parent is None and isinstance(viewer_b, QObject):
+                parent = viewer_b
+        else:
+            viewers = [viewer_a, viewer_b]
         super().__init__(parent)
-        self._v = [viewer_a, viewer_b]
+        self._v = list(viewers)
         self._syncing = False
         self._level_fraction = False            # False = mm, True = 按分 (fraction)
         #: Reference point of the "mm" level link: "mv" (default — user
@@ -114,15 +127,20 @@ class SyncViewLink(QObject):
         self._push_snapshot(force=True)         # base state (before any gesture)
 
     # -- view-operation mirror -------------------------------------------
+    def _others(self, src: int) -> list:
+        """Every linked viewer but number *src*."""
+        return [v for i, v in enumerate(self._v) if i != src]
+
     def _on_op(self, src: int, kind: str, params) -> None:
         if self._syncing:
             return
-        vd = self._v[1 - src]
         self._syncing = True
         try:
-            vd.apply_sync_op(kind, dict(params))
-        except Exception:                                # noqa: BLE001
-            pass
+            for vd in self._others(src):         # every other CT (12-21)
+                try:
+                    vd.apply_sync_op(kind, dict(params))
+                except Exception:                        # noqa: BLE001
+                    pass
         finally:
             self._syncing = False
         if self._level_on and self._moves_level(kind, params):
@@ -152,9 +170,9 @@ class SyncViewLink(QObject):
 
     # -- paired-snapshot undo / redo (method A) --------------------------
     def _snap_pair(self):
+        """The view state of every linked viewer (one undo entry)."""
         try:
-            return (self._v[0].capture_view_state(),
-                    self._v[1].capture_view_state())
+            return tuple(v.capture_view_state() for v in self._v)
         except Exception:                                # noqa: BLE001
             return None
 
@@ -173,8 +191,8 @@ class SyncViewLink(QObject):
         self._restoring = True
         self._settle.stop()
         try:
-            self._v[0].restore_view_state(dict(pair[0]))
-            self._v[1].restore_view_state(dict(pair[1]))
+            for v, st in zip(self._v, pair):
+                v.restore_view_state(dict(st))
         except Exception:                                # noqa: BLE001
             pass
         finally:
@@ -260,29 +278,34 @@ class SyncViewLink(QObject):
     def _on_level(self, src: int, mm: float) -> None:
         if self._syncing or not self._level_on:
             return
-        vs, vd = self._v[src], self._v[1 - src]
+        vs = self._v[src]
         self._syncing = True
         try:
-            if self._level_fraction:
-                frac = vs.lv_cosync_level_fraction()
-                if frac is not None:
-                    vd.lv_cosync_set_level_fraction(float(frac), silent=True)
-            else:
-                # same mm from the reference point (MV-AoV or Apex) plane of
-                # each CT, along the short-axis normal (core/lv_level.py)
-                from multi_dicomviewer.core import lv_level
-                d = lv_level.landmark_offset_mm(vs, self._mm_ref)
-                if not (d is not None and lv_level.set_landmark_offset_mm(
-                        vd, self._mm_ref, d, silent=True)):
-                    d = float(mm) - self._ref_level(vs)
-                    vd.lv_cosync_set_level_mm(self._ref_level(vd) + d,
-                                              silent=True)
-        except Exception:                                # noqa: BLE001
-            pass
+            for vd in self._others(src):         # every other CT (12-21)
+                try:
+                    self._level_to(vs, vd, mm)
+                except Exception:                        # noqa: BLE001
+                    pass
         finally:
             self._syncing = False
         if not self._restoring:                 # level paging is undoable too
             self._settle.start()
+
+    def _level_to(self, vs, vd, mm: float) -> None:
+        """*vd*'s short-axis level set from *vs*'s (按分 or mm)."""
+        if self._level_fraction:
+            frac = vs.lv_cosync_level_fraction()
+            if frac is not None:
+                vd.lv_cosync_set_level_fraction(float(frac), silent=True)
+            return
+        # same mm from the reference point (MV-AoV or Apex) plane of each
+        # CT, along the short-axis normal (core/lv_level.py)
+        from multi_dicomviewer.core import lv_level
+        d = lv_level.landmark_offset_mm(vs, self._mm_ref)
+        if not (d is not None and lv_level.set_landmark_offset_mm(
+                vd, self._mm_ref, d, silent=True)):
+            d = float(mm) - self._ref_level(vs)
+            vd.lv_cosync_set_level_mm(self._ref_level(vd) + d, silent=True)
 
     # -- same-scale option -----------------------------------------------
     def match_scale(self) -> None:
@@ -291,20 +314,21 @@ class SyncViewLink(QObject):
         the same scale no matter which pane is shown (Bi / Lt / Rt) — not just the
         one visible when matched. Falls back to the shown-pane match on an older
         viewer without the per-pane API."""
-        a, b = self._v[0], self._v[1]
-        try:
-            if hasattr(a, "sync_view_get_scale_pane") \
-                    and hasattr(b, "sync_view_set_scale_pane"):
-                for k in ("A", "B"):
-                    mmpp = a.sync_view_get_scale_pane(k)
-                    if mmpp:
-                        b.sync_view_set_scale_pane(k, mmpp)
-                return
-            ps = a.sync_view_get_scale()
-            if ps:
-                b.sync_view_set_scale(ps)
-        except Exception:                                # noqa: BLE001
-            pass
+        a = self._v[0]
+        for b in self._v[1:]:                    # every other CT (12-21)
+            try:
+                if hasattr(a, "sync_view_get_scale_pane") \
+                        and hasattr(b, "sync_view_set_scale_pane"):
+                    for k in ("A", "B"):
+                        mmpp = a.sync_view_get_scale_pane(k)
+                        if mmpp:
+                            b.sync_view_set_scale_pane(k, mmpp)
+                    continue
+                ps = a.sync_view_get_scale()
+                if ps:
+                    b.sync_view_set_scale(ps)
+            except Exception:                            # noqa: BLE001
+                pass
 
     def viewers(self) -> list:
         return list(self._v)

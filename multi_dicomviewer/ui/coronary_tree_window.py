@@ -1073,12 +1073,7 @@ class CoronaryTreeWindow(SnapDock):
                 self._apply_cpr_meta(self._tree.vessels[same], data)
                 return self.update_vessel_cpr(same, np.asarray(ctrl, float), path)
         nm = (str(name).strip() if name else "") or "vessel"
-        existing = {v.name for v in self._tree.vessels.values()}
-        if nm in existing:                       # uniquify: "LAD" → "LAD (2)"
-            base, k = nm, 2
-            while f"{base} ({k})" in existing:
-                k += 1
-            nm = f"{base} ({k})"
+        nm = self._unique_name(nm)               # "LAD" taken → "LAD-2"
         ctrl_arr = np.asarray(ctrl, float)
         cl = CenterLine.from_points(ctrl_arr, step_mm=_CPR_STEP_MM)
         new_vid = self._unique_vid()
@@ -1724,9 +1719,63 @@ class CoronaryTreeWindow(SnapDock):
         name prompt for a branch)."""
         v = self._tree.vessels.get(vid)
         if v is not None and name and name.strip():
-            v.name = name.strip()
+            v.name = self._unique_name(name.strip(), vid)   # no duplicate
             self._populate()
             self._emit_renamed()
+
+    # ---- one name per line (user 2026-12-21: the same name on two lines —
+    # e.g. in 親を変更's list — was very confusing): a name is "used" by a
+    # line when it is its Vessel-column name, its name without the FixName
+    # or its full name (letter case ignored). Names made by the program get
+    # "-2", "-3" …; a name typed by the user that is taken is refused. -----
+    def _name_owner(self, name, except_vid=None):
+        """The vid of ANOTHER line already using *name*, or None."""
+        k = (name or "").strip().lower()
+        if not k:
+            return None
+        try:
+            fix = self._tree_fix()
+        except Exception:                                # noqa: BLE001
+            fix = ""
+        for ovid, ov in self._tree.vessels.items():
+            if ovid == except_vid:
+                continue
+            try:
+                used = {self._display_name(ov), self._rename_base(ov, fix),
+                        ov.name or ""}
+            except Exception:                            # noqa: BLE001
+                used = {ov.name or ""}
+            if k in {u.strip().lower() for u in used if u}:
+                return ovid
+        return None
+
+    def _role_name(self, role, except_vid=None, folder=None,
+                   fix="") -> str:
+        """A line named after its role (LM / LAD / LCX / RCA): *role*, or —
+        when another line has that name — *role*-2, -3 … as other names
+        (user 2026-12-21); with *folder*, also no <name><fix>.cpr.json
+        there."""
+        def free(nm):
+            if self._name_owner(nm, except_vid) is not None:
+                return False
+            return not (folder and os.path.exists(
+                os.path.join(folder, nm + (fix or "") + ".cpr.json")))
+        if free(role):
+            return role
+        k = 2
+        while not free(f"{role}-{k}"):
+            k += 1
+        return f"{role}-{k}"
+
+    def _unique_name(self, name, except_vid=None) -> str:
+        """*name*, or *name*-2, -3 … — the first no other line uses."""
+        base = (name or "").strip() or "vessel"
+        if self._name_owner(base, except_vid) is None:
+            return base
+        k = 2
+        while self._name_owner(f"{base}-{k}", except_vid) is not None:
+            k += 1
+        return f"{base}-{k}"
 
     # ----------------------------------------------------------- display
     # --- configurable colours (Settings ▸ Coronary Tree / Territory) ---------
@@ -4303,11 +4352,13 @@ class CoronaryTreeWindow(SnapDock):
         if v is None:
             return
         rename = False
-        if role in ROOT_ROLES and self._display_name(v) != role:
+        # the role's name, or 「役割-2」… when another line has it (12-21)
+        rname = self._role_name(role, vid) if role in ROOT_ROLES else role
+        if role in ROOT_ROLES and self._display_name(v) != rname:
             rename = QMessageBox.question(
                 self, t("役割"),
                 t("血管名称を役割名「{role}」に変更しますか？\n（{name} → {role}）",
-                  role=role, name=self._display_name(v)),
+                  role=rname, name=self._display_name(v)),
                 QMessageBox.StandardButton.Yes
                 | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.Yes,
@@ -4315,7 +4366,7 @@ class CoronaryTreeWindow(SnapDock):
         self._tree.set_role(vid, role)
         undo = {vid: (v.name, v.detail_name)}
         if rename:
-            v.name = v.detail_name = role
+            v.name = v.detail_name = rname
         self._populate()
         self.treeChanged.emit()
         if rename:
@@ -4392,6 +4443,15 @@ class CoronaryTreeWindow(SnapDock):
         name = (name or "").strip()
         if v is None or not name or name == self._display_name(v):
             return
+        owner = self._name_owner(name, vid)
+        if owner is not None:                    # one name per line (12-21)
+            ov = self._tree.vessels.get(owner)
+            from PyQt6.QtCore import QTimer
+            msg = t("「{n}」は別の線（{o}）の名前に使われています。"
+                    "別の名前にしてください。", n=name,
+                    o=self._display_name(ov) if ov is not None else owner)
+            QTimer.singleShot(0, lambda: self._warn(msg))
+            return
         undo = {vid: (v.name, v.detail_name)}
         # The Vessel-column name (the DetailName of old): the file becomes
         # <name> + FixName.
@@ -4416,44 +4476,13 @@ class CoronaryTreeWindow(SnapDock):
             self._warn(t("ルート(LM/LAD/LCX/RCA)の親は変更できません。"
                          "役割を「枝」に変えてから接続してください。"))
             return
-        # Candidate parents = EVERY other vessel — roots AND branches — except vid
-        # itself and its own descendants (attaching to a descendant would make a
-        # cycle). So e.g. D9 can be re-parented onto another branch (D9aL), not
-        # only onto a trunk.
-        banned = {vid, *self._tree.descendants(vid)}
-        cand_keys = [k for k in self._tree.vessels
-                     if k not in banned]
-        if not cand_keys:
+        top, rest = self._reparent_choices(vid)
+        if not any(ok for _l, _k, ok in rest):
             self._warn(t("親にできる血管がありません。"))
             return
-        # Order roots first (LM/LAD/LCX/RCA), then branches by name, so a long
-        # all-vessel list stays navigable.
-        def _sort_key(k):
-            vv = self._tree.vessels[k]
-            if vv.role in ROOT_ROLES:
-                return (0, ROOT_ROLES.index(vv.role), vv.name or "")
-            return (1, 0, vv.name or "")
-        cand_keys.sort(key=_sort_key)
-        # Build a readable, UNIQUE label per candidate (a root shows its role;
-        # a branch shows its name; collisions get a " [n]" suffix so the reverse
-        # label→key lookup can never pick the wrong vessel).
-        labels, keys, seen = [], [], {}
-        for k in cand_keys:
-            vv = self._tree.vessels[k]
-            if vv.role in ROOT_ROLES:
-                base = vv.role if vv.name == vv.role else f"{vv.role}（{vv.name}）"
-            else:
-                base = vv.name or k
-            n = seen.get(base, 0) + 1
-            seen[base] = n
-            labels.append(base if n == 1 else f"{base} [{n}]")
-            keys.append(k)
-        cur = labels[keys.index(v.parent)] if v.parent in keys else labels[0]
-        pick, ok = QInputDialog.getItem(self, t("親を変更"), t("新しい親:"),
-                                        labels, labels.index(cur), False)
-        if not (ok and pick):
+        new_parent = self._reparent_pick(top, rest, v.parent)
+        if not new_parent:
             return
-        new_parent = keys[labels.index(pick)]
         # Safety: a manual re-parent must respect the same proximity rule as 接続.
         # The nearer of the branch's two endpoints must be within _CONNECT_TOL_MM
         # of the chosen parent's centreline (this is exactly the distance
@@ -4471,6 +4500,101 @@ class CoronaryTreeWindow(SnapDock):
         self._bridge_to_parent(vid)
         self._populate()
         self.treeChanged.emit()
+
+    def _reparent_choices(self, vid):
+        """The two parts of 親を変更's list (user 2026-12-21): *top* = the
+        lines it can be connected to (its nearer end within
+        _CONNECT_TOL_MM of the line, not itself / its own branches), *rest*
+        = every other line — its own branches greyed (a cycle). Each
+        [(label, vid, selectable)]; roots first (LM / LAD / LCX / RCA),
+        then branches by name; a label is the line's name (a root its role
+        and name), made unique with " [n]"."""
+        banned = {vid, *self._tree.descendants(vid)}
+        keys = [k for k in self._tree.vessels if k != vid]
+
+        def _sort_key(k):
+            vv = self._tree.vessels[k]
+            nm = self._display_name(vv)
+            if vv.role in ROOT_ROLES:
+                return (0, ROOT_ROLES.index(vv.role), nm)
+            return (1, 0, nm)
+        keys.sort(key=_sort_key)
+        label, seen = {}, {}
+        for k in keys:
+            vv = self._tree.vessels[k]
+            nm = self._display_name(vv) or k
+            if vv.role in ROOT_ROLES:
+                base = vv.role if nm == vv.role else f"{vv.role}（{nm}）"
+            else:
+                base = nm
+            n = seen.get(base, 0) + 1
+            seen[base] = n
+            label[k] = base if n == 1 else f"{base} [{n}]"
+        top = []
+        for k in keys:
+            if k in banned:
+                continue
+            try:
+                best = self._tree._nearest_endpoint_to(vid, [k])
+            except Exception:                            # noqa: BLE001
+                best = None
+            if best is not None and best["dist"] <= _CONNECT_TOL_MM:
+                top.append((label[k], k, True))
+        rest = [(label[k], k, k not in banned) for k in keys]
+        return top, rest
+
+    def _reparent_pick(self, top, rest, current=None):
+        """親を変更's window: the connectable lines first, a separator, then
+        every line (user 2026-12-21). Returns the chosen vid or None."""
+        from PyQt6.QtGui import QFont
+        from PyQt6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox,
+                                     QLabel, QVBoxLayout)
+        dlg = QDialog(self)
+        dlg.setWindowTitle(t("親を変更"))
+        lay = QVBoxLayout(dlg)
+        lay.addWidget(QLabel(t("新しい親:")))
+        cb = QComboBox(dlg)
+        cb.setMaxVisibleItems(30)
+        mdl = cb.model()
+
+        def header(text):
+            cb.addItem(text, None)
+            it = mdl.item(cb.count() - 1)
+            it.setEnabled(False)
+            f = QFont(it.font())
+            f.setBold(True)
+            it.setFont(f)
+
+        header(t("変更可能な血管（接続できる距離）"))
+        if not top:
+            cb.addItem("  " + t("（変更可能な血管はありません）"), None)
+            mdl.item(cb.count() - 1).setEnabled(False)
+        for lab, k, _ok in top:
+            cb.addItem("  " + lab, k)
+        cb.insertSeparator(cb.count())
+        header(t("すべての線"))
+        for lab, k, ok in rest:
+            cb.addItem("  " + lab, k)
+            if not ok:
+                mdl.item(cb.count() - 1).setEnabled(False)
+        sel = next((i for i in range(cb.count()) if cb.itemData(i) == current
+                    and mdl.item(i) is not None and mdl.item(i).isEnabled()),
+                   None)
+        if sel is None:
+            sel = next((i for i in range(cb.count())
+                        if cb.itemData(i) is not None
+                        and mdl.item(i) is not None
+                        and mdl.item(i).isEnabled()), 0)
+        cb.setCurrentIndex(sel)
+        lay.addWidget(cb)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
+                              | QDialogButtonBox.StandardButton.Cancel)
+        bb.accepted.connect(dlg.accept)
+        bb.rejected.connect(dlg.reject)
+        lay.addWidget(bb)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return None
+        return cb.currentData() or None
 
     #: a connected line whose proximal end is farther than this (mm) from
     #: its connection point is extended to it (shorter = already touching)
@@ -4859,11 +4983,21 @@ class CoronaryTreeWindow(SnapDock):
             return False
 
     # ---- separate / connect a CPR line (user 2026-11-18) -------------------
-    @staticmethod
-    def _serial_name(folder: str) -> str:
-        """The next serial (NN) in *folder* — the same numbering as Next."""
+    def _serial_name(self, folder: str) -> str:
+        """The next serial (NN) in *folder* — the same numbering as Next —
+        that no line of the tree uses as its name either (user 2026-12-21:
+        no duplicate names)."""
         from multi_dicomviewer.viewers.cpr_mixin import CPRMixin
-        return CPRMixin._cpr_next_serial(folder)
+        nm = CPRMixin._cpr_next_serial(folder)
+        try:
+            n = int(nm)
+        except ValueError:
+            return nm
+        while (self._name_owner(nm) is not None
+               or os.path.exists(os.path.join(folder, nm + ".cpr.json"))):
+            n += 1
+            nm = f"{n:02d}"
+        return nm
 
     @staticmethod
     def _cpr_file_with(base, ctrl, series=None, src_dir="") -> dict:
@@ -5295,12 +5429,11 @@ class CoronaryTreeWindow(SnapDock):
             name = self._serial_name(folder)
             base = ""
             role = av.role if av.role in ROOT_ROLES else "branch"
-            if role in ROOT_ROLES and not any(
-                    self._display_name(x) == role
-                    for x in tree.vessels.values()) and not os.path.exists(
-                    os.path.join(folder, role + fix + ".cpr.json")):
-                # named after the role at once (no question), the file too
-                base, name = role, role + fix
+            if role in ROOT_ROLES:
+                # named after the role at once (no question), the file too;
+                # 「役割-2」… when another line / file has it (12-21)
+                base = self._role_name(role, None, folder, fix)
+                name = base + fix
             vid = self._unique_vid()
             pts = CenterLine.from_points(ctrl, step_mm=_CPR_STEP_MM).points
             nv = tree.add_vessel(vid, name, role, pts, ctrl=ctrl)
@@ -5410,8 +5543,8 @@ class CoronaryTreeWindow(SnapDock):
             nv = tree.add_vessel(vid, name, role or "branch", pts, ctrl=ctrl)
             nv.auto_traced = True
             nv.seed_group = grp
-            if role:
-                nv.name = nv.detail_name = role
+            if role:                             # 「役割-2」… if taken (12-21)
+                nv.name = nv.detail_name = self._role_name(role, vid)
                 out["roles"][vid] = role
             p = os.path.join(folder, name + ".cpr.json")
             rec = self._cpr_file_with(None, ctrl, b.get("series"),
@@ -5477,7 +5610,7 @@ class CoronaryTreeWindow(SnapDock):
         if self._write_cpr(p, rec):
             b["paths"][vid] = p
             out["path"] = p
-        nv.name = nv.detail_name = "LM"
+        nv.name = nv.detail_name = self._role_name("LM", vid)  # LM-2 … (12-21)
         out["vid"] = vid
         try:
             self._batch_rename(only={vid}, ask=False,

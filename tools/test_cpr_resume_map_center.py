@@ -1,7 +1,8 @@
-"""トレース再開 → SaveEdit: the short axis opens on the point the trace was
-resumed from, and the RIGHT long axis (the map pane) is centred on it too —
-the green (selected) edit point at the image centre (user 2026-12-18: only
-the short axis moved; the long axis stayed where it was).
+"""トレース再開 / 端点の追加 → SaveEdit: the short axis opens on the point the
+trace was resumed from. The RIGHT long axis (the map pane) is NOT moved now
+(user 2026-12-21: 「移動オフ」 — the image stays where it is; the screen
+position of the image kept). With _CPR_RESUME_RECENTER on it is centred on
+the point as before (user 2026-12-18) — the switch kept for trying both.
 
 Runs on the VTK viewer, or the pygfx one when VTK is missing (Mac venv).
 """
@@ -105,20 +106,40 @@ cx, cy = pane_centre()
 check("before: the resumed point is off the long axis' centre",
       np.hypot(sx - cx, sy - cy) > 30, (sx, sy, cx, cy))
 
+check("移動オフ by default (_CPR_RESUME_RECENTER False)",
+      v._CPR_RESUME_RECENTER is False)
 # トレース再開 from point 4 (the end of the line as it was), then SaveEdit
+s0 = screen_of(P)
 v._cpr_resume_mark(p3[:4], 3)
 moved = v._cpr_show_resume_point()
 app.processEvents()
 check("SaveEdit: the short axis on the resumed point",
       moved and v._cpr["idx"] == int(idxs[3]) and v._cpr_at_ctrl() == 3,
       (v._cpr["idx"], idxs))
+s1 = screen_of(P)
+check("… the right long axis NOT moved (the image where it was)",
+      np.hypot(s1[0] - s0[0], s1[1] - s0[1]) < 1.0, (s0, s1))
+check("… only once", not v._cpr_show_resume_point())
+
+# the switch on: centred as before (2026-12-18)
+c["idx"] = int(idxs[0])
+v._cpr_sync_bar()
+v._refresh()
+app.processEvents()
+type(v)._CPR_RESUME_RECENTER = True
+try:
+    v._cpr_resume_mark(p3[:4], 3)
+    moved = v._cpr_show_resume_point()
+    app.processEvents()
+finally:
+    type(v)._CPR_RESUME_RECENTER = False
 sx, sy = screen_of(P)
 cx, cy = pane_centre()
-check("… the right long axis centred on it (the green point mid-image)",
-      np.hypot(sx - cx, sy - cy) < 3.0, (sx, sy, cx, cy))
+check("switch on: the right long axis centred on it (the green point "
+      "mid-image)", moved and np.hypot(sx - cx, sy - cy) < 3.0,
+      (sx, sy, cx, cy))
 check("… the crossing on it too", np.allclose(v._center, P, atol=1e-6),
       (v._center, P))
-check("… only once", not v._cpr_show_resume_point())
 
 v.close()
 print(("VTK" if VTK else "pygfx") + " —",
