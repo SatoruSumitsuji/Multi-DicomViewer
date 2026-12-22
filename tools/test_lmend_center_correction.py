@@ -28,7 +28,9 @@ viewer (VTK, else pygfx)
 - manual points: right-click 「手動補正」 (MPR point menu and short-axis
   menu), a dragged point; kept in the .cpr.json meta; drawn as ◇
 - Center Correction off → a Draw Point is the click as it is
-- a Draw Point set → the crossing on it AND the point in the pane middle
+- a Draw Point set → the crossing on it; the pane is NOT moved (user
+  2026-12-22 — the point stays where it was on the screen); the old
+  pan to the pane middle (user 2026-12-15) behind _SEED_PAN_CLICKED
 Synthetic CT, fake HOME, no real dialogs.
 
     python tools/test_lmend_center_correction.py
@@ -487,7 +489,7 @@ check("Draw Line armed + on → Draw Line clicks corrected",
       v._cc_draw_line_on())
 v._coronary_mpr_pending = False
 
-# ---- a Draw Point: the crossing on it, the point in the pane middle ---------------
+# ---- a Draw Point: the crossing on it, the pane not moved -------------------------
 v._coro_lm_put({"LM": LMEND}, [])
 v._seed_state = "placing"
 v._seed_group = "LAD"
@@ -495,6 +497,7 @@ v._seed_pts, v._seed_grps = [], []
 nB = np.asarray(v._axes_for("B")[2], float)
 PD = np.array([60.0, 45.0, 20.0])
 PD = PD - float(np.dot(PD - np.asarray(v._pc["B"], float), nB)) * nB
+sx0, sy0 = v._seed_screen("B", PD)
 v._seed_add_point(PD, "B")
 for _ in range(3):
     app.processEvents()
@@ -502,9 +505,19 @@ c_ = v.pane["B"].canvas
 sx, sy = v._seed_screen("B", PD)
 check("Draw Point: the crossing on the point",
       np.linalg.norm(np.asarray(v._center) - PD) < 1.0, v._center)
-check("… and the point in the pane's middle",
+check("… and the pane not moved (the point where it was on the screen)",
+      abs(sx - sx0) < 1.0 and abs(sy - sy0) < 1.0, ((sx0, sy0), (sx, sy)))
+# the old pan (_SEED_PAN_CLICKED): the point in the pane's middle
+v._SEED_PAN_CLICKED = True
+PE = PD + 6.0 * np.asarray(v._axes_for("B")[0], float)
+v._seed_add_point(PE, "B")
+for _ in range(3):
+    app.processEvents()
+sx, sy = v._seed_screen("B", PE)
+check("_SEED_PAN_CLICKED on: the point in the pane's middle",
       abs(sx - c_.width() / 2.0) < 3.0 and abs(sy - c_.height() / 2.0) < 3.0,
       (sx, sy, c_.width() / 2.0, c_.height() / 2.0))
+v._SEED_PAN_CLICKED = False
 
 print("VTK" if VTK else "pygfx", "—", "ALL PASS" if not fails
       else f"{len(fails)} FAIL: {fails}")

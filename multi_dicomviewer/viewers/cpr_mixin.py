@@ -9454,7 +9454,8 @@ class CPRMixin:
         """A new point *P* (set on pane *which*) in the current group
         (one undo step); the other pane shows its section. *sid*: the
         series it belongs to (no section shown, nothing panned — the next
-        point is clicked on the same image)."""
+        point is clicked on the same image). Without *sid* the clicked
+        pane is not panned either (_SEED_PAN_CLICKED)."""
         self._seed_snap_push()
         grps = self._seed_grps_get()
         sers = self._seed_sers_get()
@@ -9529,6 +9530,10 @@ class CPRMixin:
     #: section only when it lies this much (share of its length) in the
     #: clicked pane's plane (else the section keeps its orientation)
     _SEED_SECT_INPLANE = 0.3
+    #: AutoTrack single point (and a dragged point): pan the CLICKED pane so
+    #: the point is in its middle (user 2026-12-15). Off (user 2026-12-22:
+    #: the image is not moved, as with a Shift series); kept to bring back.
+    _SEED_PAN_CLICKED = False
 
     def _seed_show_section(self, which, k) -> bool:
         """Draw Point (user 2026-12-14): the OTHER pane shows the section
@@ -9538,7 +9543,8 @@ class CPRMixin:
         course — the line to the nearest point, or, when the point lies
         between its two nearest, the line through those two (taken in
         *which*'s plane: the two panes stay at right angles). The clicked
-        pane keeps its plane; its crossline moves to the point. False =
+        pane keeps its plane and its view (not panned — user 2026-12-22);
+        its crossline moves to the point. False =
         nothing changed (the other pane a VR / no frames)."""
         other = "A" if which == "B" else "B"
         if (getattr(self, "_vr_on", None) or {}).get(other):
@@ -9595,9 +9601,13 @@ class CPRMixin:
             pan = getattr(self, "_pan", None)
             if isinstance(pan, dict) and other in pan:
                 pan[other] = np.zeros(2)         # pygfx: no pan
-            # the clicked pane too: the point (= the new crossing) in its
-            # middle (user 2026-12-15) — its plane kept, the view panned
-            self._pan_pane_to(which, self._center)
+            # the clicked pane: not moved (user 2026-12-22: a single
+            # AutoTrack point brought the image's centre onto it — a
+            # Shift series never did); its crossline moves to the point.
+            # _SEED_PAN_CLICKED = True brings back the 2026-12-15 pan (the
+            # point in the clicked pane's middle, its plane kept).
+            if self._SEED_PAN_CLICKED:
+                self._pan_pane_to(which, self._center)
             self._refresh()
         except Exception:                                # noqa: BLE001
             import traceback

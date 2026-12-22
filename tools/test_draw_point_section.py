@@ -9,6 +9,11 @@ pane show the section through it, centred on it.
   clicked pane's plane — the panes stay at right angles)
 - the clicked pane keeps its plane (frame + reslice centre)
 - a dragged point: the section follows it
+- the clicked pane is NOT moved (user 2026-12-22: a single AutoTrack
+  point brought the image's centre onto it; a Shift series never did):
+  the point stays where it was clicked on the screen — after a drag too;
+  the old pan (_SEED_PAN_CLICKED = True, user 2026-12-15) still puts it
+  in the pane's middle
 Synthetic CT, fake HOME, no real dialogs. VTK, else pygfx.
 
     python tools/test_draw_point_section.py
@@ -126,6 +131,12 @@ app.processEvents()
 pts = v._seed_pts_get()
 check("a point set", len(pts) == 1)
 p1 = pts[0]
+check("the clicked pane is not panned (by default)",
+      v._SEED_PAN_CLICKED is False)
+xa, ya = scr(P1)
+check("first point: the clicked pane not moved (the point stays where it "
+      "was clicked)", abs(xa - x) < 1.0 and abs(ya - y) < 1.0,
+      ((x, y), (xa, ya)))
 check("first point: the left pane shows its section",
       on_plane("A", p1) < 0.6, on_plane("A", p1))
 check("first point: centred on it (the left reslice centre)",
@@ -185,6 +196,21 @@ pts = v._seed_pts_get()
 check("dragged: the section follows the point",
       on_plane("A", pts[k]) < 0.6 and abs(pts[k][0] - 46.0) < 1.5,
       (on_plane("A", pts[k]), pts[k]))
+xb, yb = scr(P4)
+check("dragged: the clicked pane not moved",
+      abs(xb - x4) < 1.0 and abs(yb - y4) < 1.0, ((x4, y4), (xb, yb)))
+
+# the old pan, kept behind _SEED_PAN_CLICKED: the point to the middle
+v._SEED_PAN_CLICKED = True
+P5 = np.array([56.0, 35.0, 30.0])
+x5, y5 = scr(P5)
+v._seed_press("B", x5, y5)
+app.processEvents()
+cx, cy = scr(P5)
+check("_SEED_PAN_CLICKED on: the clicked pane panned (the point moved "
+      "on the screen)", abs(cx - x5) > 5.0 or abs(cy - y5) > 5.0,
+      ((x5, y5), (cx, cy)))
+v._SEED_PAN_CLICKED = False
 
 print("OK" if not fails else f"FAILED: {fails}")
 v.close()
