@@ -13,6 +13,9 @@ In use:
   shown (their 表示時間 auto-hide runs on), hidden ones are not revealed while
   the pointer is away
 * the Settings 表示時間 tooltip says so (en / es / zh)
+* no cell background (user 2026-12-22): away from the labels and lines
+  every cell — drag (yellow label) and click (white label) alike — shows
+  the image unchanged
 
 Not in use but kept (image_canvas.GRID_RIGHT_CLICK_HOLD, 表示固定 of
 a2bfbf5 / 14fab25), checked with the flag turned on so it can come back:
@@ -294,6 +297,26 @@ right_click()
 check("[hold] 継続 → the right-click hides them as usual",
       not g.pinned and not g.show_overlay and len(menus) == n0)
 ic_mod.GRID_RIGHT_CLICK_HOLD = False
+
+# =========================== no cell background ===============================
+c.set_grid_display_time(0)
+c._grid_pointer_inside = True
+c._grid.show_overlay = False
+img_off = c.grab().toImage()
+reveal()
+img_on = c.grab().toImage()
+c._grid.show_overlay = False
+# a spot in each cell away from its centred label and the divider lines
+diff = []
+for idx in range(9):
+    r, col = divmod(idx, 3)
+    px, py = int(col * W / 3 + W / 12), int(r * H / 3 + H / 3 * 0.8)
+    a, b = img_off.pixelColor(px, py), img_on.pixelColor(px, py)
+    if (a.red(), a.green(), a.blue()) != (b.red(), b.green(), b.blue()):
+        diff.append((g.layout[idx], a.name(), b.name()))
+check("no cell background: every cell shows the image unchanged",
+      not diff, diff)
+c.set_grid_display_time(200)
 
 # =========================== Settings / i18n ==================================
 TIP = ("グリッドが表示されてから自動で消えるまでの時間。「継続」でずっと表示したままに"
