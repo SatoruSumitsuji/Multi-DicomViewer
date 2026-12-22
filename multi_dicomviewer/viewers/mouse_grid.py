@@ -84,8 +84,9 @@ class MouseGrid:
         # image; interaction stays live whenever `enabled`, regardless.
         self.show_overlay = False
         #: 表示固定: a right-click while the overlay is shown holds it up (no
-        #: auto-hide) until a cell is clicked, the right button is clicked again,
-        #: or the pointer leaves the image. Managed by the canvas.
+        #: auto-hide) until a cell is clicked or the right button is clicked
+        #: again. Managed by the canvas; not in use (image_canvas
+        #: GRID_RIGHT_CLICK_HOLD = False) but kept for a later return.
         self.pinned = False
         #: Draw the 3×3 divider lines (user toggle). Cell labels/tints are
         #: independent — only the grid lines are suppressed when this is False.

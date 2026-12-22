@@ -537,8 +537,8 @@ class SettingsDialog(QDialog):
         self._mg_display_combo.setToolTip(t(
             "グリッドが表示されてから自動で消えるまでの時間。"
             "「継続」でずっと表示したままになります。"
-            "表示中に右クリックすると表示を固定します"
-            "（項目をクリックするか、もう一度右クリックで解除）。"))
+            "表示中に右クリックすると表示を消します"
+            "（消えているときの右クリックは書き出しメニュー）。"))
         for _ms in range(settings.MOUSE_GRID_REVEAL_MS_MIN,
                          settings.MOUSE_GRID_REVEAL_MS_MAX + 1, 100):
             self._mg_display_combo.addItem(t("{s:.1f} 秒", s=_ms / 1000.0), _ms)

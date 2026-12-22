@@ -113,6 +113,11 @@ def draw_outlined_line(p: QPainter, x: float, y: float, text: str,
 #: マウス操作グリッド: after a click that ended a right-click hold, the pointer
 #: must move this far (px) before the items may show again.
 _GRID_QUIET_PX = 6
+#: マウス操作グリッド 表示固定 (a right-click on the shown items holds them up
+#: until an item is clicked or the right button is clicked again; added
+#: 2026-12-22, a2bfbf5 / 14fab25). Not in use (user 2026-12-22: a right-click
+#: on the shown items hides them instead) but kept: True brings it back.
+GRID_RIGHT_CLICK_HOLD = False
 
 
 class ImageCanvas(QWidget):
@@ -1517,9 +1522,9 @@ class ImageCanvas(QWidget):
         self.setFocus(Qt.FocusReason.MouseFocusReason)
         pos = e.position()
         sx, sy = pos.x(), pos.y()
-        # 表示固定: a right-click while the grid overlay is shown holds it up; a
-        # right-click while held lets it go. Otherwise the right button falls
-        # through to its normal menus below.
+        # A right-click while the grid items are shown hides them (or, with
+        # GRID_RIGHT_CLICK_HOLD, holds them / lets a hold go). Otherwise the
+        # right button falls through to its normal menus below.
         if (e.button() == Qt.MouseButton.RightButton
                 and self._grid_right_click(sx, sy)):
             return
@@ -2007,11 +2012,17 @@ class ImageCanvas(QWidget):
 
     def mouseDoubleClickEvent(self, _e):
         # A quick second right-click arrives here instead of mousePressEvent:
-        # it must still let a held grid go (or hold a shown one).
-        if (_e.button() == Qt.MouseButton.RightButton
-                and self._grid_right_click(_e.position().x(),
-                                           _e.position().y())):
-            return
+        # it must still act on the grid (hide shown items / let a hold go);
+        # right after a right-click hid the items it is a plain right-click
+        # on the hidden grid → the normal right-click (export) menu.
+        if _e.button() == Qt.MouseButton.RightButton:
+            _p = _e.position()
+            if self._grid_right_click(_p.x(), _p.y()):
+                return
+            if (self._grid.enabled and self._grid_quiet_at is not None
+                    and not self._grid.show_overlay):
+                self.mousePressEvent(_e)
+                return
         # Mouse-operation grid owns a LEFT double-click (e.g. on the 回転 cell →
         # reset rotation to 0°) before any normal double-click handling.
         if (self._grid.active() and _e.button() == Qt.MouseButton.LeftButton):
@@ -2454,15 +2465,18 @@ class ImageCanvas(QWidget):
         super().enterEvent(e)
 
     def _grid_right_click(self, sx=None, sy=None) -> bool:
-        """表示固定 (right button). While the grid overlay is shown, a right-click
-        holds it up — no 表示時間 auto-hide — so its items can be read at
-        leisure; a right-click while held lets it go (hidden). Clicking a cell
-        (the item chosen) or the pointer leaving the image also ends the hold.
-        After a click that ended it the items stay hidden until the pointer
-        moves on (then the next 起動時間 of rest shows them as usual).
-        Returns True if the right click was taken here; False (grid off /
-        overlay hidden / 表示時間 継続) leaves it to the normal right-click
-        menus."""
+        """Right button on the grid (user 2026-12-22). While the grid items are
+        shown, a right-click hides them; they stay hidden until the pointer
+        moves on (then the next 起動時間 of rest shows them as usual). While
+        they are hidden the right-click is not taken here, so it opens the
+        normal right-click (export) menu.
+
+        With GRID_RIGHT_CLICK_HOLD (表示固定, not in use) a right-click on the
+        shown items holds them up instead — no 表示時間 auto-hide — and a
+        right-click while held lets them go (hidden); clicking a cell (the
+        item chosen) also ends the hold. 表示時間 継続 never auto-hides, so
+        there the right-click hides them as without the hold.
+        Returns True if the right click was taken here."""
         if not self._grid.enabled:
             return False
         if self._grid.pinned:
@@ -2474,26 +2488,33 @@ class ImageCanvas(QWidget):
                                    and sy is not None else (-1e9, -1e9))
             self.update()
             return True
-        # 継続 (display_ms == 0) never auto-hides anyway: holding adds nothing,
-        # so the right-click keeps its normal menu there.
-        if self._grid.show_overlay and self._grid_display_ms > 0:
+        if not self._grid.show_overlay:
+            return False
+        if GRID_RIGHT_CLICK_HOLD and self._grid_display_ms > 0:
             self._grid.pinned = True
             self._grid_display_timer.stop()
             self._grid_hover_timer.stop()
             self.update()
             return True
-        return False
+        # Hide the shown items; no re-reveal until the pointer moves on.
+        self._grid_display_timer.stop()
+        self._grid_hover_timer.stop()
+        self._grid.show_overlay = False
+        self._grid_quiet_at = ((sx, sy) if sx is not None
+                               and sy is not None else (-1e9, -1e9))
+        self.update()
+        return True
 
     def leaveEvent(self, e):
+        # The pointer leaving the image keeps the grid as it is (user
+        # 2026-12-22): shown items stay shown — their 表示時間 auto-hide (or
+        # 継続) runs on as if the pointer were still there — and hidden ones
+        # stay hidden (no reveal while the pointer is away: the still-timer
+        # stops). Re-entering is a move, so a quiet spot is forgotten.
         self._grid_pointer_inside = False
-        self._grid.pinned = False
         self._grid_quiet_at = None
         if self._grid.enabled:
             self._grid_hover_timer.stop()
-            self._grid_display_timer.stop()
-            if self._grid.show_overlay:
-                self._grid.show_overlay = False
-                self.update()
         super().leaveEvent(e)
 
     def _paint_ivus_long_axis(self, p: QPainter) -> None:

@@ -510,7 +510,7 @@
   "キー（Z / V / R など）で計測モードを切り替えたとき、選択中のペイン中央に「Zoom適応」などを表示する時間。0 秒で表示しません。": "How long \"Zoom applied\" etc. is shown in the centre of the selected pane when a key (Z / V / R …) switches the measure mode. 0 s = not shown.",
   "クリア：この Epi の作業を破棄して、最初から描き直せる状態に戻します。\n消えるもの：Epi 線（長軸の全断面・短軸の線）、Epi の心尖部と長軸、HU＋スプライン補正 / スプライン補正の結果、Calc Vol の赤い領域と容積、この Epi の Ctrl+Z 履歴。\n残るもの：MV・AoV・共通の心尖部、保存済みのファイル（.EpiLv.json / .FullLv.json など）。\nクリア後は Draw からやり直すか、Load で読み込みます。": "Clear: discard this Epi work and start again from a blank trace.\nRemoved: the Epi lines (every long-axis plane and the short-axis lines), the Epi apex and long axis, the HU + spline / spline corrections, the Calc Vol red region and volume, this Epi's Ctrl+Z history.\nKept: MV, AoV, the common apex, the saved files (.EpiLv.json / .FullLv.json etc.).\nAfter Clear, start again with Draw, or Load a file.",
   "クリックで未補正点を補正、Shift+クリックで補正済み点も含め全点補正": "Click: correct the points not corrected yet. Shift+click: correct all points, including corrected ones",
-  "グリッドが表示されてから自動で消えるまでの時間。「継続」でずっと表示したままになります。表示中に右クリックすると表示を固定します（項目をクリックするか、もう一度右クリックで解除）。": "Time from when the grid appears until it hides automatically. 'Keep' leaves it shown. Right-click while it is shown to hold it (click an item, or right-click again, to release).",
+  "グリッドが表示されてから自動で消えるまでの時間。「継続」でずっと表示したままになります。表示中に右クリックすると表示を消します（消えているときの右クリックは書き出しメニュー）。": "Time from when the grid appears until it hides automatically. 'Keep' leaves it shown. Right-click while it is shown to hide it (right-click while it is hidden for the export menu).",
   "グリッド線：": "Grid lines:",
   "コピーできませんでした: {e}": "Could not copy: {e}",
   "コピー元の行（FixName を入力済みの行）を選択してから ＋ を押してください。": "Select the source row (one with a FixName) first, then press +.",

@@ -1,27 +1,32 @@
 # -*- coding: utf-8 -*-
-"""マウス操作グリッドの表示固定 (user 2026-12-22): while the 3×3 grid's items
-are shown, a right-click holds them up (no 表示時間 auto-hide) so they can be
-read at leisure; clicking an item (it runs as usual) or a second right-click
-ends the hold. The pointer leaving the image or the grid being turned off ends
-it too.
+"""マウス操作グリッド — the right button and the pointer leaving the image
+(user 2026-12-22).
 
-* overlay hidden (or 表示時間 継続, never auto-hidden) → a right-click is
-  NOT taken (the normal right-click menu)
-* overlay shown → a right-click holds it: still shown after 表示時間
-* held → a right-click lets it go (hidden), no menu; a quick second
-  right-click (a double-click event) does the same
-* held → a left-click on an item runs it and ends the hold
-* held → the pointer leaving / the grid turned off ends the hold
-* after the click (left or right) that ended the hold the items do NOT
-  flash up again: they stay hidden until the pointer moves on (a jitter
-  of a few px does not count), then show after 起動時間 as usual
-  (user 2026-12-22); a plain click (no hold) still re-arms as before
-* the corner hint says how to let it go while held
+In use:
+* items shown → a right-click hides them (no menu); they stay hidden until
+  the pointer moves on (a jitter / a repeated move event at the same spot
+  does not count), then show after 起動時間 as usual — also with 表示時間 継続
+* items hidden → a right-click opens the normal right-click (export) menu;
+  a quick second right-click right after hiding them (a double-click event)
+  opens it too
+* the pointer leaving the image keeps the grid as it is: shown items stay
+  shown (their 表示時間 auto-hide runs on), hidden ones are not revealed while
+  the pointer is away
+* the Settings 表示時間 tooltip says so (en / es / zh)
+
+Not in use but kept (image_canvas.GRID_RIGHT_CLICK_HOLD, 表示固定 of
+a2bfbf5 / 14fab25), checked with the flag turned on so it can come back:
+* a right-click on the shown items holds them up (no 表示時間 auto-hide;
+  the corner hint says how to let go); a right-click (or a quick second
+  one) lets them go, clicking an item runs it and ends the hold; after the
+  click that ended it no flash of the items until the pointer moves on;
+  the grid turned off ends it; 継続 → the right-click hides them as usual
 
 Synthetic frame; fake HOME; no real dialogs or menus.
 
     python tools/test_mouse_grid_pin.py
 """
+import json
 import os
 import sys
 import tempfile
@@ -36,12 +41,13 @@ sys.path.insert(0, str(ROOT))
 
 import numpy as np  # noqa: E402
 from PyQt6.QtCore import QEvent, QPointF, Qt  # noqa: E402
-from PyQt6.QtGui import QMouseEvent  # noqa: E402
+from PyQt6.QtGui import QEnterEvent, QMouseEvent  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
 app = QApplication.instance() or QApplication(sys.argv)
 
 from multi_dicomviewer.i18n import t  # noqa: E402
+from multi_dicomviewer.viewers import image_canvas as ic_mod  # noqa: E402
 from multi_dicomviewer.viewers import mouse_grid as mg_mod  # noqa: E402
 from multi_dicomviewer.viewers.image_canvas import ImageCanvas  # noqa: E402
 
@@ -73,6 +79,8 @@ c.set_grid_display_time(200)
 c.set_grid_enabled(True)
 c._grid_pointer_inside = True
 c._grid_hover_timer.stop()
+g = c._grid
+HELD_HINT = "マウス操作グリッド ON（表示固定中：右クリックで解除）"
 
 
 def mouse(kind, button, x, y):
@@ -91,6 +99,16 @@ def right_click(x=W / 2, y=H / 2):
     mouse(QEvent.Type.MouseButtonRelease, Qt.MouseButton.RightButton, x, y)
 
 
+def right_double(x=W / 2, y=H / 2):
+    mouse(QEvent.Type.MouseButtonDblClick, Qt.MouseButton.RightButton, x, y)
+    mouse(QEvent.Type.MouseButtonRelease, Qt.MouseButton.RightButton, x, y)
+
+
+def left_click(x, y):
+    mouse(QEvent.Type.MouseButtonPress, Qt.MouseButton.LeftButton, x, y)
+    mouse(QEvent.Type.MouseButtonRelease, Qt.MouseButton.LeftButton, x, y)
+
+
 def move_to(x, y):
     ev = QMouseEvent(QEvent.Type.MouseMove, QPointF(x, y), QPointF(x, y),
                      Qt.MouseButton.NoButton, Qt.MouseButton.NoButton,
@@ -98,24 +116,39 @@ def move_to(x, y):
     c.mouseMoveEvent(ev)
 
 
-def quiet_after_hold(label, x, y):
-    """The hold was just ended by a click at (x, y): no flash of the items
-    until the pointer moves on, then the usual 起動時間 reveal."""
+def reveal():
+    c._grid_quiet_at = None
+    c._grid.show_overlay = False
+    c._grid_hover_show()
+    c._grid_hover_timer.stop()
+
+
+def hint_texts():
+    seen = []
+    orig = mg_mod.t
+    mg_mod.t = lambda s, **kw: (seen.append(s), orig(s, **kw))[1]
+    try:
+        c.grab()
+    finally:
+        mg_mod.t = orig
+    return seen
+
+
+def quiet_then_back(label, x, y):
+    """Just hidden by a click at (x, y): no flash of the items until the
+    pointer moves on, then the usual 起動時間 reveal."""
     check(f"{label}: no 起動時間 timer right after",
           not c._grid_hover_timer.isActive())
     pump(450)                                 # > 起動時間 (200 ms)
-    check(f"{label}: the items do not show again at rest",
-          not g.show_overlay)
+    check(f"{label}: the items do not show again at rest", not g.show_overlay)
     move_to(x, y)                             # a repeated move, same spot
     move_to(x + 3, y - 2)                     # jitter
     pump(450)
-    check(f"{label}: a move event at the spot / a jitter does not bring "
-          "them back", not g.show_overlay
-          and not c._grid_hover_timer.isActive())
+    check(f"{label}: a move event at the spot / a jitter does not bring them "
+          "back", not g.show_overlay and not c._grid_hover_timer.isActive())
     move_to(x + 25, y + 25)                   # moved on
-    check(f"{label}: moving on re-arms 起動時間",
-          c._grid_hover_timer.isActive())
-    # (表示時間 is 200 ms here, so catch the reveal as it happens)
+    check(f"{label}: moving on re-arms 起動時間", c._grid_hover_timer.isActive())
+    # (表示時間 may be 200 ms here, so catch the reveal as it happens)
     shown = False
     end = time.time() + 1.5
     while time.time() < end and not shown:
@@ -127,132 +160,156 @@ def quiet_after_hold(label, x, y):
     c._grid.show_overlay = False
 
 
-def reveal():
-    c._grid.show_overlay = False
-    c._grid_hover_show()
-    c._grid_hover_timer.stop()
+# =========================== in use ===========================================
+check("the right-click hold is not in use", ic_mod.GRID_RIGHT_CLICK_HOLD is False)
 
-
-g = c._grid
-
-# ---- overlay hidden: the right-click goes to the normal menu -----------------
+# ---- items hidden: the right-click opens the menu ----------------------------
 right_click()
-check("hidden → right-click not taken (the normal menu)",
-      len(menus) == 1 and not g.pinned and not g.show_overlay, (menus, g.pinned))
+check("hidden → right-click opens the normal menu",
+      len(menus) == 1 and not g.show_overlay and not g.pinned, menus)
 
-# ---- shown: a right-click holds it ------------------------------------------
+# ---- items shown: the right-click hides them ---------------------------------
 reveal()
 check("revealed with a 表示時間 timer running",
       g.show_overlay and c._grid_display_timer.isActive())
 right_click()
-check("shown → right-click holds it (no menu, no auto-hide timer)",
-      g.pinned and g.show_overlay and len(menus) == 1
-      and not c._grid_display_timer.isActive(), (g.pinned, menus))
-pump(500)
-check("held → still shown after 表示時間", g.show_overlay and g.pinned)
-c._grid_display_hide()                       # a stray tick changes nothing
-check("held → a stray auto-hide tick does not hide it", g.show_overlay)
-c._grid_hover_bump()                         # moving over the cells: unchanged
-check("held → moving the pointer keeps it", g.show_overlay and g.pinned)
+check("shown → right-click hides them (no menu, no hold)",
+      not g.show_overlay and not g.pinned and len(menus) == 1
+      and not c._grid_display_timer.isActive(), (g.show_overlay, menus))
+quiet_then_back("hidden by a right-click", W / 2, H / 2)
 
-# the corner hint while held
-seen = []
-_orig_t = mg_mod.t
-mg_mod.t = lambda s, **kw: (seen.append(s), _orig_t(s, **kw))[1]
-c.grab()
-mg_mod.t = _orig_t
-check("held → the corner hint says how to let it go",
-      "マウス操作グリッド ON（表示固定中：右クリックで解除）" in seen, seen[-3:])
-
-# ---- held: a second right-click lets it go ----------------------------------
-right_click()
-check("held → right-click lets it go (hidden, no menu)",
-      not g.pinned and not g.show_overlay and len(menus) == 1,
-      (g.pinned, g.show_overlay, menus))
-quiet_after_hold("let go by a right-click", W / 2, H / 2)
-seen = []
-reveal()
-mg_mod.t = lambda s, **kw: (seen.append(s), _orig_t(s, **kw))[1]
-c.grab()
-mg_mod.t = _orig_t
-check("not held → the plain corner hint", "マウス操作グリッド ON" in seen
-      and "マウス操作グリッド ON（表示固定中：右クリックで解除）" not in seen)
-
-# a quick second right-click arrives as a double-click event
-right_click()
-check("re-held", g.pinned and g.show_overlay)
-mouse(QEvent.Type.MouseButtonDblClick, Qt.MouseButton.RightButton, W / 2, H / 2)
-mouse(QEvent.Type.MouseButtonRelease, Qt.MouseButton.RightButton, W / 2, H / 2)
-check("held → a quick second right-click (double-click) lets it go",
-      not g.pinned and not g.show_overlay and len(menus) == 1)
-quiet_after_hold("let go by a quick second right-click", W / 2, H / 2)
-
-# ---- held: clicking an item runs it and ends the hold -----------------------
+# a right-click right after hiding them → the menu (plain and quick-second)
 reveal()
 right_click()
-dispatched.clear()
-# next_frame sits top-right in the default layout
+right_click()
+check("hidden by a right-click → the next right-click opens the menu",
+      len(menus) == 2 and not g.show_overlay, menus)
+reveal()
+right_click()
+right_double()
+check("hidden by a right-click → a quick second right-click (double-click) "
+      "opens the menu", len(menus) == 3 and not g.show_overlay, menus)
+c._grid_quiet_at = None
+
+# a left-click on an item (no hold) runs it and re-arms 起動時間 as before
+reveal()
 x, y = W * 5 / 6, H / 6
 check("default layout: top-right is next_frame", g.layout[2] == "next_frame")
-mouse(QEvent.Type.MouseButtonPress, Qt.MouseButton.LeftButton, x, y)
-mouse(QEvent.Type.MouseButtonRelease, Qt.MouseButton.LeftButton, x, y)
-check("held → clicking an item runs it",
-      dispatched == ["next_frame"], dispatched)
-check("held → clicking an item ends the hold (hidden)",
-      not g.pinned and not g.show_overlay)
-quiet_after_hold("item clicked while held", x, y)
-
-# a plain click (no hold) re-arms 起動時間 at once, as before
-reveal()
 dispatched.clear()
-mouse(QEvent.Type.MouseButtonPress, Qt.MouseButton.LeftButton, x, y)
-mouse(QEvent.Type.MouseButtonRelease, Qt.MouseButton.LeftButton, x, y)
-check("no hold → clicking an item runs it and re-arms 起動時間 as before",
+left_click(x, y)
+check("left-click on an item runs it, re-arms 起動時間 as before",
       dispatched == ["next_frame"] and not g.show_overlay
       and c._grid_hover_timer.isActive(), dispatched)
 c._grid_hover_timer.stop()
 
-# ---- held: leaving the image / grid off ends it -----------------------------
+# ---- the pointer leaving keeps the grid as it is -----------------------------
 reveal()
-right_click()
 c.leaveEvent(QEvent(QEvent.Type.Leave))
-check("held → the pointer leaving ends the hold",
-      not g.pinned and not g.show_overlay)
+check("leaving → shown items stay shown", g.show_overlay)
+check("leaving → their 表示時間 auto-hide runs on",
+      c._grid_display_timer.isActive())
+pump(450)
+check("leaving → they hide after 表示時間 as usual", not g.show_overlay)
+c._grid_pointer_inside = True
+c._grid_hover_timer.start()
+c.leaveEvent(QEvent(QEvent.Type.Leave))
+check("leaving → hidden items are not revealed while away",
+      not c._grid_hover_timer.isActive())
+pump(450)
+check("leaving → still hidden", not g.show_overlay)
+c.enterEvent(QEnterEvent(QPointF(W / 2, H / 2), QPointF(W / 2, H / 2),
+                         QPointF(W / 2, H / 2)))
+check("re-entering → 起動時間 re-armed", c._grid_hover_timer.isActive())
+c._grid_hover_timer.stop()
+
+# ---- 継続: the right-click hides them too ------------------------------------
+c.set_grid_display_time(0)
 c._grid_pointer_inside = True
 reveal()
+c.leaveEvent(QEvent(QEvent.Type.Leave))
+pump(300)
+check("継続 → leaving keeps them shown", g.show_overlay)
+c._grid_pointer_inside = True
 right_click()
-c.set_grid_enabled(False)
-check("held → grid turned off ends the hold", not g.pinned
-      and not g.show_overlay)
+check("継続 → right-click hides them (no menu)",
+      not g.show_overlay and len(menus) == 3, menus)
 right_click()
-check("grid off → right-click goes to the normal menu", len(menus) == 2
-      and not g.pinned)
+check("継続 → hidden → right-click opens the menu", len(menus) == 4, menus)
+c._grid_quiet_at = None
+c.set_grid_display_time(200)
 
-# ---- 継続: never auto-hides, so the right-click keeps its menu ---------------
-c.set_grid_display_time(0)
+# ---- grid off: the right-click is the normal one -----------------------------
+c.set_grid_enabled(False)
+right_click()
+check("grid off → right-click opens the normal menu", len(menus) == 5, menus)
 c.set_grid_enabled(True)
 c._grid_pointer_inside = True
 c._grid_hover_timer.stop()
+
+# =========================== kept: 表示固定 (flag on) ==========================
+ic_mod.GRID_RIGHT_CLICK_HOLD = True
+n0 = len(menus)
 reveal()
 right_click()
-check("継続 → right-click is not taken (the normal menu), stays shown",
-      not g.pinned and g.show_overlay and len(menus) == 3, (g.pinned, menus))
+check("[hold] shown → right-click holds them (no menu, no auto-hide)",
+      g.pinned and g.show_overlay and len(menus) == n0
+      and not c._grid_display_timer.isActive())
+pump(450)
+check("[hold] still shown after 表示時間", g.show_overlay and g.pinned)
+c._grid_display_hide()
+check("[hold] a stray auto-hide tick does not hide them", g.show_overlay)
+check("[hold] the corner hint says how to let go", HELD_HINT in hint_texts())
+right_click()
+check("[hold] right-click lets them go (hidden, no menu)",
+      not g.pinned and not g.show_overlay and len(menus) == n0)
+quiet_then_back("[hold] let go by a right-click", W / 2, H / 2)
+reveal()
+check("[hold] not held → the plain corner hint",
+      "マウス操作グリッド ON" in hint_texts() and HELD_HINT not in hint_texts())
+right_click()
+right_double()
+check("[hold] a quick second right-click lets them go",
+      not g.pinned and not g.show_overlay and len(menus) == n0)
+quiet_then_back("[hold] let go by a quick second right-click", W / 2, H / 2)
+reveal()
+right_click()
+dispatched.clear()
+left_click(x, y)
+check("[hold] clicking an item runs it and ends the hold",
+      dispatched == ["next_frame"] and not g.pinned and not g.show_overlay)
+quiet_then_back("[hold] item clicked while held", x, y)
+reveal()
+right_click()
+c.leaveEvent(QEvent(QEvent.Type.Leave))
+check("[hold] leaving keeps the hold", g.pinned and g.show_overlay)
+c._grid_pointer_inside = True
+c.set_grid_enabled(False)
+check("[hold] grid turned off ends it", not g.pinned and not g.show_overlay)
+c.set_grid_enabled(True)
+c._grid_pointer_inside = True
+c._grid_hover_timer.stop()
+c.set_grid_display_time(0)
+reveal()
+right_click()
+check("[hold] 継続 → the right-click hides them as usual",
+      not g.pinned and not g.show_overlay and len(menus) == n0)
+ic_mod.GRID_RIGHT_CLICK_HOLD = False
 
-# ---- i18n -------------------------------------------------------------------
-import json  # noqa: E402
-I18N = ROOT / "multi_dicomviewer" / "resources" / "i18n"
+# =========================== Settings / i18n ==================================
 TIP = ("グリッドが表示されてから自動で消えるまでの時間。「継続」でずっと表示したままに"
-       "なります。表示中に右クリックすると表示を固定します"
-       "（項目をクリックするか、もう一度右クリックで解除）。")
-for lang in ("en", "es", "zh"):
-    d = json.loads((I18N / f"{lang}.json").read_text(encoding="utf-8"))
-    check(f"{lang}: the held hint and the 表示時間 tooltip translated",
-          "マウス操作グリッド ON（表示固定中：右クリックで解除）" in d and TIP in d)
+       "なります。表示中に右クリックすると表示を消します"
+       "（消えているときの右クリックは書き出しメニュー）。")
 src = (ROOT / "multi_dicomviewer" / "ui" / "settings_dialog.py").read_text(
     encoding="utf-8")
-check("Settings 表示時間 tooltip mentions the right-click hold",
-      "表示中に右クリックすると表示を固定します" in src)
-check("t() of the hint resolves", bool(t("マウス操作グリッド ON（表示固定中：右クリックで解除）")))
+check("Settings 表示時間 tooltip: right-click hides, hidden → export menu",
+      "表示中に右クリックすると表示を消します" in src
+      and "表示を固定します" not in src)
+I18N = ROOT / "multi_dicomviewer" / "resources" / "i18n"
+for lang in ("en", "es", "zh"):
+    d = json.loads((I18N / f"{lang}.json").read_text(encoding="utf-8"))
+    check(f"{lang}: the 表示時間 tooltip and the held hint translated",
+          TIP in d and HELD_HINT in d)
+check("t() of the held hint resolves", bool(t(HELD_HINT)))
 
 print("ALL PASS" if not fails else f"{len(fails)} FAILED: {fails}")
 sys.exit(1 if fails else 0)
