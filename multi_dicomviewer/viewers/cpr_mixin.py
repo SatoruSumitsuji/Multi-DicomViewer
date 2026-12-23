@@ -9452,10 +9452,11 @@ class CPRMixin:
 
     def _seed_add_point(self, P, which, sid=None) -> None:
         """A new point *P* (set on pane *which*) in the current group
-        (one undo step); the other pane shows its section. *sid*: the
-        series it belongs to (no section shown, nothing panned — the next
-        point is clicked on the same image). Without *sid* the clicked
-        pane is not panned either (_SEED_PAN_CLICKED)."""
+        (one undo step). Nothing else changes (user 2026-12-23: the images
+        and the crossline as they were, only the point added — as with a
+        Shift series): the other pane showing its section (2026-12-14) is
+        kept behind _SEED_SHOW_SECTION. *sid*: the series it belongs to
+        (never a section — the next point is clicked on the same image)."""
         self._seed_snap_push()
         grps = self._seed_grps_get()
         sers = self._seed_sers_get()
@@ -9470,7 +9471,7 @@ class CPRMixin:
         if sid is not None:
             self._seed_pv_note(sid, P, which)
         self._seed_count_hint()
-        if sid is None:
+        if sid is None and self._SEED_SHOW_SECTION:
             self._seed_show_section(which, len(pts) - 1)
         self._seed_redraw()
 
@@ -9523,7 +9524,8 @@ class CPRMixin:
                 self._seed_warn_no_lumen()
             return
         if 0 <= dr["k"] < len(pts):
-            self._seed_show_section(dr["which"], dr["k"])
+            if self._SEED_SHOW_SECTION:          # (off: user 2026-12-23)
+                self._seed_show_section(dr["which"], dr["k"])
             self._seed_redraw()
 
     #: the vessel's course from the neighbouring points is used for the
@@ -9534,9 +9536,16 @@ class CPRMixin:
     #: the point is in its middle (user 2026-12-15). Off (user 2026-12-22:
     #: the image is not moved, as with a Shift series); kept to bring back.
     _SEED_PAN_CLICKED = False
+    #: AutoTrack single point (and a dragged point): the crossing moved to
+    #: the point and the OTHER pane showing the section through it (user
+    #: 2026-12-14). Off (user 2026-12-23: the crossline kept as it was
+    #: before the point — the images and the crossline unchanged, only the
+    #: point added); True brings it back (_seed_show_section).
+    _SEED_SHOW_SECTION = False
 
     def _seed_show_section(self, which, k) -> bool:
-        """Draw Point (user 2026-12-14): the OTHER pane shows the section
+        """Draw Point (user 2026-12-14; not called while _SEED_SHOW_SECTION
+        is off — 2026-12-23): the OTHER pane shows the section
         through point *k* (set / moved on pane *which*), centred on it.
         No other point of its group: the section keeps its orientation
         (the lumen axis is not known yet). With others: ⟂ to the vessel's

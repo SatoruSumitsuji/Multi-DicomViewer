@@ -1,6 +1,9 @@
 # -*- coding: utf-8 -*-
-"""Draw Point (user 2026-12-14): setting (or moving) a point makes the OTHER
-pane show the section through it, centred on it.
+"""Draw Point — by default (user 2026-12-23) setting or dragging a single
+point changes nothing but the point: the crossline (crossing + direction),
+both panes' planes and views as they were. With _SEED_SHOW_SECTION on (the
+2026-12-14 behaviour, kept) setting (or moving) a point makes the OTHER
+pane show the section through it, centred on it:
 
 - the first point of a group: the section keeps its orientation (no lumen
   axis yet) — only moved through the point
@@ -120,6 +123,54 @@ def scr(P, key="B"):
 P1 = np.array([38.0, 35.0, 30.0])
 v.sync_center_on(np.array([50.0, 35.0, 45.0]))   # the left pane elsewhere
 app.processEvents()
+
+
+def state():
+    """the crossing, both panes' frames / reslice centres, and where a
+    few world points are on both screens"""
+    W = [np.array([40.0, 35.0, 30.0]), np.array([50.0, 35.0, 45.0])]
+    return (np.asarray(v._center, float).copy(),
+            {k: tuple(np.asarray(x, float).copy() for x in v._frame[k])
+             for k in ("A", "B")},
+            {k: np.asarray(v._pc[k], float).copy() for k in ("A", "B")},
+            [tuple(map(float, scr(w, k))) for w in W for k in ("A", "B")])
+
+
+def same(s0, s1):
+    return (np.allclose(s0[0], s1[0])
+            and all(np.allclose(u, w) for k in ("A", "B")
+                    for u, w in zip(s0[1][k], s1[1][k]))
+            and all(np.allclose(s0[2][k], s1[2][k]) for k in ("A", "B"))
+            and np.allclose(s0[3], s1[3], atol=1.0))
+
+
+# ---- the default (user 2026-12-23): only the point added -------------------
+check("the section display is off by default",
+      v._SEED_SHOW_SECTION is False)
+P0 = np.array([34.0, 35.0, 30.0])
+st0 = state()
+x0, y0 = scr(P0)
+v._seed_press("B", x0, y0)
+app.processEvents()
+check("default: a point set", len(v._seed_pts_get()) == 1)
+st1 = state()
+check("default: the crossline, both planes and both views unchanged",
+      same(st0, st1), (st0, st1))
+check("default: the left pane still not through the point",
+      on_plane("A", v._seed_pts_get()[0]) > 3.0)
+v._seed_drag = {"k": 0, "which": "B", "orig": v._seed_pts_get()[0].copy(),
+                "moved": False, "bad": False}
+xd, yd = scr(np.array([36.0, 35.0, 30.0]))
+v._seed_move("B", xd, yd)
+v._seed_release()
+app.processEvents()
+check("default: a dragged point moved, nothing else",
+      abs(v._seed_pts_get()[0][0] - 36.0) < 1.5 and same(st0, state()),
+      v._seed_pts_get()[0])
+# (cleared: the section checks below begin with the group's first point)
+v._seed_pts, v._seed_grps, v._seed_sers = [], [], []
+v._seed_last_pt = None
+v._SEED_SHOW_SECTION = True
 frB0 = tuple(np.asarray(x, float).copy() for x in v._frame["B"])
 pcB0 = np.asarray(v._pc["B"], float).copy()
 nA0 = np.asarray(v._frame["A"][2], float).copy()
@@ -211,6 +262,7 @@ check("_SEED_PAN_CLICKED on: the clicked pane panned (the point moved "
       "on the screen)", abs(cx - x5) > 5.0 or abs(cy - y5) > 5.0,
       ((x5, y5), (cx, cy)))
 v._SEED_PAN_CLICKED = False
+v._SEED_SHOW_SECTION = False
 
 print("OK" if not fails else f"FAILED: {fails}")
 v.close()

@@ -498,15 +498,28 @@ nB = np.asarray(v._axes_for("B")[2], float)
 PD = np.array([60.0, 45.0, 20.0])
 PD = PD - float(np.dot(PD - np.asarray(v._pc["B"], float), nB)) * nB
 sx0, sy0 = v._seed_screen("B", PD)
+C_before = np.asarray(v._center, float).copy()
 v._seed_add_point(PD, "B")
 for _ in range(3):
     app.processEvents()
 c_ = v.pane["B"].canvas
 sx, sy = v._seed_screen("B", PD)
-check("Draw Point: the crossing on the point",
-      np.linalg.norm(np.asarray(v._center) - PD) < 1.0, v._center)
+check("Draw Point: the crossing NOT moved (user 2026-12-23)",
+      np.allclose(np.asarray(v._center, float), C_before), v._center)
 check("… and the pane not moved (the point where it was on the screen)",
       abs(sx - sx0) < 1.0 and abs(sy - sy0) < 1.0, ((sx0, sy0), (sx, sy)))
+# the section display (_SEED_SHOW_SECTION, 2026-12-14): the crossing on it
+v._SEED_SHOW_SECTION = True
+PF = PD - 6.0 * np.asarray(v._axes_for("B")[0], float)
+sx0, sy0 = v._seed_screen("B", PF)
+v._seed_add_point(PF, "B")
+for _ in range(3):
+    app.processEvents()
+sx, sy = v._seed_screen("B", PF)
+check("_SEED_SHOW_SECTION on: the crossing on the point, the pane not moved",
+      np.linalg.norm(np.asarray(v._center) - PF) < 1.0
+      and abs(sx - sx0) < 1.0 and abs(sy - sy0) < 1.0,
+      (v._center, (sx0, sy0), (sx, sy)))
 # the old pan (_SEED_PAN_CLICKED): the point in the pane's middle
 v._SEED_PAN_CLICKED = True
 PE = PD + 6.0 * np.asarray(v._axes_for("B")[0], float)
@@ -518,6 +531,7 @@ check("_SEED_PAN_CLICKED on: the point in the pane's middle",
       abs(sx - c_.width() / 2.0) < 3.0 and abs(sy - c_.height() / 2.0) < 3.0,
       (sx, sy, c_.width() / 2.0, c_.height() / 2.0))
 v._SEED_PAN_CLICKED = False
+v._SEED_SHOW_SECTION = False
 
 print("VTK" if VTK else "pygfx", "—", "ALL PASS" if not fails
       else f"{len(fails)} FAIL: {fails}")
