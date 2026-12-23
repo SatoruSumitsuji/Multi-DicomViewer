@@ -145,6 +145,50 @@ check("Z again: Zoom off in every pane", not w._zoom_panes
 for p in w.panes:
     p.canvas.reset_zoom()
 
+# ---- 元の大きさに戻す: right-click on a Zoom button (user 2026-12-23) -------
+from PyQt6.QtWidgets import QMenu  # noqa: E402
+MENU = []
+QMenu.exec = lambda self, *a, **k: MENU.append(
+    [x.text() for x in self.actions()])
+check("Zoom button: a right-click menu, the tooltip says so",
+      all(p.zoom_btn.contextMenuPolicy()
+          == Qt.ContextMenuPolicy.CustomContextMenu
+          and "×1" in p.zoom_btn.toolTip() for p in w.panes))
+iv1.zoom_btn.click()
+iv2.zoom_btn.click()
+zdrag(iv1)
+gd.canvas._zoom = 1.7
+gd.canvas._pan = [12.0, -5.0]
+w._zoom_menu(0, iv1.zoom_btn.rect().center())
+check("menu on a Zoom-on pane: 元の大きさに戻す for the Zoom-on images",
+      bool(MENU)
+      and MENU[-1] == [cw.t("元の大きさに戻す（Zoom オンの {n} 画像）", n=2)],
+      MENU)
+w._undo_stack.clear()
+w._reset_zoom(0)
+check("… resets every Zoom-on pane to ×1 (the Zoom-off pane kept)",
+      iv1.canvas._zoom == 1.0 and iv2.canvas._zoom == 1.0
+      and iv1.canvas._pan == [0.0, 0.0] and gd.canvas._zoom == 1.7,
+      (iv1.canvas._zoom, iv2.canvas._zoom, gd.canvas._zoom))
+check("… one Undo step", len(w._undo_stack) == 1)
+w._undo()
+check("… Undo → both zoomed again", iv1.canvas._zoom > 1.1
+      and iv2.canvas._zoom > 1.1)
+w._zoom_menu(2, gd.zoom_btn.rect().center())
+check("menu on a Zoom-off pane: that image only",
+      MENU[-1] == [cw.t("元の大きさに戻す")], MENU[-1])
+w._reset_zoom(2)
+check("… resets that pane only (zoom and move)",
+      gd.canvas._zoom == 1.0 and gd.canvas._pan == [0.0, 0.0]
+      and iv1.canvas._zoom > 1.1 and iv2.canvas._zoom > 1.1)
+n0 = len(w._undo_stack)
+w._reset_zoom(2)
+check("… already ×1: nothing (no Undo step)", len(w._undo_stack) == n0)
+iv1.zoom_btn.click()
+iv2.zoom_btn.click()
+for p in w.panes:
+    p.canvas.reset_zoom()
+
 # ==== (1) Undo / Redo =========================================================
 w._undo_stack.clear()
 w._redo_stack.clear()

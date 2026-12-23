@@ -2742,5 +2742,8 @@
   "画像の外": "Fuera de la imagen",
   "MultiReg上の操作を1つ元に戻します（Ctrl+Z）": "Deshacer la última operación de MultiReg (Ctrl+Z)",
   "元に戻した操作をやり直します（Ctrl+Y）": "Rehacer la operación deshecha (Ctrl+Y)",
-  "MultiReg点の追加・修正中は、その中の操作だけ元に戻せます。": "Mientras se añade / edita un punto MultiReg, solo se pueden deshacer los pasos dentro de esa edición."
+  "MultiReg点の追加・修正中は、その中の操作だけ元に戻せます。": "Mientras se añade / edita un punto MultiReg, solo se pueden deshacer los pasos dentro de esa edición.",
+  "右クリック：元の大きさ（×1）に戻す（Zoom オンの画像はまとめて）": "Clic derecho: volver al tamaño original (×1) (todas las imágenes con Zoom activado a la vez)",
+  "元の大きさに戻す": "Volver al tamaño original",
+  "元の大きさに戻す（Zoom オンの {n} 画像）": "Volver al tamaño original ({n} imágenes con Zoom)"
 }

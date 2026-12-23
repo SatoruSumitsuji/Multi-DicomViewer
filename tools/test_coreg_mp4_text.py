@@ -114,20 +114,23 @@ cell = 480
 plain_img = W._compose_coreg_frame(host, cell, 2)
 both = W._compose_coreg_frame(host, cell, 2, title=True, frame_info=True)
 top_only = W._compose_coreg_frame(host, cell, 2, title=True)
-band = int(round(max(18, cell // 22) * 0.78)) & ~1
-check("text band 78 % of the old height (user 2026-12-23)",
+band = int(round(max(18, cell // 22) * 0.624)) & ~1
+check("text band 78 % × 80 % of the old height (user 2026-12-23)",
       band == int(round(max(18, cell // 22) * W._MP4_TEXT_SCALE)) & ~1
-      and W._MP4_TEXT_SCALE == 0.78 and band < max(18, cell // 22))
+      and W._MP4_TEXT_SCALE == 0.624 and band < max(18, cell // 22))
 check("images only: unchanged size", plain_img.shape[0] == cell)
 check("title + frame: one band above and one below",
       both.shape[0] == cell + 2 * band and top_only.shape[0] == cell + band,
       str((plain_img.shape, both.shape, top_only.shape)))
 check("even dimensions (yuv420p)", both.shape[0] % 2 == 0
       and both.shape[1] % 2 == 0 and top_only.shape[0] % 2 == 0)
-check("title band has white text", both[:band].max() > 200
-      and top_only[:band].max() > 200)
-check("frame band has white text", both[-band:].max() > 200)
-check("no text when not asked (band area absent)", plain_img[:4].max() < 200)
+check("title band has (light grey) text", both[:band].max() > 170
+      and top_only[:band].max() > 170)
+check("… grey, not white (user 2026-12-23: less loud)",
+      W._MP4_TEXT_COLOR.lower() == "#c4c4c4"
+      and both[:band].max() <= 0xc4 + 2, both[:band].max())
+check("frame band has text", both[-band:].max() > 170)
+check("no text when not asked (band area absent)", plain_img[:4].max() < 170)
 
 # --- as seen on the monitor (user 2026-12-10): a WIDE pane with a zoomed-in
 # image (a CT short axis) is the canvas as shown, not its cut-out image rect
@@ -160,16 +163,16 @@ ov = W._compose_coreg_frame(host, cell, 2, title="overlay",
 check("overlay: the image keeps the whole cell (no band)",
       ov.shape == plain_img.shape, (ov.shape, plain_img.shape))
 check("overlay: white title text at the image's top, frame text at its "
-      "bottom (left part)", ov[:band, :cell // 2].max() > 200
-      and ov[-band:, :cell // 2].max() > 200
-      and plain_img[:band, :cell // 2].max() < 200, None)
+      "bottom (left part)", ov[:band, :cell // 2].max() > 170
+      and ov[-band:, :cell // 2].max() > 170
+      and plain_img[:band, :cell // 2].max() < 170, None)
 check("overlay text outlined (dark rim pixels next to the white)",
       (ov[:band, :cell // 2].min() < 60), ov[:band, :cell // 2].min())
 mix = W._compose_coreg_frame(host, cell, 2, title="outside",
                              frame_info="overlay")
 check("title outside + frame on the image: one band (above)",
-      mix.shape[0] == cell + band and mix[:band].max() > 200
-      and mix[-band:, :cell // 2].max() > 200, mix.shape)
+      mix.shape[0] == cell + band and mix[:band].max() > 170
+      and mix[-band:, :cell // 2].max() > 170, mix.shape)
 none_ = W._compose_coreg_frame(host, cell, 2, title="none", frame_info="none")
 check("'none' both: = images only", np.array_equal(none_, plain_img))
 

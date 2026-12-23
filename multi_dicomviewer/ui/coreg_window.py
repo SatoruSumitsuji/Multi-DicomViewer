@@ -190,6 +190,13 @@ class _CoregPane:
         self.zoom_btn.clicked.connect(
             lambda: self.owner._set_pane_zoom(self.index,
                                               self.zoom_btn.isChecked()))
+        # right-click → 元の大きさに戻す (user 2026-12-23): this pane, or
+        # every Zoom-on pane when this one's Zoom is on
+        self.zoom_btn.setContextMenuPolicy(
+            Qt.ContextMenuPolicy.CustomContextMenu)
+        self.zoom_btn.customContextMenuRequested.connect(
+            lambda pos: self.owner._zoom_menu(self.index, pos))
+        self.zoom_btn.setToolTip(self._zoom_tip())
         # Move (user 2026-12-18): a drag moves the image (Zoom・Move・WL).
         self.move_btn = QPushButton(t("Move"))
         self.move_btn.setCheckable(True)
@@ -235,11 +242,17 @@ class _CoregPane:
         self.excl_btn.setText(t("Exclude"))
         self.excl_btn.setToolTip(t(_EXCL_TIP))
         self.zoom_btn.setText(t("Zoom"))
-        self.zoom_btn.setToolTip(t("Drag to zoom the image (Z)"))
+        self.zoom_btn.setToolTip(self._zoom_tip())
         self.move_btn.setText(t("Move"))
         self.move_btn.setToolTip(t("ドラッグで画像を移動します"))
         self.wl_btn.setText(t("WL"))
         self.wl_btn.setToolTip(t("Drag to change window/level (W)"))
+
+    @staticmethod
+    def _zoom_tip() -> str:
+        return (t("Drag to zoom the image (Z)") + "\n"
+                + t("右クリック：元の大きさ（×1）に戻す（Zoom オンの画像は"
+                    "まとめて）"))
 
     #: Red outline while 除外 is on (outline, not a filled face — readable).
     _EXCL_ON_CSS = ("QPushButton { border:2px solid #d03030; border-radius:4px;"
@@ -639,6 +652,37 @@ class CoregWindow(QMainWindow):
                 self._set_drag_mode("zoom")
             return
         self._set_drag_mode("rotate" if self._drag_mode == mode else mode)
+
+    def _zoom_reset_targets(self, idx: int) -> list:
+        """The panes 元の大きさに戻す acts on: every Zoom-on pane when
+        pane *idx*'s Zoom is on, else pane *idx* alone."""
+        if idx in self._zoom_panes:
+            return sorted(self._zoom_panes)
+        return [int(idx)]
+
+    def _reset_zoom(self, idx: int) -> None:
+        """元の大きさに戻す (user 2026-12-23): ×1, centred (zoom and move
+        undone) on _zoom_reset_targets(idx) — one Undo step."""
+        cs = [self.panes[i].canvas for i in self._zoom_reset_targets(idx)
+              if 0 <= i < len(self.panes)]
+        if not any(abs(c._zoom - 1.0) > 1e-9 or any(c._pan) for c in cs):
+            return
+        self._undo_push()
+        for c in cs:
+            c.reset_zoom()
+
+    def _zoom_menu(self, idx: int, pos) -> None:
+        """Right-click on a pane's Zoom button."""
+        from PyQt6.QtWidgets import QMenu
+        if not (0 <= idx < len(self.panes)):
+            return
+        n = len(self._zoom_reset_targets(idx))
+        m = QMenu(self)
+        a = m.addAction(t("元の大きさに戻す") if n <= 1 else
+                        t("元の大きさに戻す（Zoom オンの {n} 画像）", n=n))
+        a.triggered.connect(lambda _=False, i=idx: self._reset_zoom(i))
+        btn = self.panes[idx].zoom_btn
+        m.exec(btn.mapToGlobal(pos))
 
     def _on_drag_zoomed(self, idx: int, factor: float) -> None:
         """A zoom drag on pane *idx*: every other Zoom-on pane zooms by the
@@ -2169,7 +2213,9 @@ class CoregWindow(QMainWindow):
     _MP4_PRESET = "veryfast"
 
     #: MP4 text: the size as a share of the old one (user 2026-12-23: 75-80 %)
-    _MP4_TEXT_SCALE = 0.78
+    _MP4_TEXT_SCALE = 0.624         # 0.78 × 0.8 (user 2026-12-23, again)
+    #: the MP4 text colour: a light grey, less loud than white (2026-12-23)
+    _MP4_TEXT_COLOR = "#c4c4c4"
     #: MP4 text placement choices (the dialog's values)
     _MP4_TEXT_MODES = ("none", "overlay", "outside")
 
@@ -2294,7 +2340,8 @@ class CoregWindow(QMainWindow):
     @staticmethod
     def _draw_band_text(p: QPainter, x: int, y: int, w: int, h: int,
                         text: str, outline: bool = False) -> None:
-        """White text, left-aligned and elided, in an (x, y, w, h) band.
+        """Light-grey text (_MP4_TEXT_COLOR), left-aligned and elided, in an
+        (x, y, w, h) band.
         *outline*: a dark rim round each letter (text ON the image — readable
         on a bright angio too)."""
         if h <= 0 or not text or text == "—":
@@ -2310,11 +2357,11 @@ class CoregWindow(QMainWindow):
         s = QFontMetrics(f).elidedText(text, Qt.TextElideMode.ElideRight,
                                        r.width())
         if outline:
-            p.setPen(QColor(0, 0, 0, 200))
+            p.setPen(QColor(0, 0, 0, 150))
             for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1),
                            (-1, -1), (1, 1), (-1, 1), (1, -1)):
                 p.drawText(r.translated(dx, dy), flags, s)
-        p.setPen(QColor("#ffffff"))
+        p.setPen(QColor(CoregWindow._MP4_TEXT_COLOR))
         p.drawText(r, flags, s)
         p.restore()
 
