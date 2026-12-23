@@ -109,6 +109,7 @@ class ExportDialog(QDialog):
                  default_crf: int = 20,
                  extra_checks: Optional[list] = None,
                  extra_title: Optional[str] = None,
+                 extra_choices: Optional[list] = None,
                  parent=None):
         """``dicom_tags`` is an optional list of ``(identifier, label)``
         tuples — typically the modality's tag-overlay selection — that
@@ -281,15 +282,30 @@ class ExportDialog(QDialog):
         # --- caller-defined extra options (e.g. MultiReg MP4 text overlays) -
         #: ``extra_checks`` = [(key, label, checked), …] → one checkbox each;
         #: read back with extra_checked().
+        #: ``extra_choices`` = [(key, label, [(value, text), …], current), …]
+        #: → one labelled combo box each; read back with extra_chosen().
         self._extra: dict[str, QCheckBox] = {}
-        if extra_checks:
+        self._extra_cb: dict = {}
+        if extra_checks or extra_choices:
             xbox = QGroupBox(extra_title or t("Options"))
             xcol = QVBoxLayout(xbox)
-            for key, label, checked in extra_checks:
+            for key, label, checked in (extra_checks or []):
                 cb = QCheckBox(label)
                 cb.setChecked(bool(checked))
                 self._extra[key] = cb
                 xcol.addWidget(cb)
+            if extra_choices:
+                from PyQt6.QtWidgets import QComboBox
+                xform = QFormLayout()
+                for key, label, opts, cur in extra_choices:
+                    combo = QComboBox()
+                    for val, text in opts:
+                        combo.addItem(text, val)
+                    i = combo.findData(cur)
+                    combo.setCurrentIndex(i if i >= 0 else 0)
+                    self._extra_cb[key] = combo
+                    xform.addRow(label, combo)
+                xcol.addLayout(xform)
             root.addWidget(xbox)
 
         # --- OK / Cancel ---------------------------------------------------
@@ -304,6 +320,10 @@ class ExportDialog(QDialog):
     def extra_checked(self) -> dict:
         """{key: ticked} for the ``extra_checks`` boxes."""
         return {k: cb.isChecked() for k, cb in self._extra.items()}
+
+    def extra_chosen(self) -> dict:
+        """{key: value} for the ``extra_choices`` combo boxes."""
+        return {k: c.currentData() for k, c in self._extra_cb.items()}
 
     def result_settings(self) -> ExportSettings:
         """Returns the user's choices. Call only after exec() == Accepted.

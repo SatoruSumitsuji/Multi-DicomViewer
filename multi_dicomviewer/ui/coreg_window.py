@@ -118,6 +118,7 @@ class _CoregPane:
         self.level = 0.5
         self.is_color = False
         self.is_ivus = False
+        self.fps = 0.0
         #: For a CT short-axis pane: the pre-rendered (n, H, W) HU cross-section
         #: stack (a synthetic pull-back). None for a normal series pane.
         self._stack = None
@@ -291,6 +292,9 @@ class _CoregPane:
         if reverse and self.plane is not None:
             self.plane.reverse()
         self.total = self.plane.total_frames if self.plane else 0
+        #: the source cine rate (the MP4's default frame rate when this is
+        #: the master — user 2026-12-23)
+        self.fps = float(getattr(loaded, "cine_fps", 0.0) or 0.0)
         self.is_color = bool(loaded.is_color
                              or getattr(self.plane, "is_color", False))
         # every non-angio series scrubs like an IVUS pull-back — no Modality
@@ -1921,17 +1925,59 @@ class CoregWindow(QMainWindow):
     #: x264 speed preset for the MultiReg MP4 (CRF mode).
     _MP4_PRESET = "veryfast"
 
-    def _compose_coreg_frame(self, cell: int, cols: int, title: bool = False,
-                             frame_info: bool = False) -> np.ndarray:
+    #: MP4 text: the size as a share of the old one (user 2026-12-23: 75-80 %)
+    _MP4_TEXT_SCALE = 0.78
+    #: MP4 text placement choices (the dialog's values)
+    _MP4_TEXT_MODES = ("none", "overlay", "outside")
+
+    @staticmethod
+    def _mp4_text_mode(v) -> str:
+        """'none' / 'overlay' / 'outside' from a dialog value or an old
+        saved bool (True = shown → 'overlay', user 2026-12-23)."""
+        if v is True:
+            return "overlay"
+        return v if v in ("overlay", "outside") else "none"
+
+    @staticmethod
+    def _mp4_cell(panes, cols: int, max_w: int = 3840) -> int:
+        """The MP4 cell width: the widest canvas in DEVICE pixels, so each
+        tile is the canvas 1 : 1 as it is on the monitor (user 2026-12-23:
+        the old ≤ 1024 px logical cell resampled the IVUS — its speckle
+        came out soft); smaller only when the video would pass *max_w*
+        (gutters = cell / 4). Even (yuv420p)."""
+        big = 0
+        for p in panes:
+            c = p.canvas
+            try:
+                dpr = float(c.devicePixelRatioF())
+            except Exception:                            # noqa: BLE001
+                dpr = 1.0
+            big = max(big, int(round(c.width() * dpr)))
+        cell = big or 512
+        n = max(1, int(cols))
+        if n * cell + (n - 1) * (((cell // 12) & ~1) * 3) > max_w:
+            cell = int(max_w / (n + (n - 1) * 0.25))
+        cell = max(64, cell)
+        return cell - cell % 2
+
+    def _compose_coreg_frame(self, cell: int, cols: int, title=False,
+                             frame_info=False) -> np.ndarray:
         """Grab every pane's canvas — the image area EXACTLY as it is seen on
         the monitor (zoom / pan / rotation, guide, moving marker; user
         2026-12-10: a zoomed CT came out small when only its image rect was
         cut out) — and tile them into a cols-wide grid. Each cell is *cell* px
         wide with the canvases' on-screen aspect, so a wide pane stays wide.
         The pane controls (master / reverse / Zoom / WL / slider) and the side
-        panel are not part of it. *title* adds a text band ABOVE each image
-        (the pane title: modality / side / series name); *frame_info* one
-        BELOW it (the "F n / N" label)."""
+        panel are not part of it. *title* (the pane title: modality / side /
+        series name) and *frame_info* (the "F n / N" label): 'outside' (or
+        True) = a text band above / below the image, 'overlay' = on the
+        image (top-left / bottom-left, outlined; the image keeps the whole
+        cell — user 2026-12-23), 'none' / False = not shown. A canvas the
+        cell's size (±1 %) is drawn 1 : 1 — never resampled."""
+        tmode = ("outside" if title is True
+                 else CoregWindow._mp4_text_mode(title))
+        fmode = ("outside" if frame_info is True
+                 else CoregWindow._mp4_text_mode(frame_info))
         pos = getattr(self, "_grid_pos", None)
         if not pos or len(pos) != len(self.panes):
             pos = [divmod(k, cols) for k in range(len(self.panes))]
@@ -1942,9 +1988,11 @@ class CoregWindow(QMainWindow):
         # halves read as clearly separated. Kept even for yuv420p.
         gap_y = (cell // 12) & ~1
         gap_x = (gap_y * 3) & ~1
-        band = max(18, cell // 22) & ~1          # text band height (even)
-        top = band if title else 0
-        bot = band if frame_info else 0
+        # text band height (even): 78 % of the old max(18, cell / 22)
+        band = int(round(max(18, cell // 22)
+                         * CoregWindow._MP4_TEXT_SCALE)) & ~1
+        top = band if tmode == "outside" else 0
+        bot = band if fmode == "outside" else 0
         # image height of a cell: the canvases' on-screen aspect (median —
         # the grid's panes share a size), even for yuv420p
         asp = sorted(p.canvas.height() / p.canvas.width()
@@ -1967,6 +2015,7 @@ class CoregWindow(QMainWindow):
                 w, h = qimg.width(), qimg.height()
                 if w <= 0 or h <= 0:
                     continue
+                qimg.setDevicePixelRatio(1.0)    # its pixels, as they are
                 r, c = pos[k]
                 tx, ty0 = c * (cell + gap_x), r * (cell_h + gap_y)
                 ty = ty0 + top
@@ -1976,34 +2025,54 @@ class CoregWindow(QMainWindow):
                     self._draw_band_text(p, tx, ty + cell_ih, cell, bot,
                                          pane.lbl.text() if bot else "")
                 scale = min(cell / w, cell_ih / h)
-                dw, dh = w * scale, h * scale
                 p.save()
                 p.setClipRect(tx, ty, cell, cell_ih)
-                p.drawImage(
-                    QRectF(tx + (cell - dw) / 2.0, ty + (cell_ih - dh) / 2.0,
-                           dw, dh), qimg)
+                if 0.99 <= scale <= 1.01:
+                    # the canvas' own pixels (a pixel or two cropped at most)
+                    p.drawImage(int(tx + (cell - w) // 2),
+                                int(ty + (cell_ih - h) // 2), qimg)
+                else:
+                    dw, dh = w * scale, h * scale
+                    p.drawImage(
+                        QRectF(tx + (cell - dw) / 2.0,
+                               ty + (cell_ih - dh) / 2.0, dw, dh), qimg)
                 p.restore()
+                # on the image (overlay): the band's text size, outlined
+                if tmode == "overlay":
+                    self._draw_band_text(p, tx, ty, cell, band,
+                                         pane.title.text(), outline=True)
+                if fmode == "overlay":
+                    self._draw_band_text(p, tx, ty + cell_ih - band, cell,
+                                         band, pane.lbl.text(), outline=True)
         finally:
             p.end()
         return self._qimage_to_rgb(img)
 
     @staticmethod
     def _draw_band_text(p: QPainter, x: int, y: int, w: int, h: int,
-                        text: str) -> None:
-        """White text, left-aligned and elided, in an (x, y, w, h) band."""
+                        text: str, outline: bool = False) -> None:
+        """White text, left-aligned and elided, in an (x, y, w, h) band.
+        *outline*: a dark rim round each letter (text ON the image — readable
+        on a bright angio too)."""
         if h <= 0 or not text or text == "—":
             return
         from PyQt6.QtCore import QRect
         from PyQt6.QtGui import QFont, QFontMetrics
         p.save()
         f = QFont(p.font())
-        f.setPixelSize(max(10, int(h * 0.72)))
+        f.setPixelSize(max(8, int(h * 0.72)))
         p.setFont(f)
-        p.setPen(QColor("#ffffff"))
         r = QRect(int(x) + 4, int(y), max(0, int(w) - 8), int(h))
-        p.drawText(r, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
-                   QFontMetrics(f).elidedText(text, Qt.TextElideMode.ElideRight,
-                                              r.width()))
+        flags = int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        s = QFontMetrics(f).elidedText(text, Qt.TextElideMode.ElideRight,
+                                       r.width())
+        if outline:
+            p.setPen(QColor(0, 0, 0, 200))
+            for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1),
+                           (-1, -1), (1, 1), (-1, 1), (1, -1)):
+                p.drawText(r.translated(dx, dy), flags, s)
+        p.setPen(QColor("#ffffff"))
+        p.drawText(r, flags, s)
         p.restore()
 
     def _export_mp4(self) -> None:
@@ -2027,25 +2096,35 @@ class CoregWindow(QMainWindow):
         last = _settings.load_ui_state(self._MP4_TEXT_KEY, {}) or {}
         if not isinstance(last, dict):
             last = {}
+        # each text: not shown / on the image (default) / outside it (user
+        # 2026-12-23); an old saved True = shown → on the image
+        opts = [("none", t("表示しない")),
+                ("overlay", t("画像に重ねる")),
+                ("outside", t("画像の外"))]
+        # the frame rate: the master's own (user 2026-12-23: every master
+        # frame is one video frame, so this plays it in real time)
+        m_fps = float(getattr(master, "fps", 0.0) or 0.0)
         dlg_cfg = ExportDialog(
-            "mp4", 1, default_fps=15.0, default_bitrate=40, default_crf=10,
+            "mp4", 1, default_fps=(m_fps if m_fps > 0 else 15.0),
+            default_bitrate=40, default_crf=10,
             show_filename_fields=False,
             title_override=t("Export MultiReg MP4"),
-            extra_checks=[
+            extra_choices=[
                 ("title", t("Source info above each image (series name)"),
-                 bool(last.get("title", False))),
+                 opts, self._mp4_text_mode(last.get("title", False))),
                 ("frame", t("Frame info below each image"),
-                 bool(last.get("frame", False))),
+                 opts, self._mp4_text_mode(last.get("frame", False))),
             ],
             extra_title=t("Text in the video (none = images only)"),
             parent=self)
         if dlg_cfg.exec() != dlg_cfg.DialogCode.Accepted:
             return
         cfg = dlg_cfg.result_settings()
-        text_opts = dlg_cfg.extra_checked()
+        text_opts = {k: self._mp4_text_mode(v)
+                     for k, v in dlg_cfg.extra_chosen().items()}
         _settings.save_ui_state(self._MP4_TEXT_KEY, {
-            "title": bool(text_opts.get("title")),
-            "frame": bool(text_opts.get("frame"))})
+            "title": text_opts.get("title", "none"),
+            "frame": text_opts.get("frame", "none")})
 
         path, _ = QFileDialog.getSaveFileName(
             self, t("Export MultiReg MP4"), self._default_dir(),
@@ -2057,11 +2136,13 @@ class CoregWindow(QMainWindow):
         self._remember_dir(path)
 
         cols = _grid_dims(len(self.panes))
-        # Cell WIDTH ≈ the widest pane canvas, clamped and made even (its
-        # height follows the canvases' on-screen aspect).
-        big = max((p.canvas.width() for p in self.panes), default=512)
-        cell = max(480, min(int(big), 1024))
-        cell -= cell % 2
+        pos = getattr(self, "_grid_pos", None)
+        if pos and len(pos) == len(self.panes):
+            cols = max(c for _r, c in pos) + 1
+        # Cell WIDTH = the widest pane canvas in device pixels (1 : 1 with the
+        # monitor, user 2026-12-23), even; its height follows the canvases'
+        # on-screen aspect.
+        cell = self._mp4_cell(self.panes, cols)
 
         total = master.total
         prog = QProgressDialog(
@@ -2093,8 +2174,8 @@ class CoregWindow(QMainWindow):
                 master.show_frame(f)
                 self._on_ivus_scrub(master.index)   # sync followers + markers
                 frame = self._compose_coreg_frame(
-                    cell, cols, title=bool(text_opts.get("title")),
-                    frame_info=bool(text_opts.get("frame")))
+                    cell, cols, title=text_opts.get("title", "none"),
+                    frame_info=text_opts.get("frame", "none"))
                 stream.add(frame)
                 written += 1
                 if f % 8 == 0:
