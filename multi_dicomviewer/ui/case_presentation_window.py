@@ -536,12 +536,14 @@ class CasePresentationWindow(SnapDock):
 
         # -- toolbar row 3: which SERIES is displayed (select + display) ---
         # Click-based navigation that always works regardless of keyboard focus
-        # / active window (Alt+F/A = 次/前, Alt+Shift+F/A = 最後/最初 mirror the
+        # / active window (Shift+F/A = 次/前, Alt+Shift+F/A = 最後/最初 mirror the
         # buttons). HORIZONTAL arrows only (back = left-based, forward =
         # right-based) so this row can't be confused with row 2's vertical
         # reorder arrows. Each button with a shortcut shows it in the platform's
-        # keys (10前/10後 have none).
-        _altA, _altF = _accel("alt", "A"), _accel("alt", "F")
+        # keys (10前/10後 have none). 前/次 show Shift+A/F — the keys bound
+        # below since 2026-10-01 (user 2026-12-23: the captions still said
+        # Alt+A/F, which do nothing).
+        _shA, _shF = _accel("shift", "A"), _accel("shift", "F")
         _asA, _asF = _accel("alt", "shift", "A"), _accel("alt", "shift", "F")
         bar3 = QHBoxLayout()
         for label, tip, fn in (
@@ -550,11 +552,11 @@ class CasePresentationWindow(SnapDock):
                  self._nav_first),
                 (f"◀◀ {t('10前')}", t("10行前へ移動して表示"),
                  lambda: self._nav_row(-10)),
-                (f"◀ {t('前')} {_altA}",
-                 f"{t('前の行へ移動して表示')}  ({_altA})",
+                (f"◀ {t('前')} {_shA}",
+                 f"{t('前の行へ移動して表示')}  ({_shA})",
                  lambda: self._nav_row(-1)),
-                (f"{t('次')} {_altF} ▶",
-                 f"{t('次の行へ移動して表示')}  ({_altF})",
+                (f"{t('次')} {_shF} ▶",
+                 f"{t('次の行へ移動して表示')}  ({_shF})",
                  lambda: self._nav_row(+1)),
                 (f"{t('10後')} ▶▶", t("10行後へ移動して表示"),
                  lambda: self._nav_row(+10)),
@@ -757,8 +759,8 @@ class CasePresentationWindow(SnapDock):
                 self._table.setFocus(Qt.FocusReason.OtherFocusReason)
 
     # (Plain F/A are intentionally NOT intercepted — they belong to the main
-    # viewer. Row navigation uses the 前/次 buttons and Alt+F/A · Ctrl+F/A
-    # shortcuts set up in __init__. Title-bar double-click is handled by the
+    # viewer. Row navigation uses the 前/次 buttons and Shift+F/A ·
+    # Alt+Shift+F/A shortcuts set up in __init__. Title-bar double-click is handled by the
     # inherited SnapDock.eventFilter.)
 
     # ------------------------------------------------------------- undo/redo
@@ -1146,7 +1148,7 @@ class CasePresentationWindow(SnapDock):
         """Move the selection by ``step`` (±1 / ±10) and display it. When the
         table has no current row (e.g. right after a 読込 / a select=None
         rebuild), step from the CURRENTLY-DISPLAYED row instead of collapsing to
-        the first/last edge — otherwise Alt+F ("next") would jump to row 0 and
+        the first/last edge — otherwise Shift+F ("next") would jump to row 0 and
         look exactly like Alt+Shift+A ("first"). With NO reference row at all
         (nothing selected and nothing displayed) a relative move does nothing —
         use 最初/最後 (Alt+Shift+A/F) or 表示 to establish a starting point."""

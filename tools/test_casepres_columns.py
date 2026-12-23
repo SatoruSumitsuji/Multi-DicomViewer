@@ -87,6 +87,29 @@ QTest.mousePress(hdr.viewport(), Qt.MouseButton.LeftButton,
                  Qt.KeyboardModifier.NoModifier, QPoint(cx, y))
 check("while the cursor is ↔ the ✕ does nothing", hits == [], str(hits))
 hdr.viewport().unsetCursor()
+
+# 前 / 次 show the keys they really have (user 2026-12-23: the captions said
+# Alt+A / Alt+F, which do nothing — Shift+A / Shift+F since 2026-10-01)
+from PyQt6.QtGui import QKeySequence, QShortcut  # noqa: E402
+from PyQt6.QtWidgets import QPushButton  # noqa: E402
+btns = {bb.text(): bb for bb in w.findChildren(QPushButton)}
+prev = [bb for tx, bb in btns.items() if tx.startswith("◀ 前")]
+nxt = [bb for tx, bb in btns.items() if tx.startswith("次 ")]
+shA, shF = cpw._accel("shift", "A"), cpw._accel("shift", "F")
+check("前 / 次 captions and tooltips show Shift+A / Shift+F",
+      len(prev) == 1 and len(nxt) == 1
+      and prev[0].text().endswith(shA) and shA in prev[0].toolTip()
+      and nxt[0].text().startswith(f"次 {shF}") and shF in nxt[0].toolTip(),
+      [b_.text() for b_ in prev + nxt])
+bound = {sc.key().toString() for sc in w.findChildren(QShortcut)}
+check("… and those keys are bound in the panel (Alt+A / Alt+F are not)",
+      {"Shift+A", "Shift+F", "Alt+Shift+A", "Alt+Shift+F"} <= bound
+      and not {"Alt+A", "Alt+F"} & bound, sorted(bound))
+check("… no caption names Alt+A / Alt+F alone",
+      not any((cpw._accel("alt", "A") in tx and cpw._accel("alt", "shift", "A")
+               not in tx) or (cpw._accel("alt", "F") in tx
+                              and cpw._accel("alt", "shift", "F") not in tx)
+              for tx in btns), list(btns))
 w.close()
 
 print("ALL PASS" if not fails else f"FAILED: {fails}")

@@ -1659,9 +1659,9 @@ class MainWindow(QMainWindow):
         self.update()
 
     def _build_menu(self) -> None:
-        # Mnemonic is Alt+E (Fil&e), not Alt+F: Alt+F is reserved for Case
-        # Presentation's next-series shortcut, and a menu mnemonic would make it
-        # ambiguous. Alt+E is otherwise unused among the top-level menus.
+        # Mnemonic is Alt+E (Fil&e), not Alt+F: Alt+F was Case Presentation's
+        # next-series shortcut (Shift+F since 2026-10-01) and is kept free.
+        # Alt+E is otherwise unused among the top-level menus.
         m = self.menuBar().addMenu(t("Fil&e"))
 
         open_act = QAction(t("&Open DICOM folder…"), self)
