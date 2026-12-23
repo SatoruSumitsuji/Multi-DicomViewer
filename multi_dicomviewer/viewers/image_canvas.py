@@ -196,6 +196,13 @@ class ImageCanvas(QWidget):
     #: the new fraction s; the controller maps it back to an IVUS frame and
     #: scrubs the IVUS (reverse driving).
     coreg_marker_dragged = pyqtSignal(float)
+    #: MultiReg (user 2026-12-23): any mouse press (the start of a gesture —
+    #: the owner keeps the state before it for Undo), a Zoom-mode drag's
+    #: zoom step (the factor applied — other Zoom-on panes follow it) and a
+    #: Move-mode drag's pan step.
+    pressed = pyqtSignal()
+    drag_zoomed = pyqtSignal(float)
+    drag_panned = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1520,6 +1527,7 @@ class ImageCanvas(QWidget):
         # override doesn't call the base mousePressEvent, which is what would
         # normally focus a ClickFocus widget, so do it explicitly).
         self.setFocus(Qt.FocusReason.MouseFocusReason)
+        self.pressed.emit()
         pos = e.position()
         sx, sy = pos.x(), pos.y()
         # A right-click while the grid items are shown hides them (or, with
@@ -1824,6 +1832,7 @@ class ImageCanvas(QWidget):
             self._pan_anchor = (sx, sy)
             self._clamp_pan()
             self.update()
+            self.drag_panned.emit()
             return
         if self._zoom_rect_from is not None:
             self._zoom_rect_to = (sx, sy)
@@ -1845,8 +1854,11 @@ class ImageCanvas(QWidget):
             if self._drag_mode == "zoom":
                 # drag DOWN = zoom IN (enlarge), UP = zoom OUT (shrink) — the
                 # same direction as the CT viewer's Zoom: dy>0 → factor>1.
+                z0 = self._zoom
                 self._apply_zoom(1.0 + dy * 0.005,
                                  self.width() / 2.0, self.height() / 2.0)
+                if self._zoom != z0 and z0 > 0:
+                    self.drag_zoomed.emit(float(self._zoom / z0))
             elif self._drag_mode == "wl":
                 self.wl_dragged.emit(float(dx), float(dy))
             return

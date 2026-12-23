@@ -185,9 +185,11 @@ class _CoregPane:
         self.zoom_btn.setCheckable(True)
         self.zoom_btn.setToolTip(t("Drag to zoom the image (Z)"))
         self.zoom_btn.setVisible(False)
+        # this pane only (user 2026-12-23: was all panes at once); panes with
+        # Zoom on zoom together, by the same factor (CoregWindow._zoom_panes)
         self.zoom_btn.clicked.connect(
-            lambda: self.owner._set_drag_mode(
-                "zoom" if self.zoom_btn.isChecked() else "rotate"))
+            lambda: self.owner._set_pane_zoom(self.index,
+                                              self.zoom_btn.isChecked()))
         # Move (user 2026-12-18): a drag moves the image (Zoom・Move・WL).
         self.move_btn = QPushButton(t("Move"))
         self.move_btn.setCheckable(True)
@@ -464,6 +466,7 @@ class _CoregPane:
         if n <= 1 or (self.plane is None and self._stack is None):
             self.reverse_btn.setChecked(self._reversed)   # nothing to flip
             return
+        self.owner._undo_push()                  # an Undo step (2026-12-23)
         if self._stack is not None:
             self._stack = self._stack[::-1].copy()
         elif self.plane is not None:
@@ -532,8 +535,21 @@ class CoregWindow(QMainWindow):
         self._selected_lm: int = -1      # MultiReg point selected (blue) / modify
         self._renaming: int = -1         # landmark idx being renamed inline
         self._syncing: bool = False      # re-entrancy guard for IVUS↔IVUS sync
-        #: What a free-drag on an IVUS-like pane does: rotate / zoom / wl.
+        #: What a free-drag does on the panes without Zoom: rotate / move /
+        #: wl (all panes together).
         self._drag_mode: str = "rotate"
+        #: panes whose Zoom is on (user 2026-12-23: per pane; a zoom drag on
+        #: one zooms all of them by the same factor)
+        self._zoom_panes: set = set()
+        #: Undo / Redo (user 2026-12-23): snapshots of the MultiReg state (the
+        #: points, the guides, each pane's rotation / zoom / pan / WL /
+        #: reverse) — _undo_snapshot. _undo_armed = the state at the last
+        #: mouse press, pushed when that gesture changes something.
+        self._undo_stack: list = []
+        self._redo_stack: list = []
+        self._undo_armed = None
+        self._undo_restoring = False
+        self._placing_base = None
         #: Global long-axis seekbar state (unified pull-back timeline).
         self._global_flipped = False     # ⇄ reverses distal/proximal
         self._global_gmin = 0            # master-frame-extended range
@@ -566,23 +582,201 @@ class CoregWindow(QMainWindow):
             sc = QShortcut(QKeySequence(key), self)
             sc.setContext(Qt.ShortcutContext.ApplicationShortcut)
             sc.activated.connect(lambda m=mode: self._toggle_drag_mode(m))
+        # Ctrl+Z / Ctrl+Y (⌘Z / ⌘⇧Z on the Mac) — this window only
+        for seq, fn in ((QKeySequence.StandardKey.Undo, self._undo),
+                        (QKeySequence.StandardKey.Redo, self._redo),
+                        (QKeySequence("Ctrl+Y"), self._redo)):
+            sc = QShortcut(QKeySequence(seq), self)
+            sc.setContext(Qt.ShortcutContext.WindowShortcut)
+            sc.activated.connect(fn)
+        self._undo_sync_buttons()
 
     def _set_drag_mode(self, mode: str) -> None:
-        """Set what a free-drag does on every loaded pane (rotate / zoom / wl)
-        and sync the Zoom/WL button states. Applies to IVUS and angio panes
-        alike; rotate only actually spins the IVUS-like ones (angio has no
-        free rotation), but zoom / wl work everywhere."""
-        self._drag_mode = (mode if mode in ("rotate", "zoom", "move", "wl")
-                           else "rotate")
+        """Set what a free-drag does: Move / WL (rotate when off) on every
+        loaded pane together — they turn every pane's Zoom off; 'zoom' turns
+        Zoom on in every pane (Move / WL off). Rotate only actually spins
+        the panes that can turn."""
+        mode = mode if mode in ("rotate", "zoom", "move", "wl") else "rotate"
+        if mode == "zoom":
+            self._zoom_panes = {p.index for p in self.panes}
+            self._drag_mode = "rotate"
+        else:
+            if mode in ("move", "wl"):
+                self._zoom_panes = set()
+            self._drag_mode = mode
+        self._apply_drag_modes()
+
+    def _set_pane_zoom(self, idx: int, on: bool) -> None:
+        """Zoom on / off in pane *idx* only (user 2026-12-23). Turning it on
+        leaves Move / WL (they are all-pane modes)."""
+        if on:
+            self._zoom_panes.add(int(idx))
+            if self._drag_mode in ("move", "wl"):
+                self._drag_mode = "rotate"
+        else:
+            self._zoom_panes.discard(int(idx))
+        self._apply_drag_modes()
+
+    def _apply_drag_modes(self) -> None:
+        """Each pane's drag mode (zoom where its Zoom is on, else the shared
+        mode) and its Zoom / Move / WL buttons."""
         for p in self.panes:
-            p.canvas.set_drag_mode(self._drag_mode)
-            p.zoom_btn.setChecked(self._drag_mode == "zoom")
-            p.move_btn.setChecked(self._drag_mode == "move")
-            p.wl_btn.setChecked(self._drag_mode == "wl")
+            z = p.index in self._zoom_panes
+            p.canvas.set_drag_mode("zoom" if z else self._drag_mode)
+            p.zoom_btn.setChecked(z)
+            p.move_btn.setChecked(not z and self._drag_mode == "move")
+            p.wl_btn.setChecked(not z and self._drag_mode == "wl")
 
     def _toggle_drag_mode(self, mode: str) -> None:
-        """Z / W: toggle into *mode*, or back to rotate if already in it."""
+        """Z / W: toggle into *mode*, or back to rotate if already in it
+        (Z: Zoom on in every pane, or off when it already is on in all)."""
+        if mode == "zoom":
+            every = {p.index for p in self.panes}
+            if every and every <= self._zoom_panes:
+                self._zoom_panes = set()
+                self._apply_drag_modes()
+            else:
+                self._set_drag_mode("zoom")
+            return
         self._set_drag_mode("rotate" if self._drag_mode == mode else mode)
+
+    def _on_drag_zoomed(self, idx: int, factor: float) -> None:
+        """A zoom drag on pane *idx*: every other Zoom-on pane zooms by the
+        same factor, about its centre (user 2026-12-23, as Shift+Zoom)."""
+        self._undo_mark()
+        if idx not in self._zoom_panes:
+            return
+        for p in self.panes:
+            if p.index != idx and p.index in self._zoom_panes:
+                c = p.canvas
+                c._apply_zoom(float(factor), c.width() / 2.0, c.height() / 2.0)
+
+    # ------------------------------------------------- Undo / Redo
+    #: the most steps kept
+    _UNDO_MAX = 100
+
+    def _undo_snapshot(self) -> dict:
+        """The MultiReg state an Undo goes back to."""
+        import copy
+        return {
+            "lms": copy.deepcopy(self._landmarks),
+            "guides": copy.deepcopy(self._guides),
+            "sel": self._selected_lm,
+            "placing": bool(self._placing),
+            "pending": dict(self._pending_fracs),
+            "panes": [{"rot": float(p.canvas.free_rotation()),
+                       "zoom": float(p.canvas._zoom),
+                       "pan": list(p.canvas._pan),
+                       "win": float(p.window), "lev": float(p.level),
+                       "rev": bool(p._reversed)} for p in self.panes],
+        }
+
+    def _undo_push(self, snap=None) -> None:
+        """Keep the state before an operation (*snap*, else now)."""
+        if self._undo_restoring:
+            return
+        self._undo_stack.append(snap if snap is not None
+                                else self._undo_snapshot())
+        del self._undo_stack[:-self._UNDO_MAX]
+        self._redo_stack.clear()
+        self._undo_sync_buttons()
+
+    def _undo_arm(self) -> None:
+        """A mouse press on a pane: the state before the gesture."""
+        if not self._undo_restoring:
+            self._undo_armed = self._undo_snapshot()
+
+    def _undo_mark(self, *_a) -> None:
+        """The gesture changed something: its first change makes it an Undo
+        step (the state at its press)."""
+        snap, self._undo_armed = self._undo_armed, None
+        if snap is not None:
+            self._undo_push(snap)
+
+    def _undo_end_placing(self, committed: bool) -> None:
+        """Leaving 追加・修正: committed → the steps inside it become ONE
+        (the state before it); cancelled → they stay (views only)."""
+        base, self._placing_base = self._placing_base, None
+        if committed:
+            while self._undo_stack and self._undo_stack[-1].get("placing"):
+                self._undo_stack.pop()
+            if base is not None:
+                self._undo_push(base)
+        else:
+            for s in self._undo_stack:
+                if s.get("placing"):
+                    s["placing"] = False
+                    s["pending"] = {}
+        self._redo_stack.clear()
+        self._undo_sync_buttons()
+
+    def _undo(self) -> None:
+        self._undo_step(self._undo_stack, self._redo_stack)
+
+    def _redo(self) -> None:
+        self._undo_step(self._redo_stack, self._undo_stack)
+
+    def _undo_step(self, src: list, dst: list) -> None:
+        if not src:
+            return
+        top = src[-1]
+        if bool(top.get("placing")) != bool(self._placing):
+            # inside 追加・修正 only its own steps; outside it none of them
+            self._status.setText(t(
+                "MultiReg点の追加・修正中は、その中の操作だけ元に戻せます。"))
+            return
+        src.pop()
+        dst.append(self._undo_snapshot())
+        self._undo_restore(top)
+        self._undo_armed = None
+        self._undo_sync_buttons()
+
+    def _undo_restore(self, s: dict) -> None:
+        import copy
+        self._undo_restoring = True
+        try:
+            for p, ps in zip(self.panes, s.get("panes", [])):
+                if bool(ps.get("rev")) != bool(p._reversed):
+                    p._toggle_reverse()          # (its frames, then the lms)
+            self._landmarks = copy.deepcopy(s["lms"])
+            self._guides = copy.deepcopy(s["guides"])
+            self._selected_lm = (s["sel"] if -1 <= s["sel"]
+                                 < len(self._landmarks) else -1)
+            self._renaming = -1
+            for p, ps in zip(self.panes, s.get("panes", [])):
+                c = p.canvas
+                c.set_free_rotation(ps["rot"])
+                c._zoom = float(ps["zoom"])
+                c._pan = list(ps["pan"])
+                c.update()
+                p.window, p.level = ps["win"], ps["lev"]
+                p.show_frame(p.cur)
+                if not p.is_ivus:
+                    g = self._guides.get(p.index) or {}
+                    c.set_coreg_guide(list(g.get("vertices") or []),
+                                      list(g.get("curve") or []))
+            if self._placing:
+                self._pending_fracs = dict(s.get("pending") or {})
+                for p in self.panes:
+                    if p.is_ivus or p.excluded() or p.link_ct is not None:
+                        continue
+                    sv = self._pending_fracs.get(p.index)
+                    curve = self._guides.get(p.index, {}).get("curve", [])
+                    p.canvas.set_coreg_marker(
+                        coreg.point_at_fraction(curve, sv)
+                        if (sv is not None and curve) else None)
+            self._refresh_list()
+            if not self._placing:
+                self._drive_markers()
+        finally:
+            self._undo_restoring = False
+
+    def _undo_sync_buttons(self) -> None:
+        for name, stack in (("_undo_btn", self._undo_stack),
+                            ("_redo_btn", self._redo_stack)):
+            b = getattr(self, name, None)
+            if b is not None:
+                b.setEnabled(bool(stack))
 
     #: The side panel's fixed width (px).
     _PANEL_W = 300
@@ -633,6 +827,19 @@ class CoregWindow(QMainWindow):
         self._add_btn = QPushButton(t("Add / edit / commit MultiReg point"))
         self._add_btn.clicked.connect(self._on_mode_button)
         cv.addWidget(self._add_btn)
+        # Undo / Redo (user 2026-12-23) — also Ctrl+Z / Ctrl+Y
+        ur = QHBoxLayout()
+        ur.setContentsMargins(0, 0, 0, 0)
+        self._undo_btn = QPushButton(t("Undo"))
+        self._undo_btn.setToolTip(t("MultiReg上の操作を1つ元に戻します"
+                                    "（Ctrl+Z）"))
+        self._undo_btn.clicked.connect(self._undo)
+        self._redo_btn = QPushButton(t("Redo"))
+        self._redo_btn.setToolTip(t("元に戻した操作をやり直します（Ctrl+Y）"))
+        self._redo_btn.clicked.connect(self._redo)
+        ur.addWidget(self._undo_btn)
+        ur.addWidget(self._redo_btn)
+        cv.addLayout(ur)
         self._sort_btn = QPushButton(t("Sort MultiReg points"))
         self._sort_btn.setToolTip(t("Sort by the active IVUS frame order"))
         self._sort_btn.clicked.connect(self._sort_landmarks)
@@ -722,6 +929,11 @@ class CoregWindow(QMainWindow):
         self._cbox.setTitle(t("MultiReg points"))
         self._sbox.setTitle(t("Marker display"))
         self._add_btn.setText(t("Add / edit / commit MultiReg point"))
+        self._undo_btn.setText(t("Undo"))
+        self._undo_btn.setToolTip(t("MultiReg上の操作を1つ元に戻します"
+                                    "（Ctrl+Z）"))
+        self._redo_btn.setText(t("Redo"))
+        self._redo_btn.setToolTip(t("元に戻した操作をやり直します（Ctrl+Y）"))
         self._sort_btn.setText(t("Sort MultiReg points"))
         self._sort_btn.setToolTip(t("Sort by the active IVUS frame order"))
         self._clear_all_btn.setText(t("Delete all MultiReg points"))
@@ -894,6 +1106,7 @@ class CoregWindow(QMainWindow):
         for i, spec in enumerate(specs):
             pane = _CoregPane(i, self)
             self.panes.append(pane)
+            self._wire_pane_undo(pane)
             r, c = self._grid_pos[i]
             self._grid.addWidget(pane.frame, r, c)
             if isinstance(spec, dict) and spec.get("kind") == "ct_guide":
@@ -938,6 +1151,21 @@ class CoregWindow(QMainWindow):
                 break
         self._apply_style()
         self._refresh_list()
+
+    def _wire_pane_undo(self, pane: _CoregPane) -> None:
+        """Undo (2026-12-23): a press on the pane keeps the state; a change
+        in that gesture (turn, zoom, move, WL, a guide edit, the circle of a
+        point being set) makes it a step. A zoom drag also drives the other
+        Zoom-on panes (_on_drag_zoomed)."""
+        c = pane.canvas
+        c.pressed.connect(self._undo_arm)
+        c.free_rotation_dragged.connect(self._undo_mark)
+        c.drag_panned.connect(self._undo_mark)
+        c.wl_dragged.connect(self._undo_mark)
+        c.coreg_guide_changed.connect(self._undo_mark)
+        c.coreg_slider_moved.connect(self._undo_mark)
+        c.drag_zoomed.connect(
+            lambda f, pi=pane.index: self._on_drag_zoomed(pi, f))
 
     def _wire_angio(self, pane: _CoregPane) -> None:
         c = pane.canvas
@@ -1023,7 +1251,9 @@ class CoregWindow(QMainWindow):
         if btn is not None:
             btn.setChecked(False)            # triggers _toggle_trace(off)
 
-    def _clear_guide(self, pane_idx: int) -> None:
+    def _clear_guide(self, pane_idx: int, undo: bool = True) -> None:
+        if undo and (self._guides.get(pane_idx) or {}).get("vertices"):
+            self._undo_push()                    # an Undo step (2026-12-23)
         self._guides[pane_idx] = {"vertices": [], "curve": [], "frame": None}
         self.panes[pane_idx].canvas.set_coreg_guide([], [])
         self.panes[pane_idx].canvas.set_coreg_marker(None)
@@ -1057,6 +1287,9 @@ class CoregWindow(QMainWindow):
         # point. (An untraced XA is handled at commit — the marker just has
         # no guide, or the user turns on XA除外.)
         has_angio = any(self._is_manual_angio(p) for p in self.panes)
+        self._placing_base = self._undo_snapshot()     # before 追加・修正
+        self._redo_stack.clear()
+        self._undo_sync_buttons()
         self._placing = True
         modifying = 0 <= self._selected_lm < len(self._landmarks)
         # Modify: seed from the point's existing angio positions. New: empty.
@@ -1207,11 +1440,13 @@ class CoregWindow(QMainWindow):
             self._landmarks.append(
                 {"frames": frames, "rots": rots, "fracs": fracs})
         self._end_placing()
+        self._undo_end_placing(committed=True)     # one Undo step
         self._refresh_list()
         self._drive_markers()
 
     def _cancel_placing(self) -> None:
         self._end_placing()
+        self._undo_end_placing(committed=False)
         self._refresh_list()
         self._drive_markers()
 
@@ -1349,12 +1584,16 @@ class CoregWindow(QMainWindow):
         if self._renaming != idx or not (0 <= idx < len(self._landmarks)):
             return
         self._renaming = -1
-        self._landmarks[idx]["name"] = text.strip()[:10]
+        name = text.strip()[:10]
+        if name != (self._landmarks[idx].get("name") or ""):
+            self._undo_push()                    # an Undo step (2026-12-23)
+        self._landmarks[idx]["name"] = name
         self._refresh_list()
 
     def _delete_landmark(self, idx: int) -> None:
         if not (0 <= idx < len(self._landmarks)):
             return
+        self._undo_push()                        # an Undo step (2026-12-23)
         del self._landmarks[idx]
         if self._selected_lm == idx:
             self._selected_lm = -1
@@ -1375,6 +1614,8 @@ class CoregWindow(QMainWindow):
                 return (0, lm["frames"][R])
             return (1, min(lm["frames"].values()) if lm["frames"] else 0)
 
+        if len(self._landmarks) > 1:
+            self._undo_push()                    # an Undo step (2026-12-23)
         self._landmarks.sort(key=key)
         self._selected_lm = -1
         self._renaming = -1
@@ -1386,6 +1627,7 @@ class CoregWindow(QMainWindow):
         if QMessageBox.question(
                 self, "MultiReg", t("Delete all MultiReg points?")
         ) == QMessageBox.StandardButton.Yes:
+            self._undo_push()                    # an Undo step (2026-12-23)
             self._landmarks.clear()
             self._selected_lm = -1
             self._renaming = -1
@@ -1851,6 +2093,7 @@ class CoregWindow(QMainWindow):
         redraw. Guide curves are re-derived from vertices here. Each ANGIO
         pane goes to its saved frame: the frame its guide was drawn on, else
         the pane frame stored in the file (*frames*)."""
+        self._undo_push()                        # a load can be undone too
         self._landmarks = landmarks
         self._selected_lm = -1
         self._renaming = -1
@@ -1858,7 +2101,7 @@ class CoregWindow(QMainWindow):
         valid = {p.index for p in self.panes if self._is_manual_angio(p)}
         for i in list(self._guides):
             if i in valid:
-                self._clear_guide(i)
+                self._clear_guide(i, undo=False)     # (one step: the load)
         for i, g in (guides or {}).items():
             if i not in valid:
                 continue

@@ -99,8 +99,9 @@ def make():
         fn = W.__dict__[name]
         setattr(o, name, fn.__func__ if isinstance(fn, staticmethod)
                 else fn.__get__(o))
-    o._clear_guide = lambda i: o._guides.__setitem__(
+    o._clear_guide = lambda i, undo=True: o._guides.__setitem__(
         i, {"vertices": [], "curve": [], "frame": None})
+    o._undo_push = lambda *a: None       # (a load is an Undo step, 12-23)
     o._refresh_list = o._drive_markers = lambda: None
     o._apply_rotation = lambda pane: None
     return o

@@ -1499,5 +1499,8 @@
   "マウス操作グリッド ON（表示固定中：右クリックで解除）": "Mouse grid ON (held: right-click to release)",
   "表示しない": "Don't show",
   "画像に重ねる": "On the image",
-  "画像の外": "Outside the image"
+  "画像の外": "Outside the image",
+  "MultiReg上の操作を1つ元に戻します（Ctrl+Z）": "Undo the last MultiReg operation (Ctrl+Z)",
+  "元に戻した操作をやり直します（Ctrl+Y）": "Redo the operation undone (Ctrl+Y)",
+  "MultiReg点の追加・修正中は、その中の操作だけ元に戻せます。": "While adding / editing a MultiReg point, only the steps inside it can be undone."
 }
