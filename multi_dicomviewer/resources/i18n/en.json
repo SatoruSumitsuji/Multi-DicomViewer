@@ -1505,5 +1505,17 @@
   "MultiReg点の追加・修正中は、その中の操作だけ元に戻せます。": "While adding / editing a MultiReg point, only the steps inside it can be undone.",
   "右クリック：元の大きさ（×1）に戻す（Zoom オンの画像はまとめて）": "Right-click: back to the original size (×1) (all Zoom-on images together)",
   "元の大きさに戻す": "Back to the original size",
-  "元の大きさに戻す（Zoom オンの {n} 画像）": "Back to the original size ({n} Zoom-on images)"
+  "元の大きさに戻す（Zoom オンの {n} 画像）": "Back to the original size ({n} Zoom-on images)",
+  "テンプレート": "Template",
+  "Epi の最初の線をテンプレートから作ります（MV-AoV 方式）。各長軸断面で、左右それぞれ「中心線から最も離れた Epi の点」をクリックします（6 断面なら12 点）。点を置くたびに全断面の Epi 線を作り直して表示し、1 断面の左右がそろうと次の断面に進みます。点はドラッグで動かせます（線が追従）。終わったらもう一度押して終了し、必要な所を手直ししてから HU＋スプライン補正へ。": "Build the first Epi line from the template (MV-AoV method). On each long-axis plane, click the Epi point FARTHEST from the centreline on the left and on the right (12 points for 6 planes). After each point the Epi line of every plane is rebuilt and shown; when both sides of a plane are set, the next plane comes up. Drag a point to move it (the line follows). When done, press again to finish, touch up where needed, then HU + Spline Corr.",
+  "テンプレートは MV-AoV 方式で使います。先に MV-AoV 点と Apex を設定し、Epi を選んでください。": "The template is used with the MV-AoV method. Set the MV-AoV point and the Apex first, and choose Epi.",
+  "SAX 表示を終了してから使ってください。": "Leave the SAX view first.",
+  "Epi 線はテンプレートの後に手直しされています。テンプレートを続けると、次に点を置いたときに手直しは消えます。続けますか？": "The Epi line was edited by hand after the template. If you continue the template, those edits are lost when you place the next point. Continue?",
+  "今の Epi 線をテンプレートで作る線に置き換えますか？（今の Epi 線は消えます）": "Replace the current Epi line with the one built from the template? (The current Epi line is removed.)",
+  "テンプレートを終了しました。必要な所を手直ししてから HU＋スプライン補正に進んでください。": "Template finished. Touch up where needed, then go on to HU + Spline Corr.",
+  "テンプレート：全 {n} 断面の点がそろいました。点はドラッグで直せます。終わったら「テンプレート」をもう一度押してください。": "Template: the points of all {n} planes are set. Drag a point to adjust it. When done, press \"Template\" again.",
+  "テンプレート：断面 {i}/{n} — 左右それぞれ、中心線から最も離れた Epi の点をクリック（ドラッグで調整）。": "Template: plane {i}/{n} — click the Epi point farthest from the centreline, on the left and on the right (drag to adjust).",
+  "テンプレートのファイルが見つかりません。": "The template file was not found.",
+  "テンプレート：Apex と MV-AoV 点の間の Epi の点をクリックしてください。": "Template: click an Epi point between the Apex and the MV-AoV point.",
+  "HU＋スプライン補正済みの Epi 線を、テンプレートの点から作り直しますか？（補正と手直しは消えます）": "Rebuild the HU + spline corrected Epi line from the template points? (The correction and the hand edits are lost.)"
 }

@@ -677,7 +677,7 @@ _LV_ENDO_DEFAULTS = {
     # LV Epi HU補正範囲: ± band (mm) around the Epi spline where the HU snap may
     # move the border (1.0–10.0, 0.5 steps; snapped on load/save). Also drawn as
     # the band on the long-axis pane while tracing.
-    "epi_hu_range_mm": 4.0,
+    "epi_hu_range_mm": 5.0,           # (4.0 before 2026-12-23)
     # Epi境界設定断面数: long-axis planes traced for the Epi (one of
     # LV_EPI_PLANE_COUNTS; each plane gives 2 border lines).
     "epi_n_planes": 8,

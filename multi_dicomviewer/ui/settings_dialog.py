@@ -342,7 +342,7 @@ class SettingsDialog(QDialog):
         for i in range(19):                       # 1.0 … 10.0 mm, 0.5 mm steps
             mm = 1.0 + 0.5 * i
             self._epi_hu_range_combo.addItem(f"± {mm:.1f} mm", mm)
-        cur = float(lv.get("epi_hu_range_mm", 4.0))
+        cur = float(lv.get("epi_hu_range_mm", 5.0))
         ci = int(round((min(10.0, max(1.0, cur)) - 1.0) / 0.5))
         self._epi_hu_range_combo.setCurrentIndex(ci)
         self._epi_hu_range_combo.setToolTip(t(

@@ -94,6 +94,7 @@ from multi_dicomviewer.config import CT_WL_PRESETS
 from multi_dicomviewer.core import settings
 from multi_dicomviewer.i18n import t, tjoin
 from multi_dicomviewer.viewers.cpr_mixin import CPRMixin
+from multi_dicomviewer.viewers.lv_epi_template_mixin import LVEpiTemplateMixin
 from multi_dicomviewer.viewers.valve_auto_mixin import ValveAutoMixin
 from multi_dicomviewer.viewers.ct_mode_bar import CTModeBarMixin
 from multi_dicomviewer.core.dicom_io import LoadedSeries
@@ -3518,7 +3519,8 @@ class _ColorMapDialog(QDialog):
 
 
 # --------------------------------------------------------------- viewer
-class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
+class CTViewer(LVEpiTemplateMixin, CPRMixin, ValveAutoMixin, CTModeBarMixin,
+               AbstractViewer):
     handles_modality = "CT"
     #: emitted by the series-navigation buttons ("first"/"prev"/"next"/"last")
     #: — the shell steps through this study's CT series (angio-style F/A nav)
@@ -5293,6 +5295,9 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
             "the correction band (or change the band) and then run it. Not "
             "saved until you Save."))
         self._lv_copyref_btn.clicked.connect(self._lv_copy_ref_epi)
+        # テンプレート (user 2026-12-23): the first Epi line from the widest
+        # points of each plane (lv_epi_template_mixin)
+        self._lv_tpl_btn = self._lv_tpl_make_btn()
         # Fit MV: after the MV plane is updated, converge the Epi border to it —
         # delete points on the left-atrium (anti-apex) side of the MV plane and
         # snap the two basal end-points onto the MV plane line in each section.
@@ -5353,7 +5358,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         # (user 2026-12-04) Draw, Save, Load, Exit first; Fit MV hidden (not
         # needed — kept built, as the sync code refers to it)
         for b in (self._lv_epi_draw_btn, self._lv_save_btn, self._lv_load_btn,
-                  self._lv_copyref_btn,
+                  self._lv_copyref_btn, self._lv_tpl_btn,
                   self._lv_exit_btn, self._lv_husnap_btn,
                   self._lv_saxspl_btn, self._lv_redo_btn,
                   self._lv_region_btn, self._lv_border_btn,
@@ -11702,6 +11707,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         epi_btn.setEnabled(True)
         self._lv_load_btn.setEnabled(True)
         self._lv_copyref_btn.setEnabled(True)
+        self._lv_tpl_sync_btn()
         if lv is None:                                # not in LV mode
             for b in (endo_btn, epi_btn, setax, trace):
                 b.setStyleSheet(self._LV_STY["off"])
@@ -19351,6 +19357,7 @@ class CTViewer(CPRMixin, ValveAutoMixin, CTModeBarMixin, AbstractViewer):
         self.pane[pane].render()
         if tl_pane is not None:
             self._lv_tl_after_show(tl_pane)
+        self._lv_tpl_plane_changed()      # テンプレート: this plane's points
         self._lv_update_text()
 
     # ---- Epi trace: the left short axis follows the right (user 2026-12-14)

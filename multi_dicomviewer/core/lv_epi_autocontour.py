@@ -51,9 +51,10 @@ class EpiSnapParams:
 
 
 #: Settings → 「LV Epi HU補正範囲」: ± half-width (mm) of the HU snap band around
-#: the traced Epi spline, 1.0–10.0 mm in 0.5 mm steps. Default = the original
-#: max_move_mm (4.0).
-EPI_HU_RANGE_DEFAULT_MM = 4.0
+#: the traced Epi spline, 1.0–10.0 mm in 0.5 mm steps. Default 5.0 (user
+#: 2026-12-23, with the Epi テンプレート: ±5 mm holds 94 % of the final line
+#: of the user's MV-AoV cases vs 89 % at the original max_move_mm 4.0).
+EPI_HU_RANGE_DEFAULT_MM = 5.0
 EPI_HU_RANGE_MIN_MM = 1.0
 EPI_HU_RANGE_MAX_MM = 10.0
 EPI_HU_RANGE_STEP_MM = 0.5

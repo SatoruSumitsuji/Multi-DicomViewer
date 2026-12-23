@@ -49,8 +49,8 @@ check("range 4.0 == original defaults",
 p9 = ea.epi_snap_params(9.0)
 check("range 9.0 widens the search", p9.max_move_mm == 9.0
       and p9.search_out_mm >= 9.0 + 2.0, f"{p9.search_out_mm}")
-for v, want in ((0.2, 1.0), (12, 10.0), (3.26, 3.5), (3.74, 3.5), ("x", 4.0),
-                (float("nan"), 4.0)):
+for v, want in ((0.2, 1.0), (12, 10.0), (3.26, 3.5), (3.74, 3.5), ("x", 5.0),
+                (float("nan"), 5.0)):
     check(f"clamp {v!r} → {want}", ea.clamp_epi_hu_range(v) == want,
           f"{ea.clamp_epi_hu_range(v)}")
 
@@ -96,7 +96,9 @@ check("edge 6 mm off, range ±7 → snaps to it", n7 > 0 and abs(r7 - 26.0) < 1.
 # ---------------------------------------------------------------- persistence
 tmp = Path(tempfile.mkdtemp())
 st.LV_ENDO_PATH = tmp / "lv_endo_params.json"            # never the real HOME
-check("default 4.0 (no file)", st.load_lv_endo_params()["epi_hu_range_mm"] == 4.0)
+check("default 5.0 (no file; 4.0 before 2026-12-23)",
+      st.load_lv_endo_params()["epi_hu_range_mm"] == 5.0
+      and ea.EPI_HU_RANGE_DEFAULT_MM == 5.0)
 for v, want in ((3.3, 3.5), (15.0, 10.0), (0.4, 1.0), (7.5, 7.5)):
     prm = st.load_lv_endo_params()
     prm["epi_hu_range_mm"] = v

@@ -108,6 +108,12 @@ datas = (
         "multi_dicomviewer/resources/i18n/*.json",
         "multi_dicomviewer/resources/i18n",
     )]
+    # LV data: the Epi テンプレート (core/lv_epi_template.py) — without it
+    # the button reports the file missing in the packaged app.
+    + [(
+        "multi_dicomviewer/resources/lv/*.json",
+        "multi_dicomviewer/resources/lv",
+    )]
 )
 binaries = (
     ct_binaries + plj_binaries + pllj_binaries + plop_binaries
