@@ -332,14 +332,45 @@ class _DnDTable(QTableWidget):
         self.setDragDropOverwriteMode(False)      # insert BETWEEN rows, not over
         self.setDefaultDropAction(Qt.DropAction.MoveAction)
 
+    def _typing_key(self, e) -> bool:
+        """A plain typing key (a letter, digit, symbol, space — with no
+        modifier or Shift) while no cell editor is open: this table takes it,
+        so the main window's one-letter shortcuts (F / A series, the cine
+        S / T / E / D / R / W / V / Z, …) never fire from here (user
+        2026-12-23: typing a コメント stepped series / reloaded CTs).
+        Shift+F / Shift+A stay the panel's 次 / 前."""
+        if self.state() == QAbstractItemView.State.EditingState:
+            return False                       # the editor takes its keys
+        mods = e.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
+        if mods == Qt.KeyboardModifier.ShiftModifier:
+            if e.key() in (Qt.Key.Key_F, Qt.Key.Key_A):
+                return False
+        elif mods != Qt.KeyboardModifier.NoModifier:
+            return False
+        txt = e.text()
+        return bool(txt) and txt.isprintable()
+
+    def event(self, e):                            # noqa: N802 (Qt override)
+        if (e.type() == QEvent.Type.ShortcutOverride
+                and self._typing_key(e)):
+            e.accept()                 # → keyPressEvent, not a QShortcut
+            return True
+        return super().event(e)
+
     def keyPressEvent(self, e) -> None:            # noqa: N802 (Qt override)
-        # F = next row, A = previous row — but only when a cell is NOT being
-        # edited (so typing 'f'/'a' into a コメント still works) and no modifier
-        # is held.
-        if (self.state() != QAbstractItemView.State.EditingState
-                and e.modifiers() == Qt.KeyboardModifier.NoModifier
-                and e.key() in (Qt.Key.Key_F, Qt.Key.Key_A)):
-            self.navRow.emit(1 if e.key() == Qt.Key.Key_F else -1)
+        # Typing on a selected コメント cell starts editing it with that
+        # character (F / A too). On the other columns F = next row, A =
+        # previous row; other typing keys do nothing (no jump-to-row search,
+        # no main-window shortcut).
+        if self._typing_key(e):
+            idx = self.currentIndex()
+            it = self.item(idx.row(), idx.column()) if idx.isValid() else None
+            if (it is not None and idx.column() == C_COMMENT
+                    and it.flags() & Qt.ItemFlag.ItemIsEditable):
+                super().keyPressEvent(e)       # AnyKeyPressed → the editor
+            elif (e.modifiers() == Qt.KeyboardModifier.NoModifier
+                    and e.key() in (Qt.Key.Key_F, Qt.Key.Key_A)):
+                self.navRow.emit(1 if e.key() == Qt.Key.Key_F else -1)
             e.accept()
             return
         super().keyPressEvent(e)
@@ -1326,6 +1357,11 @@ class CasePresentationWindow(SnapDock):
         # cell-button doesn't go through the table's row selection).
         try:
             i = self._rows.index(row)
+            try:                      # the session log (user 2026-12-23)
+                from multi_dicomviewer.core import crash_log
+                crash_log.op(f"Case Presentation: row {i + 1} shown")
+            except Exception:                            # noqa: BLE001
+                pass
             self._table.selectRow(i)
             self._table.setCurrentCell(i, C_COMMENT)
         except ValueError:

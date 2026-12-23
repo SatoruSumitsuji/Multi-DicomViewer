@@ -123,7 +123,18 @@ def _ct_viewer():
             t("CT viewer unavailable — its render backend failed to import:\n"
               "{err}\n\n{hint}", err=_CT_IMPORT_ERROR, hint=hint)
         )
+    _oplog("CT viewer created")
     return _CTViewer()
+
+
+def _oplog(text: str) -> None:
+    """An operation record in the session log (crash_log.op) — what was
+    done before a VTK error / a crash (user 2026-12-23). Never raises."""
+    try:
+        from multi_dicomviewer.core import crash_log
+        crash_log.op(text)
+    except Exception:                                    # noqa: BLE001
+        pass
 
 
 #: modality -> zero-arg factory building its viewer. Add OCT / NM here as
@@ -930,6 +941,8 @@ class ViewerPane(QFrame):
         # Bi/Lt/Rt bar failed to appear on first load until a re-drop forced a
         # second _relayout. Already-current viewers make this a no-op.
         self._stack.setCurrentWidget(viewer)
+        _oplog(f"show {getattr(loaded.modality, 'value', '?')} in pane "
+               f"{self.index + 1}")
         viewer.load_series(loaded, title)
         self._cur_viewer = viewer
         self._clear_still()          # a live load supersedes any frozen snapshot
@@ -9629,6 +9642,7 @@ class MainWindow(QMainWindow):
         if getattr(self, "_syncview_link", None) is not None:
             self._stop_syncview()
         self._layout_key = key
+        _oplog(f"layout {key}")
         rows, cols, count = _LAYOUTS[key]
         # Which master cells to show: the passed rectangle, or the top-left
         # R×C block (default / backward-compatible).
@@ -9970,6 +9984,7 @@ class MainWindow(QMainWindow):
             v = None
         if v is None:
             return
+        _oplog(f"CT viewer freed (pane {getattr(pane, 'index', -1) + 1})")
         try:
             v.clear()                    # free the volume/GPU before teardown
         except Exception:                # noqa: BLE001
@@ -10351,6 +10366,8 @@ class MainWindow(QMainWindow):
         self._nav_pane_series(self._ct_pane(), where)
 
     def _nav_pane_series(self, xp, where: str) -> None:
+        _oplog(f"series step {where} (pane "
+               f"{getattr(xp, 'index', -1) + 1})")
         # Step within the SAME modality as the pane (XA among XA, IVUS
         # among IVUS, CT among CT, NM among NM, …), inside that pane.
         # The navigation key comes from the SERIES currently shown (its raw

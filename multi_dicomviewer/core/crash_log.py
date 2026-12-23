@@ -170,6 +170,23 @@ def note(kind: str, text) -> None:
         pass
 
 
+_op = {"n": 0}
+
+
+def op(text) -> None:
+    """One operation record (user 2026-12-23: which action came before a
+    VTK error / a crash?) in this session's log — the kind of action and a
+    pane number only, never a patient detail. Numbered, so a repeat is
+    written too (note() would only count it). Never raises."""
+    try:
+        with _note_lock:
+            _op["n"] += 1
+            n = _op["n"]
+        note("op", f"#{n} {text}")
+    except Exception:                                    # noqa: BLE001
+        pass
+
+
 #: VTK's own errors / warnings (they go to the terminal from C++, past any
 #: Python hook) — VTK writes them to ``vtk_YYYYmmdd_HHMMSS.log`` as well;
 #: stopped once over VTK_LOG_MAX bytes (checked by vtk_log_check); the
