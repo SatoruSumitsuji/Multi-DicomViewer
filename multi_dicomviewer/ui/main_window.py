@@ -2829,18 +2829,28 @@ class MainWindow(QMainWindow):
         次/前シリーズ, and two app-wide shortcuts on one key go ambiguous in Qt.
         Re-enabled when the panel is hidden / closed / tabbed away."""
         w = getattr(self, "_casepres_win", None)
-        open_ = w is not None and w.isVisible()
-        for sc in getattr(self, "_nav_shift_scs", []):   # viewer last/first image
-            try:
-                sc.setEnabled(not open_)
-            except Exception:                            # noqa: BLE001
-                pass
+        open_ = self._casepres_open()
         if w is not None:                                # panel 次/前シリーズ
             for sc in getattr(w, "_series_nav_scs", []):
                 try:
                     sc.setEnabled(open_)
                 except Exception:                        # noqa: BLE001
                     pass
+        # the viewer's pair: off while the panel is open, else as the active
+        # pane allows (_sync_xa_shortcuts gates both)
+        try:
+            self._sync_xa_shortcuts()
+        except Exception:                                # noqa: BLE001
+            for sc in getattr(self, "_nav_shift_scs", []):
+                sc.setEnabled(not open_)
+
+    def _casepres_open(self) -> bool:
+        """Is the Case Presentation panel open (visible)?"""
+        w = getattr(self, "_casepres_win", None)
+        try:
+            return w is not None and w.isVisible()
+        except RuntimeError:                             # (deleted)
+            return False
 
     def _open_coronary_tree(self):
         """Tools ▸ Coronary Tree — a dockable branch-tree list of the coronary
@@ -10181,8 +10191,15 @@ class MainWindow(QMainWindow):
             sc.setEnabled(on)
         # F/A and Shift+F/Shift+A also navigate CT panes (CT never sees these
         # letters for tools, so enabling them app-wide is safe there too).
+        # Shift+F / Shift+A stay OFF while Case Presentation is open (user
+        # 2026-12-23: its 次/前 Shift+F / A did nothing — a change of the
+        # active pane turned these back on, two app-wide shortcuts on one
+        # key, and Qt fires neither)
+        cp_open = self._casepres_open()
+        shift = set(getattr(self, "_nav_shift_scs", []))
         for sc in getattr(self, "_nav_shortcuts", []):
-            sc.setEnabled(on or _is_ct(v))
+            sc.setEnabled((on or _is_ct(v))
+                          and not (cp_open and sc in shift))
         ct_on = (_is_ct(v) and hasattr(v, "tool_key")
                  and not getattr(self, "_syncview_active", False))
         for sc in getattr(self, "_ct_key_shortcuts", []):
