@@ -131,11 +131,23 @@ from multi_dicomviewer.core import settings  # noqa: E402
 
 assert str(settings.SETTINGS_DIR).startswith(HOME), settings.SETTINGS_DIR
 from multi_dicomviewer.i18n import t  # noqa: E402
+from multi_dicomviewer.ui import main_window as mw_mod  # noqa: E402
 from multi_dicomviewer.ui.main_window import MainWindow  # noqa: E402
 
 INFO = []
 QMessageBox.information = staticmethod(
     lambda *a, **k: INFO.append(a[2] if len(a) > 2 else ""))
+# the result: its own dialog (user 2026-12-23), the headline + ranking and
+# the notes kept apart
+SHOWN = []
+
+
+def _show(parent, title, main, notes=""):
+    SHOWN.append((main, notes))
+    INFO.append(main + ("\n\n" + notes if notes else ""))
+
+
+mw_mod.show_phase_motion_result = _show
 
 
 class Pane:
@@ -258,6 +270,76 @@ MainWindow._phase_motion_run(sh)
 check("two but different numbers of slices: a note, nothing chosen",
       INFO and t("断面の枚数が同じ3DCTが2つ以上必要です。") in str(INFO[-1])
       and not sh.active, INFO)
+
+# ---- the result dialog (user 2026-12-23: QMessageBox wrapped it at ~500 px;
+# #1 on one line, #2 … on two) --------------------------------------------
+sh = shell([heavy, clean, light])
+SHOWN.clear()
+MainWindow._phase_motion_run(sh)
+main, notes = SHOWN[-1] if SHOWN else ("", "")
+check("the ranking in the unwrapped part, the explanation in the notes",
+      "★" in main and "200" in notes and "200" not in main
+      and PHASE_MOTION_LEAD_INDENT in main
+      and PHASE_MOTION_LEAD_INDENT not in notes, SHOWN)
+from PyQt6.QtCore import Qt  # noqa: E402
+from PyQt6.QtWidgets import QLabel  # noqa: E402
+
+
+def long_text(desc):
+    return (t("最もブレが少ないフェーズ: {lab}", lab="画面 3  Se21" + desc)
+            + "\n\n"
+            + t("{r}位  ★ {lab}  ブレの指標 {s} HU", r=1,
+                lab="画面 3  Se21" + desc, s="10.802") + "\n"
+            + t("{r}位  {lab}  ブレの指標 {s} HU", r=2,
+                lab="画面 4  Se22" + desc, s="10.811") + "\n"
+            + PHASE_MOTION_LEAD_INDENT
+            + t("（1位より +{d} HU、+{p}%）", d="0.009", p="0.080"))
+
+
+# a series description as long as fits the screen (the test's screen may be
+# small): wider than QMessageBox's wrap (min(screen / 2, 500) px)
+_fm = QLabel().fontMetrics()
+_scr_w = app.primaryScreen().availableGeometry().width()
+_cap = int(_scr_w * 0.9) - 80
+LONG = "  CE Axial 0.5 CTA 820ms  Coronary CTA HALF Coronary CTA"
+while LONG and max(_fm.horizontalAdvance(ln) for ln in
+                   long_text(LONG).split("\n")) > _cap - 20:
+    LONG = LONG[:-1]
+long_main = long_text(LONG)
+long_notes = t("上下中央付近の {n} 断面それぞれと前後1枚の断面との HU の差"
+               "（断面全体の平均）。小さいほどブレが少ない。", n=200)
+
+dlg = mw_mod.phase_motion_result_dialog(None, t("最少ブレ位相"), long_main,
+                                        long_notes)
+dlg.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)   # laid out, unseen
+dlg.show()
+app.processEvents()
+lab = dlg.findChild(QLabel, "phase_motion_main")
+nl = dlg.findChild(QLabel, "phase_motion_notes")
+fm = lab.fontMetrics()
+widest = max(fm.horizontalAdvance(ln) for ln in long_main.split("\n"))
+n_lines = len(long_main.split("\n"))
+check("the dialog: the ranking not wrapped (as wide as its longest line, "
+      "#1 one line, #2 two)",
+      not lab.wordWrap() and lab.width() >= widest
+      and lab.height() < fm.lineSpacing() * (n_lines + 1.5)
+      and widest > min(_scr_w // 2, 500),
+      (lab.wordWrap(), lab.width(), widest, _cap, lab.height(),
+       fm.lineSpacing(), n_lines))
+check("… the notes wrap to that width, shown whole",
+      nl is not None and nl.wordWrap() and nl.width() <= lab.width() + 2
+      and nl.height() >= nl.heightForWidth(nl.width()) - 2,
+      (nl.width(), nl.height(), nl.heightForWidth(nl.width()))
+      if nl else None)
+huge = mw_mod.phase_motion_result_dialog(None, "x", "W" * 3000)
+hl = huge.findChild(QLabel, "phase_motion_main")
+scr = app.primaryScreen().availableGeometry().width()
+check("… a line longer than the screen: wrapped (dialog kept on screen)",
+      hl.wordWrap() and hl.minimumWidth() < scr, (hl.minimumWidth(), scr))
+dlg.close()
+dlg.deleteLater()
+huge.deleteLater()
+
 src = (ROOT / "multi_dicomviewer/ui/main_window.py").read_text("utf-8")
 check("in the Tools menu (after SyncCT)",
       "self._syncview_act,\n                  self._phase_motion_act" in src)

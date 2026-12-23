@@ -1197,6 +1197,61 @@ DOCK_TAB_CSS = (
 PHASE_MOTION_LEAD_INDENT = "\u3000\u3000\u3000"
 
 
+def phase_motion_result_dialog(parent, title: str, main: str,
+                               notes: str = ""):
+    """最少ブレ位相: the result dialog, built not shown (user 2026-12-23:
+    QMessageBox wrapped it at ~500 px, hard to read — #1 on one line,
+    #2 … on two). ``main`` (the
+    headline + the ranking) is NOT wrapped: the dialog as wide as its
+    longest line (up to 90 % of the screen, past that it wraps); ``notes``
+    (the 'about the same' note, what the score is) wraps to that width."""
+    from PyQt6.QtWidgets import QDialog, QDialogButtonBox, QStyle
+    dlg = QDialog(parent)
+    dlg.setWindowTitle(title)
+    row = QHBoxLayout()
+    icon = QLabel()
+    ic = dlg.style().standardIcon(
+        QStyle.StandardPixmap.SP_MessageBoxInformation)
+    icon.setPixmap(ic.pixmap(32, 32))
+    icon.setAlignment(Qt.AlignmentFlag.AlignTop)
+    row.addWidget(icon)
+    col = QVBoxLayout()
+    lab = QLabel(main)
+    lab.setObjectName("phase_motion_main")
+    lab.setTextFormat(Qt.TextFormat.PlainText)
+    lab.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+    lab.setWordWrap(False)
+    scr = (parent.screen() if isinstance(parent, QWidget) else None) \
+        or QApplication.primaryScreen()
+    cap = int(scr.availableGeometry().width() * 0.9) - 80 if scr else 0
+    if cap > 0 and lab.sizeHint().width() > cap:  # longer than the screen
+        lab.setWordWrap(True)
+        lab.setMinimumWidth(cap)
+    col.addWidget(lab)
+    if notes:
+        nl = QLabel(notes)
+        nl.setObjectName("phase_motion_notes")
+        nl.setTextFormat(Qt.TextFormat.PlainText)
+        nl.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse)
+        nl.setWordWrap(True)
+        col.addSpacing(8)
+        col.addWidget(nl)
+    row.addLayout(col, 1)
+    box = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok)
+    box.accepted.connect(dlg.accept)
+    outer = QVBoxLayout(dlg)
+    outer.addLayout(row)
+    outer.addWidget(box)
+    return dlg
+
+
+def show_phase_motion_result(parent, title: str, main: str,
+                             notes: str = "") -> None:
+    """最少ブレ位相: :func:`phase_motion_result_dialog` shown (modal)."""
+    phase_motion_result_dialog(parent, title, main, notes).exec()
+
+
 class MainWindow(QMainWindow):
     #: ui_state.json keys: the Anonymize / DICOM Info (shown / hidden)
     #: choice kept across a restart (user 2026-12-19)
@@ -2208,7 +2263,7 @@ class MainWindow(QMainWindow):
                            why=t("断面の枚数が違います") if why == "slices"
                            else t("画像がありません")))
         if len(ranked) < 2:
-            QMessageBox.information(
+            show_phase_motion_result(
                 self, t("最少ブレ位相"),
                 t("断面の枚数が同じ3DCTが2つ以上必要です。") + "\n\n"
                 + "\n".join(lines))
@@ -2221,14 +2276,17 @@ class MainWindow(QMainWindow):
         n = len(range(*pm.slice_range(res["slices"] or 0)))
         s1 = ranked[1][1]
         gap = 100.0 * (s1 - s0) / s0 if s0 > 0 else 0.0
-        near = ("\n\n" + t("1位と2位の差は {p}% しかありません。ほぼ同等"
-                            "で、この指標ではブレの差ははっきりしません。",
-                            p=num(gap))) if gap < pm.NEAR_PCT else ""
-        QMessageBox.information(
+        near = (t("1位と2位の差は {p}% しかありません。ほぼ同等"
+                  "で、この指標ではブレの差ははっきりしません。",
+                  p=num(gap)) + "\n\n") if gap < pm.NEAR_PCT else ""
+        # the ranking unwrapped (#1 one line, #2 … two), the notes wrapped
+        # (user 2026-12-23)
+        show_phase_motion_result(
             self, t("最少ブレ位相"),
             t("最もブレが少ないフェーズ: {lab}",
               lab=self._phase_motion_label(best)) + "\n\n"
-            + "\n".join(lines) + near + "\n\n"
+            + "\n".join(lines),
+            near
             + t("上下中央付近の {n} 断面それぞれと前後1枚の断面との HU の差"
                 "（断面全体の平均）。小さいほどブレが少ない。", n=n))
 
