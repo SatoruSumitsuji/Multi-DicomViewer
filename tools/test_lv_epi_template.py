@@ -155,6 +155,41 @@ check("plane_border: the added point changes only its stretch (other wall, "
       np.allclose(x0[sd0 < -1e-6], x1[sd1 < -1e-6])
       and np.allclose(x0[(sd0 > 1e-6) & (al0 > 45.5)],
                       x1[(sd1 > 1e-6) & (al1 > 45.5)]))
+# (user 2026-12-24) a stretch next to an added point is the plain spline
+# through the points (no template vertex there); the others keep the template
+xs = [(1, 12.0, 20.0), (1, 25.0, 29.0), (1, 60.0, 30.0), (1, 70.0, 24.0),
+      (-1, 10.0, 22.0), (-1, 22.0, 31.0), (-1, 35.0, 34.0),
+      (-1, 62.0, 30.0), (-1, 72.0, 22.0)]
+b9 = et.plane_border(APEX, AXD, R0, POINT, 30.0, ckp, xs, ref_dir=R0)
+edits = ([APEX + a * AXD + s * r * e30 for s, (a, r) in ckp.items()]
+         + [APEX + a * AXD + s * r * e30 for s, a, r in xs])
+inner = [q for q in b9[1:-1] if np.linalg.norm(q - APEX) > 1e-6]
+check("plane_border: every stretch next to an added point → only the points "
+      "(9 added: the line's vertices are the edit points)",
+      len(inner) == len(edits) and all(_vd(edits, q) < 1e-9 for q in inner),
+      f"{len(inner)} vertices, {len(edits)} edit points")
+
+
+def _inflections(poly):
+    from multi_dicomviewer.core.lv_measure import _cr_densify_3d
+    D = _cr_densify_3d(np.asarray(poly, float), per_seg=30)
+    sg = np.diff(D, axis=0)
+    ang = np.arctan2(sg @ AXD, sg @ e30)
+    tt = (np.diff(ang) + np.pi) % (2 * np.pi) - np.pi
+    tt = tt[np.abs(tt) > 2e-3]
+    return int(np.sum(np.sign(tt[1:]) != np.sign(tt[:-1])))
+
+
+n9 = _inflections(b9)
+check("plane_border: smooth through the points (≤ 5 inflections with 9 "
+      "added; the old blend made 13)", n9 <= 5, f"{n9}")
+x1, al1b, sd1b = _split(b1)
+tpl_kept = x0[(sd0 < -1e-6)]
+check("plane_border: one added point — the stretches without one keep the "
+      "template vertices (other wall, beyond the widest point)",
+      np.allclose(tpl_kept, x1[sd1b < -1e-6])
+      and np.allclose(x0[(sd0 > 1e-6) & (al0 > 45.5)],
+                      x1[(sd1b > 1e-6) & (al1b > 45.5)]))
 check("plane_border: needs both widest points",
       et.plane_border(APEX, AXD, R0, POINT, 0.0, {1: (45.0, 27.0)}) is None)
 

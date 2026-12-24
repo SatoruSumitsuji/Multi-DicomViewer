@@ -12,9 +12,10 @@ VTK / Mac pygfx).
    the two clicked points (user 2026-12-24: the points on every guide level
    made it hard to correct) — the line's other vertices have no handles;
 3. corrections: a click on the plane adds an edit point there (it can be
-   dragged on at once) and the line bends to pass through it, only between
-   its neighbouring edit points of that wall; an edit point drags (a widest
-   point re-places its whole template wall). Ctrl+Z / redo step through the
+   dragged on at once) and the line passes through it: the stretches of that
+   wall next to an added point are the plain spline through the points (as
+   without the template), the others keep the template shape; an edit point
+   drags (a widest point re-places its whole template wall). Ctrl+Z / redo step through the
    edits (each line state remembers its edit points, so the handles follow);
 4. ▶ / F (◀ / A) → the next plane; again 1–3;
 5. SAX (both viewers' _lv_toggle_sax) ends the mode and goes on with the usual
