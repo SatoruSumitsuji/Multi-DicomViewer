@@ -100,14 +100,22 @@ check("Territory order (row 3): Territory Calc, then Load, Save",
       [n for n in names if n in ("Load", "Territory Calc", "Save")]
       == ["Territory Calc", "Load", "Save"], names)
 opened = []
+import json as _json  # noqa: E402
+import tempfile as _tf  # noqa: E402
 import PyQt6.QtWidgets as _QW  # noqa: E402
-_QW.QFileDialog.getOpenFileName = staticmethod(
-    lambda *a, **k: ("C:/x/case.FullLv.json", ""))
+from multi_dicomviewer.core import full_lv as _flv  # noqa: E402
+_fl = os.path.join(_tf.mkdtemp(), "case.FullLv.json")
+with open(_fl, "w", encoding="utf-8") as _f:
+    _json.dump({"format": _flv.FORMAT}, _f)
+# (LV: Load picks several LV files since 2026-12-24 — getOpenFileNames)
+_QW.QFileDialog.getOpenFileNames = staticmethod(
+    lambda *a, **k: ([_fl], ""))
+_QW.QMessageBox.information = staticmethod(lambda *a, **k: 0)
 v.window()._open_full_lv_files = lambda paths: opened.append(paths)
 v._lv_full_load_btn.click()
 app.processEvents()
 check("Load opens the picked .FullLv.json like a drop",
-      opened == [["C:/x/case.FullLv.json"]], opened)
+      opened == [[_fl]], opened)
 print("ALL PASS" if not fails else f"{len(fails)} FAILED")
 sys.stdout.flush()
 app.processEvents()

@@ -10471,20 +10471,44 @@ class CPRMixin:
         if path:
             shell._open_coronary_tree_file(path, to_territory=False)
 
+    #: LV: Load — every LV file a drop opens (user 2026-12-24: was FullLv only)
+    _LV_LOAD_FILTER = (
+        "LV (*.FullLv.json *.MVAoVLv.json *.MVLv.json *.AoVLv.json "
+        "*.ApxLv.json *.EpiLv.json *.BldLv.json);;"
+        "Full LV (*.FullLv.json);;JSON (*.json)")
+
     def _lv_load_full_file(self) -> None:
-        """LV: Load (right of MV-AoV+Apex, user 2026-11-25) — pick a saved
-        .FullLv.json and open it like a drop (the LV analysis restored as an
-        editable LV state; with a docked tree → the Territory review)."""
-        from PyQt6.QtWidgets import QFileDialog
+        """LV: Load (right of MV-AoV+Apex, user 2026-11-25) — pick saved LV
+        files and open them like a drop: a .FullLv.json (the LV analysis
+        restored as an editable LV state; with a docked tree → the Territory
+        review), and / or the part files (user 2026-12-24) .MVAoVLv.json (old
+        .MVLv.json) / .AoVLv.json / .ApxLv.json / .EpiLv.json / .BldLv.json —
+        several at once apply as ONE analysis on their CT, as a drop."""
+        from PyQt6.QtWidgets import QFileDialog, QMessageBox
         shell = self.window()
         if shell is None or not hasattr(shell, "_open_full_lv_files"):
             return
         d = self._lv_series_dir() if hasattr(self, "_lv_series_dir") else ""
-        path, _ = QFileDialog.getOpenFileName(
-            self.window(), t("FullLv を読込"), d,
-            "Full LV (*.FullLv.json);;JSON (*.json)")
-        if path:
-            shell._open_full_lv_files([path])
+        paths, _ = QFileDialog.getOpenFileNames(
+            self.window(), t("LV ファイルを読込"), d, self._LV_LOAD_FILTER)
+        if not paths:
+            return
+        is_full = getattr(shell, "_is_full_lv_json", None) or (
+            lambda p: p.lower().endswith(".fulllv.json"))   # (no shell checks)
+        is_part = getattr(shell, "_is_lv_analysis_json", None)
+        full = [p for p in paths if is_full(p)]
+        parts = [p for p in paths if p not in full
+                 and is_part is not None and is_part(p)
+                 and hasattr(shell, "_open_lv_analysis_files")]
+        if not full and not parts:
+            QMessageBox.information(self.window(), t("LV ファイルを読込"), t(
+                "LV のファイル（FullLv / MV-AoV / AoV / Apex / Epi / "
+                "Blood-Endo の .json）ではありません。"))
+            return
+        if full:
+            shell._open_full_lv_files(full)
+        if parts:
+            shell._open_lv_analysis_files(parts)
 
     def _cpr_vr_group_sync(self) -> None:
         """Visibility / texts of the VR support tools (Open VR / 回転連動)."""

@@ -14879,8 +14879,9 @@ class CTViewer(LVEpiTemplateMixin, CPRMixin, ValveAutoMixin, CTModeBarMixin,
         # Load FIRST (user 2026-11-25): a saved .FullLv.json, like dropping it
         self._lv_full_load_btn = FitButton(t("Load"))
         self._lv_full_load_btn.setHelpToolTip(t(
-            "保存した .FullLv.json を読み込み、LV 解析（MV-AoV / Apex / Epi / "
-            "Blood-Endo）を一括で表示します。"))
+            "保存した LV のファイルを読み込みます：.FullLv.json（LV 解析を一括で"
+            "表示）、または MV-AoV / AoV / Apex / Epi / Blood-Endo の .json"
+            "（複数選択可。ドロップと同じ）。"))
         self._lv_full_load_btn.setStyleSheet(self._BTN_DIS)
         self._lv_full_load_btn.clicked.connect(
             lambda _=False: self._lv_load_full_file())
