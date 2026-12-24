@@ -17,12 +17,16 @@ Both CT viewers (VTK; pygfx where installed — the Mac venv), real clicks
 through the Draw Point hooks (user 2026-12-24, plane by plane): the
 「テンプレート」 button on the Epi row; on a plane with no line a click is a
 point (drag moves it, no line, no step); 「テンプレート」 with both points →
-THIS plane's candidate line (tent, through the clicked point, the HU補正
-band); then a click adds a point to the line (in order on its wall; Ctrl+Z),
-a press on a point of the line is the usual drag; F → the next plane; plane by
-plane gives the same lines as all at once; 「テンプレート」 on a plane with its
-line ends the mode; On again starts on the first plane without a line; SAX
-builds a plane left with its two points and enters SAX. No real dialog pops.
+THIS plane's candidate line (tent, the template shape through both clicked
+points, the HU補正 band) whose only EDIT points are the two clicked points
+(user 2026-12-24: no handles on the guide levels); a click adds an edit point
+and the line passes it, changing only between its neighbours (Ctrl+Z / redo:
+the handles follow); real mouse: click-and-drag of a new point, drag of a
+widest point; F → the next plane; plane by plane gives the same lines as all
+at once; 「テンプレート」 on a plane with its line ends the mode (the lines are
+ordinary, every vertex a handle); On again starts on the first plane without a
+line; SAX builds a plane left with its two points and enters SAX. No real
+dialog pops.
 
     python tools/test_lv_epi_template.py
 """
@@ -119,6 +123,40 @@ check("one point → a whole border (12 walls)", len(one) == 6
 check("nothing clicked / apex at the point → nothing",
       et.build_planes(APEX, AXD, R0, POINT, ANGS, {}) == {}
       and et.build_planes(APEX, AXD, R0, APEX + 5 * AXD, ANGS, clicks) == {})
+
+# plane_border: the edit points are vertices; an added point bends only its
+# stretch of its own wall
+ckp = {1: (45.0, 27.0), -1: (50.0, 30.0)}
+b0 = et.plane_border(APEX, AXD, R0, POINT, 30.0, ckp, ref_dir=R0)
+xp = (1, 20.0, 24.0)
+b1 = et.plane_border(APEX, AXD, R0, POINT, 30.0, ckp, [xp], ref_dir=R0)
+e30 = np.asarray(ax.meridian_dir(30.0), float)
+
+
+def _vd(arr, Q):
+    return float(np.min(np.linalg.norm(np.asarray(arr) - Q, axis=1)))
+
+
+def _split(arr):
+    arr = np.asarray(arr)
+    return arr, (arr - APEX) @ AXD, (arr - APEX) @ e30
+
+
+Pk = [APEX + a * AXD + s * r * e30 for s, (a, r) in ckp.items()]
+Px = APEX + xp[1] * AXD + xp[2] * e30
+x0, al0, sd0 = _split(b0)
+x1, al1, sd1 = _split(b1)
+check("plane_border: tent through both widest points and the added point",
+      np.allclose(b0[0], POINT) and np.allclose(b0[-1], POINT)
+      and all(_vd(b0, q) < 1e-9 for q in Pk) and _vd(b1, Px) < 1e-9
+      and all(_vd(b1, q) < 1e-9 for q in Pk))
+check("plane_border: the added point changes only its stretch (other wall, "
+      "beyond the widest point unchanged)",
+      np.allclose(x0[sd0 < -1e-6], x1[sd1 < -1e-6])
+      and np.allclose(x0[(sd0 > 1e-6) & (al0 > 45.5)],
+                      x1[(sd1 > 1e-6) & (al1 > 45.5)]))
+check("plane_border: needs both widest points",
+      et.plane_border(APEX, AXD, R0, POINT, 0.0, {1: (45.0, 27.0)}) is None)
 
 # θ offset: radial0 30° from the head about the axis → template θ = model + 30
 H = np.array([1.0, 0.0, 0.0])
@@ -314,91 +352,139 @@ def run(cls, tag):
           v._lv_tpl_on() and b.isChecked() and len(m.epi_planes) == 1
           and has(0) and m.epi_tent and not tpl_marks()
           and len(line_of(0)) == 1 and not line_of(0)[0]["hidden"])
-    p0 = np.asarray(line_of(0)[0]["pts3d"], float)
     from multi_dicomviewer.core.lv_measure import _cr_densify_3d
-    D = _cr_densify_3d(p0, per_seg=30)
-    tgt = plane_pt(v, 0, 1, *used[(0, 1)])
-    dmin = float(np.min(np.linalg.norm(D - tgt, axis=1)))
-    check(f"{tag}: the line ends at the MV-AoV point, passes the clicked "
-          "widest point (< 1.5 mm)",
+
+    def lm():
+        return line_of(0)[0]
+
+    def pts():
+        return np.asarray(lm()["pts3d"], float)
+
+    def vdist(arr, P):                      # nearest VERTEX (the line passes)
+        return float(np.min(np.linalg.norm(np.asarray(arr) - P, axis=1)))
+
+    def hd():                               # the handles shown (3-D)
+        return [np.asarray(v._out_to_world3d(pane, q[0], q[1]), float)
+                for q in v._handles(lm())]
+
+    p0 = pts()
+    tA = plane_pt(v, 0, 1, *used[(0, 1)])
+    tB = plane_pt(v, 0, -1, *used[(0, -1)])
+    check(f"{tag}: the line ends at the MV-AoV point and passes both clicked "
+          "points (vertices); the template shape (≥ 15 vertices)",
           np.allclose(p0[0], V_POINT, atol=1e-6)
-          and np.allclose(p0[-1], V_POINT, atol=1e-6) and dmin < 1.5,
-          f"{dmin:.2f} mm")
+          and np.allclose(p0[-1], V_POINT, atol=1e-6)
+          and vdist(p0, tA) < 1e-3 and vdist(p0, tB) < 1e-3 and len(p0) >= 15,
+          f"{len(p0)} vertices")
+    h = hd()
+    check(f"{tag}: edit points = the two clicked points only (user 12-24)",
+          len(h) == 2 and min(vdist(h, tA), vdist(h, tB)) < 0.05
+          and vdist(h, tA) < 0.05 and vdist(h, tB) < 0.05, f"{len(h)} handles")
+    gi = 3 if vdist([p0[3]], tA) > 2.0 else 4
+    gx, gy = to_screen(v, pane, p0[gi])
+    check(f"{tag}: a guide-level vertex has no handle (not grabbed)",
+          v._pick_handle(pane, gx, gy) is None)
     check(f"{tag}: with its HU補正 band", len(v._lv_epi_band_2d(pane)) >= 2)
     check(f"{tag}: unsaved, not HU-corrected",
           v._lv_dirty is True and not m.epi_hu_done)
-    # a correction: a click off the line adds a point there (its own wall,
-    # between the neighbours bracketing its level)
-    n0 = len(p0)
+    # a correction: a click off the line → a new edit point; the line passes
+    # it, bending only between its neighbours on that wall
+    e0 = np.asarray(m.epi_axis.meridian_dir(angs[0]), float)
+
+    def walls(arr):
+        arr = np.asarray(arr, float)
+        al = (arr - m.epi_axis.apex) @ m.epi_axis.axis
+        sd = (arr - m.epi_axis.apex) @ e0
+        return arr, al, sd
+
     newP = plane_pt(v, 0, 1, 0.3 * L_, 15.0)
     sx, sy = to_screen(v, pane, newP)
     took = v._seed_press(pane, sx, sy)
     v._seed_release()
     app.processEvents()
-    p1 = np.asarray(line_of(0)[0]["pts3d"], float)
-    k = int(np.argmin(np.linalg.norm(p1 - newP, axis=1)))
-    al = (p1 - m.epi_axis.apex) @ m.epi_axis.axis
-    e0 = np.asarray(m.epi_axis.meridian_dir(angs[0]), float)
-    sd = (p1 - m.epi_axis.apex) @ e0
-    mono = al[k - 1] >= al[k] >= al[k + 1] and sd[k - 1] > 0 and sd[k + 1] > 0
+    p1 = pts()
+    a0_, al0, sd0 = walls(p0)
+    a1_, al1, sd1 = walls(p1)
+    other_same = np.allclose(a0_[sd0 < -1e-6], a1_[sd1 < -1e-6])
+    cA = used[(0, 1)][0]
+    above_same = np.allclose(a0_[(sd0 > 1e-6) & (al0 > cA + 0.5)],
+                             a1_[(sd1 > 1e-6) & (al1 > cA + 0.5)])
     stored = np.asarray(m.epi_planes[[kk for kk in m.epi_planes][0]], float)
-    check(f"{tag}: a click → a new point of the line, in order on its wall",
-          took is False and len(p1) == n0 + 1
-          and float(np.linalg.norm(p1[k] - newP)) < 0.5 and mono
-          and len(stored) == n0 + 1, f"k={k} n {n0}→{len(p1)}")
+    check(f"{tag}: a click → a new edit point, the line passes it",
+          took is True and len(hd()) == 3 and vdist(p1, newP) < 0.5
+          and vdist(hd(), newP) < 0.5 and np.allclose(stored, p1),
+          f"{vdist(p1, newP):.2f} mm, {len(hd())} handles")
+    check(f"{tag}: only its stretch changes (other wall, beyond the widest "
+          "point: the same)", other_same and above_same)
     v._undo_last()
     app.processEvents()
-    check(f"{tag}: Ctrl+Z takes the new point away",
-          len(line_of(0)[0]["pts3d"]) == n0)
+    check(f"{tag}: Ctrl+Z → the line as before, 2 edit points",
+          len(pts()) == len(p0) and np.allclose(pts(), p0) and len(hd()) == 2)
     v._redo_last()
     app.processEvents()
-    # real pointer events: the press adds the point and the usual press goes
-    # on to grab it — the drag moves the new point
-    nA = len(line_of(0)[0]["pts3d"])
+    check(f"{tag}: redo → the new point again (3 edit points)",
+          np.allclose(pts(), p1) and len(hd()) == 3)
+    # real pointer events: the press adds the point and drags it on
     P_a = plane_pt(v, 0, -1, 0.35 * L_, 14.0)
     P_b = plane_pt(v, 0, -1, 0.35 * L_, 18.0)
-    xa, ya = to_screen(v, pane, P_a)
-    xb, yb = to_screen(v, pane, P_b)
-    if hasattr(v, "_world_to_screen"):                   # pygfx
-        v._on_down(pane, {"button": 1, "x": xa, "y": ya, "modifiers": ()})
-        for f in (0.33, 0.66, 1.0):
-            v._on_move(pane, {"x": xa + f * (xb - xa), "y": ya + f * (yb - ya),
-                              "buttons": (1,), "modifiers": ()})
-        v._on_up(pane, {"button": 1, "x": xb, "y": yb, "modifiers": ()})
-    else:                                                # VTK
-        from PyQt6.QtCore import QPointF, Qt as _Qt
-        from PyQt6.QtGui import QMouseEvent
-        from PyQt6.QtCore import QEvent
-        cv = v.pane[pane].canvas
 
-        def ev(kind, x, y, btn, btns):
-            e = QMouseEvent(kind, QPointF(x, y), cv.mapToGlobal(QPointF(x, y)),
-                            btn, btns, _Qt.KeyboardModifier.NoModifier)
-            return e
-        L_btn = _Qt.MouseButton.LeftButton
-        cv.mousePressEvent(ev(QEvent.Type.MouseButtonPress, xa, ya, L_btn,
-                              L_btn))
-        for f in (0.33, 0.66, 1.0):
-            cv.mouseMoveEvent(ev(QEvent.Type.MouseMove, xa + f * (xb - xa),
-                                 ya + f * (yb - ya), _Qt.MouseButton.NoButton,
-                                 L_btn))
-        cv.mouseReleaseEvent(ev(QEvent.Type.MouseButtonRelease, xb, yb,
-                                L_btn, _Qt.MouseButton.NoButton))
-    app.processEvents()
-    pr = np.asarray(line_of(0)[0]["pts3d"], float)
-    dB = float(np.min(np.linalg.norm(pr - P_b, axis=1)))
-    dA = float(np.min(np.linalg.norm(pr - P_a, axis=1)))
-    check(f"{tag}: real mouse — click adds a point, the drag moves it",
-          len(pr) == nA + 1 and dB < 0.8 and dA > 2.0,
-          f"n {nA}→{len(pr)} to-target {dB:.2f} mm, at-press {dA:.2f} mm")
-    n0 = len(pr) - 1                         # (the check below: n0 + 1)
-    # a press on a point of the line is the usual drag (not a new point)
-    q = np.asarray(line_of(0)[0]["pts3d"][3], float)
-    sx, sy = to_screen(v, pane, q)
+    def mouse(P_from, P_to):
+        xa, ya = to_screen(v, pane, P_from)
+        xb, yb = to_screen(v, pane, P_to)
+        if hasattr(v, "_world_to_screen"):                   # pygfx
+            v._on_down(pane, {"button": 1, "x": xa, "y": ya, "modifiers": ()})
+            for f in (0.33, 0.66, 1.0):
+                v._on_move(pane, {"x": xa + f * (xb - xa),
+                                  "y": ya + f * (yb - ya),
+                                  "buttons": (1,), "modifiers": ()})
+            v._on_up(pane, {"button": 1, "x": xb, "y": yb, "modifiers": ()})
+        else:                                                # VTK
+            from PyQt6.QtCore import QPointF, Qt as _Qt
+            from PyQt6.QtGui import QMouseEvent
+            from PyQt6.QtCore import QEvent
+            cv = v.pane[pane].canvas
+
+            def ev(kind, x, y, btn, btns):
+                return QMouseEvent(kind, QPointF(x, y),
+                                   cv.mapToGlobal(QPointF(x, y)),
+                                   btn, btns, _Qt.KeyboardModifier.NoModifier)
+            L_btn = _Qt.MouseButton.LeftButton
+            cv.mousePressEvent(ev(QEvent.Type.MouseButtonPress, xa, ya, L_btn,
+                                  L_btn))
+            for f in (0.33, 0.66, 1.0):
+                cv.mouseMoveEvent(ev(QEvent.Type.MouseMove, xa + f * (xb - xa),
+                                     ya + f * (yb - ya),
+                                     _Qt.MouseButton.NoButton, L_btn))
+            cv.mouseReleaseEvent(ev(QEvent.Type.MouseButtonRelease, xb, yb,
+                                    L_btn, _Qt.MouseButton.NoButton))
+        app.processEvents()
+
+    mouse(P_a, P_b)
+    pr = pts()
+    check(f"{tag}: real mouse — click adds an edit point, the drag moves it, "
+          "the line follows",
+          len(hd()) == 4 and vdist(pr, P_b) < 0.8 and vdist(pr, P_a) > 2.0,
+          f"{len(hd())} handles, to-target {vdist(pr, P_b):.2f} mm")
+    # a widest point drags too (its wall re-placed), the line passes it
+    cB = used[(0, -1)]
+    P_c = plane_pt(v, 0, -1, cB[0] + 3.0, cB[1] + 2.0)
+    mouse(tB, P_c)
+    pr2 = pts()
+    check(f"{tag}: real mouse — a widest point drags, the line passes it",
+          len(hd()) == 4 and vdist(pr2, P_c) < 0.8 and vdist(hd(), P_c) < 0.8
+          and vdist(pr2, P_b) < 0.8, f"{vdist(pr2, P_c):.2f} mm")
+    n0 = len(hd())
+    # a press on a guide-level vertex: no hidden handle → a new edit point
+    _a, _al, sdx = walls(pr2)
+    gv = next(q for q, sdv in zip(pr2[1:-1], sdx[1:-1])
+              if sdv > 1e-6 and min(float(np.linalg.norm(q - hh))
+                                    for hh in hd()) > 3.0)
+    sx, sy = to_screen(v, pane, gv)
     took = v._seed_press(pane, sx, sy)
     v._seed_release()
-    check(f"{tag}: a press on a point of the line → not a new point",
-          took is False and len(line_of(0)[0]["pts3d"]) == n0 + 1)
+    app.processEvents()
+    check(f"{tag}: a press on a line vertex (not an edit point) → an edit "
+          "point there", took is True and len(hd()) == n0 + 1)
     # F → the next plane: points again
     v.lv_nav_key("next")
     app.processEvents()
@@ -418,6 +504,9 @@ def run(cls, tag):
     app.processEvents()
     check(f"{tag}: 「テンプレート」 on a plane with its line → ends, lines kept",
           not v._lv_tpl_on() and not b.isChecked() and len(m.epi_planes) == 2)
+    l1 = line_of(1)[0]
+    check(f"{tag}: ended → an ordinary Epi line (every vertex a handle)",
+          len(v._handles(l1)) == len(l1["pts"]) and not v._lv_tpl_locked(l1))
     sx, sy = to_screen(v, pane, plane_pt(v, 1, 1, 0.3 * L_, 15.0))
     check(f"{tag}: Off — a press is not taken by the template",
           v._seed_press(pane, sx, sy) is False
@@ -442,16 +531,29 @@ def run(cls, tag):
         app.processEvents()
     check(f"{tag}: planes 1–5 have their lines", len(m.epi_planes) == 5
           and all(has(i) for i in range(5)))
-    # plane by plane = all at once (planes without hand edits)
+    # plane by plane = all at once (planes without hand edits): each line is
+    # its own two points' plane_border, and every vertex the all-at-once
+    # build_planes gives is on it (but those the clicked point stands for)
     from multi_dicomviewer.core import lv_epi_template as et2
     fr = v._lv_tpl_frame()
+    ref = v._lv_head_radial(fr[1].axis)
     allp = et2.build_planes(fr[0], fr[1].axis, fr[1].radial0, fr[2], angs,
-                            used, ref_dir=v._lv_head_radial(fr[1].axis))
-    diff = max(float(np.abs(np.asarray(allp[angs[i] % 360.0])
-                            - np.asarray(line_of(i)[0]["pts3d"])).max())
-               for i in range(1, 5))
+                            used, ref_dir=ref)
+    diff, cover = 0.0, True
+    for i in range(1, 5):
+        mine = np.asarray(line_of(i)[0]["pts3d"], float)
+        pb = et2.plane_border(fr[0], fr[1].axis, fr[1].radial0, fr[2],
+                              angs[i], {1: used[(i, 1)], -1: used[(i, -1)]},
+                              ref_dir=ref)
+        diff = max(diff, float(np.abs(pb - mine).max()))
+        ca = {s_: used[(i, s_)][0] for s_ in (1, -1)}
+        for q in np.asarray(allp[angs[i] % 360.0]):
+            a_q = float((q - fr[0]) @ fr[1].axis)
+            if min(abs(a_q - ca[1]), abs(a_q - ca[-1])) < et2.EDIT_GAP_MM:
+                continue
+            cover &= vdist(mine, q) < 1e-6
     check(f"{tag}: plane by plane gives the same lines as all at once",
-          diff < 1e-6, f"max diff {diff:.2e}")
+          diff < 1e-6 and cover, f"max diff {diff:.2e}")
     # plane 6: its two points, no 「テンプレート」 — SAX builds it, then SAX
     v.lv_nav_key("next")
     app.processEvents()

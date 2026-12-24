@@ -10563,7 +10563,9 @@ class CTViewer(LVEpiTemplateMixin, CPRMixin, ValveAutoMixin, CTModeBarMixin,
         return _ellipse_outline(m["pts"])          # oblique ellipse
 
     def _handles(self, m):
-        return list(m["pts"])
+        # テンプレート line: only its edit points (the two widest + added)
+        h = self._lv_tpl_handles(m)
+        return list(m["pts"]) if h is None else h
 
     def _anchor(self, m):
         if m["type"] == "ellipse":
@@ -11163,6 +11165,8 @@ class CTViewer(LVEpiTemplateMixin, CPRMixin, ValveAutoMixin, CTModeBarMixin,
             if (m.get("hidden") or m.get("_bulk_hidden")
                     or m.get("_lv_valve") or m.get("_cpr_desel")):
                 continue          # invisible / LOCKED valve ring / Deselect
+            if self._lv_tpl_locked(m):   # テンプレート line: its own points
+                continue
             for vi, q in enumerate(m["pts"]):
                 qx, qy = self._world_to_screen(which, q[0], q[1])
                 if math.hypot(qx - sx, qy - sy) < 12.0:

@@ -189,6 +189,94 @@ def theta_offset(axis_dir, radial0, ref_dir) -> float:
     return math.degrees(math.atan2(float(np.cross(H, r0) @ A), float(H @ r0)))
 
 
+#: a guide-level vertex this close (mm, along) to an edit point is left out
+#: (the edit point stands for it)
+EDIT_GAP_MM = 1.5
+
+
+def _smooth_offsets(knots, a):
+    """Radial offsets at alongs *a* from *knots* [(along, offset)] sorted by
+    along: each stretch between two neighbouring knots blends with a
+    smoothstep (zero slope at the knots — the template's own slope stays at
+    every edit point), so an offset reaches only as far as the neighbours."""
+    ka = np.array([k[0] for k in knots], float)
+    kd = np.array([k[1] for k in knots], float)
+    a = np.asarray(a, float)
+    out = np.zeros_like(a)
+    for j, x in enumerate(a):
+        i = int(np.searchsorted(ka, x, side="right")) - 1
+        if i < 0:
+            out[j] = kd[0]
+        elif i >= len(ka) - 1:
+            out[j] = kd[-1]
+        else:
+            w = ka[i + 1] - ka[i]
+            if w <= 1e-9:
+                out[j] = kd[i + 1]
+                continue
+            u = (x - ka[i]) / w
+            out[j] = kd[i] + (kd[i + 1] - kd[i]) * (u * u * (3.0 - 2.0 * u))
+    return out
+
+
+def plane_border(apex, axis_dir, radial0, point, phi, clicks: dict,
+                 extras=(), ref_dir=None, tpl=None):
+    """One plane's template Epi line with its EDIT points (user 2026-12-24):
+    (N,3) world mm, MV-AoV point → wall (θ = *phi*, base → apex) → apex →
+    wall (θ = phi + 180) → MV-AoV point, or None.
+
+    *clicks*: {side: (along_mm, radius_mm)} — the two widest points (side +1
+    = the θ = phi wall, -1 = the other); each wall is the template wall placed
+    on its point, as build_planes. *extras*: [(side, along_mm, radius_mm)] —
+    points added on the line: the wall bends to pass through each of them,
+    smoothly and only between its neighbouring edit points (the widest point,
+    the other added points, the apex and the MV-AoV point stay put). The edit
+    points are vertices of the line (it passes through them); the rest of the
+    vertices are the guide levels (wall_points)."""
+    tpl = tpl or load_template()
+    if tpl is None or set(clicks) != {1, -1}:
+        return None
+    apex = np.asarray(apex, float).reshape(3)
+    point = np.asarray(point, float).reshape(3)
+    ax = LVAxis.from_frame(apex, axis_dir, radial0)
+    L = float((point - apex) @ ax.axis)
+    if L <= 10.0:
+        return None
+    off = theta_offset(ax.axis, ax.radial0, ref_dir)
+    e_s = np.asarray(ax.meridian_dir(float(phi)), float)
+    a_hi = L - TENT_GAP_MM
+    sides = []
+    for s in (1, -1):
+        th = _norm_deg(float(phi) + (0.0 if s > 0 else 180.0) + off)
+        ca, cr = (float(v) for v in clicks[s])
+        uk, rk = ca / L, cr
+        w = template_at(tpl, th)
+        ga, _gr = wall_points(tpl, th, uk, rk, L)
+        anchors = [(min(max(ca, 0.5), a_hi), cr)]
+        for es, ea, er in extras:
+            if int(es) == s:
+                anchors.append((min(max(float(ea), 0.5), a_hi),
+                                max(float(er), 0.5)))
+        anchors.sort(key=lambda q: q[0])
+        aa_anc = np.array([q[0] for q in anchors])
+        base_anc = wall_profile(tpl, w, uk, rk, aa_anc / L)
+        knots = ([(0.0, 0.0)]
+                 + [(q[0], q[1] - float(b)) for q, b in zip(anchors, base_anc)]
+                 + [(L, 0.0)])
+        ga = np.array([a for a in ga
+                       if np.min(np.abs(aa_anc - a)) >= EDIT_GAP_MM], float)
+        gr = (wall_profile(tpl, w, uk, rk, ga / L) + _smooth_offsets(knots, ga)
+              if len(ga) else np.zeros(0))
+        keep = gr > 0.3
+        aa = np.concatenate([ga[keep], aa_anc])
+        rr = np.concatenate([gr[keep], [q[1] for q in anchors]])
+        o = np.argsort(aa, kind="stable")
+        aa, rr = aa[o], rr[o]
+        sides.append(apex + aa[:, None] * ax.axis + s * rr[:, None] * e_s)
+    return np.vstack([point[None], sides[0][::-1], apex[None], sides[1],
+                      point[None]])
+
+
 def build_planes(apex, axis_dir, radial0, point, plane_angles, clicks: dict,
                  ref_dir=None, tpl=None) -> dict:
     """The generated Epi border of every plane: {phi: (N,3) world mm}, each

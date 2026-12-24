@@ -12998,7 +12998,9 @@ class CTViewer(LVEpiTemplateMixin, CPRMixin, ValveAutoMixin, CTModeBarMixin,
         return _ellipse_outline(m["pts"])          # ellipse (rotated)
 
     def _handles(self, m):
-        return list(m["pts"])
+        # テンプレート line: only its edit points (the two widest + added)
+        h = self._lv_tpl_handles(m)
+        return list(m["pts"]) if h is None else h
 
     def _anchor(self, m):
         if m["type"] == "ellipse":
@@ -16220,6 +16222,8 @@ class CTViewer(LVEpiTemplateMixin, CPRMixin, ValveAutoMixin, CTModeBarMixin,
             # MV/AoV valve rings are LOCKED (no handles drawn) → never pickable.
             if (m.get("_bulk_hidden") or m.get("hidden") or m.get("_lv_valve")
                     or m.get("_cpr_desel")):     # Deselect: no points to grab
+                continue
+            if self._lv_tpl_locked(m):   # テンプレート line: its own points
                 continue
             for vi, q in enumerate(m["pts"]):
                 qx, qy = self._world_to_qt(which, q[0], q[1])

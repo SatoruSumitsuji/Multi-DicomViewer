@@ -7,16 +7,23 @@ VTK / Mac pygfx).
    the right wall FARTHEST from the long axis (only the points are shown; a
    point can be dragged, a click on a side that has its point moves it);
 2. 「テンプレート」 → THIS plane's Epi candidate line from its two points and
-   the template (core.lv_epi_template), shown with its HU補正 band. From
-   then on the template has nothing more to do with that plane: the line is
-   an ordinary Epi trace;
-3. corrections: a click anywhere on the plane adds a point to the line there
-   (and can be dragged on at once); a press on a point of the line drags it;
+   the template (core.lv_epi_template.plane_border), shown with its HU補正
+   band. The line keeps the template's shape, and its EDIT points are only
+   the two clicked points (user 2026-12-24: the points on every guide level
+   made it hard to correct) — the line's other vertices have no handles;
+3. corrections: a click on the plane adds an edit point there (it can be
+   dragged on at once) and the line bends to pass through it, only between
+   its neighbouring edit points of that wall; an edit point drags (a widest
+   point re-places its whole template wall). Ctrl+Z / redo step through the
+   edits (each line state remembers its edit points, so the handles follow);
 4. ▶ / F (◀ / A) → the next plane; again 1–3;
 5. SAX (both viewers' _lv_toggle_sax) ends the mode and goes on with the usual
    SAX steps (HU＋スプライン補正 on entry, …). 「テンプレート」 on a plane
    that has its line ends the mode too; so does leaving the Epi pass. A plane
    left with its two points but no line gets its line then.
+
+When the mode ends the lines are ordinary Epi traces (every vertex a
+handle: the guide levels and the edit points).
 
 Every plane's line uses only that plane's two points (a clicked wall keeps its
 own widest point), so building plane by plane gives the same lines as building
@@ -44,7 +51,9 @@ class LVEpiTemplateMixin:
     def _lv_tpl_state(self) -> dict:
         st = getattr(self, "_lv_tpl", None)
         if st is None:
-            st = {"on": False, "clicks": {}, "model": None}
+            # fp: {line fingerprint: (plane index, edit points)} — which
+            # template line state has which edit points (undo / redo safe)
+            st = {"on": False, "clicks": {}, "model": None, "fp": {}}
             self._lv_tpl = st
         return st
 
@@ -83,15 +92,24 @@ class LVEpiTemplateMixin:
     def _lv_tpl_cur(self) -> int:
         return self._lv["plane_idx"] % self._lv_tpl_nplanes()
 
-    def _lv_tpl_has_line(self, idx) -> bool:
-        """Plane *idx* has an Epi border."""
+    def _lv_tpl_border(self, idx):
+        """Plane *idx*'s Epi border (N,3) from the model, or None."""
         m = self._lv["model"]
         phi = float(m.plane_angles()[idx]) % 360.0
         for k, v in m.epi_planes.items():
             d = abs(((float(k) - phi) + 180.0) % 360.0 - 180.0)
-            if d < 1e-3 and len(np.asarray(v).reshape(-1, 3)) >= 2:
-                return True
-        return False
+            arr = np.asarray(v, float).reshape(-1, 3)
+            if d < 1e-3 and len(arr) >= 2:
+                return arr
+        return None
+
+    def _lv_tpl_has_line(self, idx) -> bool:
+        """Plane *idx* has an Epi border."""
+        return self._lv_tpl_border(idx) is not None
+
+    @staticmethod
+    def _lv_tpl_fp(arr) -> bytes:
+        return np.round(np.asarray(arr, float).reshape(-1, 3), 3).tobytes()
 
     def _lv_tpl_both(self, idx) -> bool:
         ck = self._lv_tpl_state()["clicks"]
@@ -106,8 +124,9 @@ class LVEpiTemplateMixin:
             "Epi の候補線を断面ごとにテンプレートから作ります（MV-AoV 方式）。"
             "押してから、Epi 線のない断面で左右それぞれ「中心線から最も離れた Epi の点」"
             "をクリックし、もう一度押すとその断面の候補線（HU補正範囲つき）ができます。"
-            "そのあとは普通の Epi 線です：必要な所をクリックすると点が加わり、点は"
-            "ドラッグで動かせます。▶ か F で次の断面へ。全断面できたら SAX に進みます。"))
+            "候補線はテンプレートの形のままで、動かせる点は最初の 2 点だけです。"
+            "必要な所をクリックすると点が加わり、線はその点を通るように変わります。"
+            "点はドラッグで動かせます。▶ か F で次の断面へ。全断面できたら SAX に進みます。"))
         b.clicked.connect(self._lv_tpl_toggle)
         return b
 
@@ -186,6 +205,8 @@ class LVEpiTemplateMixin:
         # start from none)
         if st.get("model") is not lv.get("model"):
             st["clicks"] = {}
+        # lines of an earlier template session are ordinary traces now
+        st["fp"] = {}
         # the Epi pass drawn (axis from the common apex, contour on)
         try:
             if not (lv.get("phase") == "contour"
@@ -248,10 +269,13 @@ class LVEpiTemplateMixin:
         return built
 
     def _lv_tpl_end(self) -> None:
+        """Mode off: the template lines become ordinary Epi traces (all their
+        vertices handles again)."""
         st = self._lv_tpl_state()
         st["on"] = False
+        st["fp"] = {}
         self._lv_tpl_drag = None
-        self._lv_tpl_markers()                   # (removes them)
+        self._lv_tpl_markers()                   # (removes them; redraws)
         self._lv_tpl_sync_btn()
 
     def _lv_tpl_note(self, text) -> None:
@@ -303,7 +327,7 @@ class LVEpiTemplateMixin:
             return None
         apex = np.asarray(m.epi_apex if m.epi_apex is not None else ax.apex,
                           float).reshape(3)
-        L = float((point - ax.apex) @ ax.axis)
+        L = float((point - apex) @ ax.axis)
         if L <= 10.0:
             return None
         return apex, ax, point, L
@@ -316,9 +340,9 @@ class LVEpiTemplateMixin:
         fr = self._lv_tpl_frame()
         if fr is None:
             return None
-        _apex, ax, _p, _L = fr
+        apex, ax, _p, _L = fr
         phi = self._lv["model"].plane_angles()[idx]
-        return (np.asarray(ax.apex, float) + along * np.asarray(ax.axis, float)
+        return (apex + along * np.asarray(ax.axis, float)
                 + side * rad * np.asarray(ax.meridian_dir(phi), float))
 
     def _lv_tpl_measure(self, which, P, idx):
@@ -326,39 +350,126 @@ class LVEpiTemplateMixin:
         fr = self._lv_tpl_frame()
         if fr is None:
             return None
-        _apex, ax, _p, _L = fr
+        apex, ax, _p, _L = fr
         phi = self._lv["model"].plane_angles()[idx]
-        d = P - np.asarray(ax.apex, float)
+        d = np.asarray(P, float) - apex
         return (float(d @ np.asarray(ax.axis, float)),
                 float(d @ np.asarray(ax.meridian_dir(phi), float)))
 
     # ------------------------------------------------------------ build
+    def _lv_tpl_poly(self, idx, ed):
+        """Plane *idx*'s template line (N,3) for edit points *ed*
+        ({"ck": {side: (along, rad)}, "ex": [(side, along, rad)]}), or None."""
+        from multi_dicomviewer.core import lv_epi_template as et
+        fr = self._lv_tpl_frame()
+        if fr is None:
+            return None
+        apex, ax, point, _L = fr
+        try:
+            ref = self._lv_head_radial(ax.axis)
+        except Exception:                                # noqa: BLE001
+            ref = None
+        phi = float(self._lv["model"].plane_angles()[idx])
+        return et.plane_border(apex, ax.axis, ax.radial0, point, phi,
+                               dict(ed["ck"]), list(ed["ex"]), ref_dir=ref)
+
+    def _lv_tpl_remember(self, idx, ed) -> None:
+        """Plane *idx*'s line as it is in the model now has edit points *ed*."""
+        arr = self._lv_tpl_border(idx)
+        if arr is not None:
+            self._lv_tpl_state()["fp"][self._lv_tpl_fp(arr)] = (
+                idx, {"ck": dict(ed["ck"]), "ex": list(ed["ex"])})
+
+    def _lv_tpl_edits(self, idx):
+        """Edit points of plane *idx*'s line while it is a template line
+        (template mode on and the line is one this mode made — after Ctrl+Z
+        too), else None."""
+        st = getattr(self, "_lv_tpl", None)
+        if st is None or not st["on"] or not st["fp"]:
+            return None
+        lv = getattr(self, "_lv", None)
+        if lv is None or st.get("model") is not lv.get("model"):
+            return None
+        arr = self._lv_tpl_border(idx)
+        if arr is None:
+            return None
+        hit = st["fp"].get(self._lv_tpl_fp(arr))
+        if hit is None or hit[0] != idx:
+            return None
+        return {"ck": dict(hit[1]["ck"]), "ex": list(hit[1]["ex"])}
+
+    def _lv_tpl_line_of(self, m):
+        """The plane index when measure *m* is a template line, else None."""
+        st = getattr(self, "_lv_tpl", None)
+        if st is None or not st["on"] or not st["fp"]:
+            return None
+        tag = m.get("_lv")
+        if tag is None or tag[1] != "epi":
+            return None
+        try:
+            idx = int(tag[0]) % self._lv_tpl_nplanes()
+            return idx if self._lv_tpl_edits(idx) is not None else None
+        except Exception:                                # noqa: BLE001
+            return None
+
+    def _lv_tpl_locked(self, m) -> bool:
+        """The viewers' _pick_handle: a template line's vertices are not
+        grabbed (its edit points are this mixin's)."""
+        return self._lv_tpl_line_of(m) is not None
+
+    def _lv_tpl_anchor_pts(self, idx, ed):
+        """[(ref, world point)] of the edit points; ref ("ck", side) /
+        ("ex", i)."""
+        out = []
+        for side in (1, -1):
+            c = ed["ck"].get(side)
+            if c is not None:
+                P = self._lv_tpl_point3d(idx, side, *c)
+                if P is not None:
+                    out.append((("ck", side), P))
+        for i, (side, a, r) in enumerate(ed["ex"]):
+            P = self._lv_tpl_point3d(idx, side, a, r)
+            if P is not None:
+                out.append((("ex", i), P))
+        return out
+
+    def _lv_tpl_handles(self, m):
+        """The viewers' _handles: a template line shows only its edit points
+        (the drag's points while one is dragged); None = the usual handles."""
+        idx = self._lv_tpl_line_of(m)
+        if idx is None:
+            return None
+        dr = getattr(self, "_lv_tpl_drag", None)
+        ed = (dr["ed"] if dr is not None and dr.get("idx") == idx
+              and dr.get("ed") is not None else self._lv_tpl_edits(idx))
+        pane = self._lv.get("pane")
+        try:
+            return [self._world3d_to_out(pane, P)
+                    for _r, P in self._lv_tpl_anchor_pts(idx, ed)]
+        except Exception:                                # noqa: BLE001
+            return None
+
     def _lv_tpl_build_plane(self, idx) -> bool:
-        """Plane *idx*'s Epi candidate line from its two points; the points
-        are then done with (the line is an ordinary Epi trace)."""
+        """Plane *idx*'s Epi candidate line from its two points (they become
+        its first edit points)."""
         from multi_dicomviewer.core import lv_epi_template as et
         lv = self._lv
         st = self._lv_tpl_state()
         fr = self._lv_tpl_frame()
         if fr is None or not self._lv_tpl_both(idx):
             return False
-        apex, ax, point, L = fr
         m = lv["model"]
-        try:
-            ref = self._lv_head_radial(ax.axis)
-        except Exception:                                # noqa: BLE001
-            ref = None
         angs = m.plane_angles()
         ck = {k: st["clicks"][k] for k in ((idx, 1), (idx, -1))}
-        planes = et.build_planes(apex, ax.axis, ax.radial0, point, angs, ck,
-                                 ref_dir=ref)
+        ed = {"ck": {1: ck[(idx, 1)], -1: ck[(idx, -1)]}, "ex": []}
         phi = float(angs[idx])
-        poly = planes.get(phi % 360.0)
+        poly = self._lv_tpl_poly(idx, ed)
         if poly is None:
             if et.load_template() is None:
                 self._lv_tpl_note(t("テンプレートのファイルが見つかりません。"))
             return False
         m.set_long_axis_contour(phi, poly, which="epi")
+        self._lv_tpl_remember(idx, ed)
         m.epi_tent = True
         m.epi = None
         m.epi_sax_levels = None
@@ -523,13 +634,135 @@ class LVEpiTemplateMixin:
         self._redraw_meas(which)
         return False
 
+    # ------------------------------------------ the template line's points
+    def _lv_tpl_show_line(self, which, idx, ed, commit: bool) -> bool:
+        """Plane *idx*'s line on *which* from edit points *ed*; *commit* →
+        into the model too (and remembered with *ed*)."""
+        poly = self._lv_tpl_poly(idx, ed)
+        mi, mm = self._lv_tpl_line_measure(which, idx)
+        if poly is None or mm is None:
+            return False
+        mm["pts3d"] = [np.asarray(q, float) for q in poly]
+        mm["pts"] = [self._world3d_to_out(which, q) for q in mm["pts3d"]]
+        if len(mm["pts"]) >= 3:
+            mm["type"] = "polyline"
+        if commit:
+            try:
+                self._lv_live_recapture(which, mm)
+            except Exception:                            # noqa: BLE001
+                import traceback
+                traceback.print_exc()
+            self._lv_tpl_remember(idx, ed)
+        self._redraw_meas(which)
+        return True
+
+    def _lv_tpl_anchor_press(self, which, sx, sy, idx, ed) -> bool:
+        """A press on a plane with its template line: on an edit point →
+        drag it; elsewhere between the apex and the MV-AoV point → a new edit
+        point there (dragged on at once); on the apex → the usual press."""
+        from multi_dicomviewer.core import lv_epi_template as et
+        mi, mm = self._lv_tpl_line_measure(which, idx)
+        fr = self._lv_tpl_frame()
+        if mm is None or fr is None:
+            return False
+        _apex, _ax, _p, L = fr
+        try:
+            P = self._lv_tpl_world(which, sx, sy)
+            P2 = self._lv_tpl_world(which, sx + self._LV_TPL_HIT_PX, sy)
+        except Exception:                                # noqa: BLE001
+            return False
+        tol = float(np.linalg.norm(P2 - P))
+        ref, best = None, tol
+        for r, Q in self._lv_tpl_anchor_pts(idx, ed):
+            d = float(np.linalg.norm(Q - P))
+            if d <= best:
+                ref, best = r, d
+        changed = False
+        if ref is None:
+            try:
+                ap = np.asarray(self._lv["model"].epi_apex, float).reshape(3)
+                if float(np.linalg.norm(ap - P)) <= max(
+                        tol, float(self._lv_apex_range_mm(which))):
+                    return False                 # the apex marker
+            except Exception:                            # noqa: BLE001
+                pass
+            along, sr = self._lv_tpl_measure(which, P, idx)
+            if not (0.5 < along < L - et.TENT_GAP_MM):
+                self._lv_tpl_note(t(
+                    "テンプレート：Apex と MV-AoV 点の間の Epi の点をクリックしてください。"))
+                return True
+            side = 1 if sr >= 0 else -1
+            ed["ex"].append((side, float(along), max(abs(float(sr)), 0.5)))
+            ref = ("ex", len(ed["ex"]) - 1)
+            changed = True
+        before = None
+        try:
+            before = self._lv_border_snap(which, mi)
+        except Exception:                                # noqa: BLE001
+            pass
+        self._lv_tpl_drag = {"key": None, "ref": ref, "idx": idx, "ed": ed,
+                             "before": before, "pane": which, "t": 0.0,
+                             "changed": changed}
+        if changed:
+            self._lv_tpl_show_line(which, idx, ed, commit=False)
+        return True
+
+    def _lv_tpl_anchor_move(self, which, sx, sy, dr) -> None:
+        from multi_dicomviewer.core import lv_epi_template as et
+        if which != dr["pane"] or not self._lv_tpl_on():
+            return
+        fr = self._lv_tpl_frame()
+        if fr is None:
+            return
+        L = fr[3]
+        try:
+            P = self._lv_tpl_world(which, sx, sy)
+        except Exception:                                # noqa: BLE001
+            return
+        idx, ed = dr["idx"], dr["ed"]
+        along, sr = self._lv_tpl_measure(which, P, idx)
+        kind, k = dr["ref"]
+        if kind == "ck":                         # the widest point
+            ed["ck"][k] = (min(max(along, et.U_MIN * L), et.U_MAX * L),
+                           max(sr * k, et.R_MIN_MM))
+        else:                                    # an added point (own wall)
+            side = ed["ex"][k][0]
+            ed["ex"][k] = (side,
+                           min(max(along, 0.5), L - et.TENT_GAP_MM),
+                           max(sr * side, 0.5))
+        dr["changed"] = True
+        now = time.monotonic() * 1000.0
+        if now - dr.get("t", 0.0) >= self._LV_TPL_MOVE_MS:
+            dr["t"] = now
+            self._lv_tpl_show_line(which, idx, ed, commit=False)
+
+    def _lv_tpl_anchor_release(self, dr) -> None:
+        if not dr.get("changed") or not self._lv_tpl_on():
+            try:
+                self._redraw_meas(dr["pane"])
+            except Exception:                            # noqa: BLE001
+                pass
+            return
+        which, idx = dr["pane"], dr["idx"]
+        if not self._lv_tpl_show_line(which, idx, dr["ed"], commit=True):
+            return
+        mi, _mm = self._lv_tpl_line_measure(which, idx)
+        try:
+            self._lv_record_border_or_spline(dr["before"], which, mi)
+        except Exception:                                # noqa: BLE001
+            pass
+        self._lv_dirty = True
+
     # ------------------------------------------------- the click hooks
     def _seed_press(self, which, sx, sy) -> bool:
         if not self._lv_tpl_on() or which != self._lv.get("pane"):
             return super()._seed_press(which, sx, sy)
         st = self._lv_tpl_state()
         idx = self._lv_tpl_cur()
-        if self._lv_tpl_has_line(idx):
+        ed = self._lv_tpl_edits(idx)
+        if ed is not None:                       # this mode's line
+            return self._lv_tpl_anchor_press(which, sx, sy, idx, ed)
+        if self._lv_tpl_has_line(idx):           # another line: add a vertex
             return self._lv_tpl_line_press(which, sx, sy, idx)
         self._lv_tpl_drag = {"key": None, "new": False, "t": 0.0}
         fr = self._lv_tpl_frame()
@@ -589,6 +822,9 @@ class LVEpiTemplateMixin:
         dr = getattr(self, "_lv_tpl_drag", None)
         if dr is None:
             return super()._seed_move(which, sx, sy)
+        if dr.get("ref") is not None:
+            self._lv_tpl_anchor_move(which, sx, sy, dr)
+            return None
         key = dr.get("key")
         if key is None or not self._lv_tpl_on() \
                 or which != self._lv.get("pane"):
@@ -616,6 +852,10 @@ class LVEpiTemplateMixin:
         if dr is None:
             return super()._seed_release(*a)
         self._lv_tpl_drag = None
+        if dr.get("ref") is not None:
+            self._lv_tpl_anchor_release(dr)
+            self._lv_tpl_prompt()
+            return None
         if dr.get("key") is None or not self._lv_tpl_on():
             return None
         self._lv_tpl_markers()
