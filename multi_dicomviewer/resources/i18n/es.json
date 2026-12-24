@@ -2747,15 +2747,16 @@
   "元の大きさに戻す": "Volver al tamaño original",
   "元の大きさに戻す（Zoom オンの {n} 画像）": "Volver al tamaño original ({n} imágenes con Zoom)",
   "テンプレート": "Plantilla",
-  "Epi の最初の線をテンプレートから作ります（MV-AoV 方式）。各長軸断面で、左右それぞれ「中心線から最も離れた Epi の点」をクリックします（6 断面なら12 点）。点を置くたびに全断面の Epi 線を作り直して表示し、1 断面の左右がそろうと次の断面に進みます。点はドラッグで動かせます（線が追従）。終わったらもう一度押して終了し、必要な所を手直ししてから HU＋スプライン補正へ。": "Crea la primera línea Epi a partir de la plantilla (método MV-AoV). En cada plano de eje largo, haga clic en el punto Epi MÁS ALEJADO de la línea central a la izquierda y a la derecha (12 puntos con 6 planos). Tras cada punto se rehace y muestra la línea Epi de todos los planos; cuando ambos lados de un plano están puestos, pasa al plano siguiente. Arrastre un punto para moverlo (la línea lo sigue). Al terminar, pulse de nuevo para salir, retoque donde haga falta y luego HU + corrección spline.",
+  "Epi の最初の線をテンプレートから作ります（MV-AoV 方式）。各長軸断面で、左右それぞれ「中心線から最も離れた Epi の点」をクリックします（6 断面なら12 点）。この間は点だけを表示し、1 断面の左右がそろうと次の断面に進みます。点はドラッグで動かせます。そろったら SAX を押すと、点とテンプレートからEpi 線を作ってこれまでの SAX 手順に進みます（もう一度押すと線を作って終了）。": "Crea la primera línea Epi a partir de la plantilla (método MV-AoV). En cada plano de eje largo, haga clic en el punto Epi más alejado de la línea central, a la izquierda y a la derecha (12 puntos con 6 planos). Mientras tanto solo se muestran los puntos; cuando los dos lados de un plano están puestos, pasa al plano siguiente. Arrastre un punto para moverlo. Cuando estén puestos, pulse SAX: la línea Epi se crea a partir de los puntos y la plantilla, y siguen los pasos SAX habituales (pulse este botón de nuevo para crear la línea y terminar).",
   "テンプレートは MV-AoV 方式で使います。先に MV-AoV 点と Apex を設定し、Epi を選んでください。": "La plantilla se usa con el método MV-AoV. Primero fije el punto MV-AoV y el Apex, y elija Epi.",
   "SAX 表示を終了してから使ってください。": "Salga primero de la vista SAX.",
-  "Epi 線はテンプレートの後に手直しされています。テンプレートを続けると、次に点を置いたときに手直しは消えます。続けますか？": "La línea Epi se retocó a mano después de la plantilla. Si continúa con la plantilla, esos retoques se perderán al poner el siguiente punto. ¿Continuar?",
+  "Epi 線はテンプレートの後に手直しされています。テンプレートに戻ると手直しは消えます（点から作り直します）。続けますか？": "La línea Epi se retocó a mano después de la plantilla. Al volver a la plantilla se pierden esos retoques (la línea se rehace a partir de los puntos). ¿Continuar?",
   "今の Epi 線をテンプレートで作る線に置き換えますか？（今の Epi 線は消えます）": "¿Reemplazar la línea Epi actual por la creada con la plantilla? (La línea Epi actual se borra.)",
   "テンプレートを終了しました。必要な所を手直ししてから HU＋スプライン補正に進んでください。": "Plantilla terminada. Retoque donde haga falta y luego pase a HU + corrección spline.",
-  "テンプレート：全 {n} 断面の点がそろいました。点はドラッグで直せます。終わったら「テンプレート」をもう一度押してください。": "Plantilla: los puntos de los {n} planos están puestos. Arrastre un punto para ajustarlo. Al terminar, pulse de nuevo «Plantilla».",
+  "テンプレート：全 {n} 断面の点がそろいました。点はドラッグで直せます。SAX を押すと Epi 線を作って SAX に進みます。": "Plantilla: los puntos de los {n} planos están puestos. Arrastre un punto para ajustarlo. Pulse SAX para crear la línea Epi y pasar a SAX.",
   "テンプレート：断面 {i}/{n} — 左右それぞれ、中心線から最も離れた Epi の点をクリック（ドラッグで調整）。": "Plantilla: plano {i}/{n} — haga clic en el punto Epi más alejado de la línea central, a la izquierda y a la derecha (arrastre para ajustar).",
   "テンプレートのファイルが見つかりません。": "No se encontró el archivo de la plantilla.",
   "テンプレート：Apex と MV-AoV 点の間の Epi の点をクリックしてください。": "Plantilla: haga clic en un punto Epi entre el Apex y el punto MV-AoV.",
-  "HU＋スプライン補正済みの Epi 線を、テンプレートの点から作り直しますか？（補正と手直しは消えます）": "¿Rehacer la línea Epi ya corregida (HU + spline) a partir de los puntos de la plantilla? (Se pierden la corrección y los retoques.)"
+  "HU＋スプライン補正済みの Epi 線を、テンプレートの点から作り直しますか？（補正と手直しは消えます）": "¿Rehacer la línea Epi ya corregida (HU + spline) a partir de los puntos de la plantilla? (Se pierden la corrección y los retoques.)",
+  "テンプレートを終了しました。": "Plantilla terminada."
 }

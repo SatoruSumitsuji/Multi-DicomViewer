@@ -3,13 +3,14 @@ points, for both CT viewers (Windows VTK / Mac pygfx).
 
 「テンプレート」 (Epi row, MV-AoV method only): on every long-axis plane the
 user clicks the point of the left and of the right wall FARTHEST from the long
-axis; after each point the whole Epi border is rebuilt from the template
-(core.lv_epi_template) and shown — a wall not clicked yet is predicted, so the
-line is there from the first point. When both points of a plane are set the
-next plane comes up. A point can be dragged (the border follows); a click on a
-side that has its point moves it there. 「テンプレート」 again (or HU＋スプライン
-補正 / SAX) ends it; the line is then an ordinary Epi trace (hand edits, HU＋
-スプライン補正 as before).
+axis. While template mode is on only the POINTS are shown (user 2026-12-24 —
+no predicted Epi line yet): when both points of a plane are set the next plane
+comes up; a point can be dragged, a click on a side that has its point moves
+it there. SAX then builds the whole Epi border from the points and the template
+(core.lv_epi_template; a wall not clicked is predicted) and goes on with the
+usual SAX steps (HU＋スプライン補正 on entry, …). 「テンプレート」 again builds it
+too and ends the mode (for hand edits before SAX); so does leaving the Epi
+pass. The line is then an ordinary Epi trace.
 
 The clicks ride on the viewers' Draw Point hooks (_seed_press / _seed_move /
 _seed_release / _seed_dragging): this mixin comes FIRST in the class bases and
@@ -62,9 +63,38 @@ class LVEpiTemplateMixin:
         if not st["on"]:
             return False
         if not self._lv_tpl_ok():
-            self._lv_tpl_end(quiet=True)
+            self._lv_tpl_commit(quiet=True)
             return False
         return True
+
+    def _lv_tpl_commit(self, quiet: bool = False) -> bool:
+        """Template mode ends; the Epi border is built from the points (they
+        were shown alone). Called by SAX (both viewers' _lv_toggle_sax),
+        「テンプレート」 again, and when the LV state moved on (another pass).
+        True when a border was built."""
+        st = self._lv_tpl_state()
+        if not st["on"]:
+            return False
+        lv = getattr(self, "_lv", None)
+        build = bool(lv is not None and st["clicks"]
+                     and st.get("model") is lv.get("model")
+                     and (st.get("dirty") or not lv["model"].epi_planes))
+        self._lv_tpl_end(quiet=True)
+        built = False
+        if build:
+            try:
+                built = bool(self._lv_tpl_apply())
+            except Exception:                            # noqa: BLE001
+                import traceback
+                traceback.print_exc()
+            if built:
+                st["dirty"] = False
+        if not quiet:
+            self._lv_tpl_note(t(
+                "テンプレートを終了しました。必要な所を手直ししてから "
+                "HU＋スプライン補正に進んでください。") if built else
+                t("テンプレートを終了しました。"))
+        return built
 
     # ------------------------------------------------------------ button
     def _lv_tpl_make_btn(self):
@@ -74,9 +104,9 @@ class LVEpiTemplateMixin:
         b.setHelpToolTip(t(
             "Epi の最初の線をテンプレートから作ります（MV-AoV 方式）。各長軸断面で、"
             "左右それぞれ「中心線から最も離れた Epi の点」をクリックします（6 断面なら"
-            "12 点）。点を置くたびに全断面の Epi 線を作り直して表示し、1 断面の左右が"
-            "そろうと次の断面に進みます。点はドラッグで動かせます（線が追従）。"
-            "終わったらもう一度押して終了し、必要な所を手直ししてから HU＋スプライン補正へ。"))
+            "12 点）。この間は点だけを表示し、1 断面の左右がそろうと次の断面に進みます。"
+            "点はドラッグで動かせます。そろったら SAX を押すと、点とテンプレートから"
+            "Epi 線を作ってこれまでの SAX 手順に進みます（もう一度押すと線を作って終了）。"))
         b.clicked.connect(self._lv_tpl_toggle)
         return b
 
@@ -85,6 +115,11 @@ class LVEpiTemplateMixin:
         if b is None:
             return
         on = self._lv_tpl_state()["on"]
+        if on and not self._lv_tpl_ok():
+            # the LV state moved on (another pass, Exit, Load …): the points
+            # become the Epi border (when they still belong to this model)
+            self._lv_tpl_commit(quiet=True)      # (syncs the button again)
+            return
         try:
             ok = (getattr(self, "_lv", None) is not None
                   and self._lv_mvaov_on()
@@ -104,7 +139,7 @@ class LVEpiTemplateMixin:
         from PyQt6.QtWidgets import QMessageBox
         st = self._lv_tpl_state()
         if st["on"]:
-            self._lv_tpl_end()
+            self._lv_tpl_commit()
             return
         title = t("テンプレート")
         lv = getattr(self, "_lv", None)
@@ -140,40 +175,25 @@ class LVEpiTemplateMixin:
         if st.get("model") is not lv.get("model") or not has:
             st["clicks"] = {}
             st["sig"] = None
-        asked = False
-        if has and st["clicks"] and st.get("sig") != self._lv_tpl_sig():
-            asked = True
-            if QMessageBox.question(
-                    self.window(), title,
-                    t("Epi 線はテンプレートの後に手直しされています。テンプレートを"
-                      "続けると、次に点を置いたときに手直しは消えます。続けますか？")) \
-                    != QMessageBox.StandardButton.Yes:
+        # In template mode only the points are shown: an Epi border there is
+        # taken away (SAX / 「テンプレート」 again build it from the points).
+        if has:
+            q = None
+            if not st["clicks"]:
+                q = t("今の Epi 線をテンプレートで作る線に置き換えますか？"
+                      "（今の Epi 線は消えます）")
+            elif getattr(lv.get("model"), "epi_hu_done", False):
+                q = t("HU＋スプライン補正済みの Epi 線を、テンプレートの点から"
+                      "作り直しますか？（補正と手直しは消えます）")
+            elif st.get("sig") != self._lv_tpl_sig():
+                q = t("Epi 線はテンプレートの後に手直しされています。テンプレートに"
+                      "戻ると手直しは消えます（点から作り直します）。続けますか？")
+            if q is not None and QMessageBox.question(
+                    self.window(), title, q) != QMessageBox.StandardButton.Yes:
                 self._lv_tpl_sync_btn()
                 return
-        clear = False
-        if has and not st["clicks"]:
-            if QMessageBox.question(
-                    self.window(), title,
-                    t("今の Epi 線をテンプレートで作る線に置き換えますか？"
-                      "（今の Epi 線は消えます）")) \
-                    != QMessageBox.StandardButton.Yes:
-                self._lv_tpl_sync_btn()
-                return
-            clear = True
-        elif has and getattr(lv.get("model"), "epi_hu_done", False):
-            if not asked and QMessageBox.question(
-                    self.window(), title,
-                    t("HU＋スプライン補正済みの Epi 線を、テンプレートの点から"
-                      "作り直しますか？（補正と手直しは消えます）")) \
-                    != QMessageBox.StandardButton.Yes:
-                self._lv_tpl_sync_btn()
-                return
-            lv["model"].epi_hu_done = False
-            if st["clicks"]:
-                st["model"] = lv["model"]
-                self._lv_tpl_apply()
-        if clear:
             self._lv_tpl_clear_epi()
+            st["dirty"] = bool(st["clicks"])
         # the Epi pass drawn (axis from the common apex, contour on)
         try:
             if not (lv.get("phase") == "contour"
@@ -265,7 +285,7 @@ class LVEpiTemplateMixin:
             if done >= n:
                 self._lv_tpl_note(t(
                     "テンプレート：全 {n} 断面の点がそろいました。点はドラッグで直せます。"
-                    "終わったら「テンプレート」をもう一度押してください。", n=n))
+                    "SAX を押すと Epi 線を作って SAX に進みます。", n=n))
             else:
                 self._lv_tpl_note(t(
                     "テンプレート：断面 {i}/{n} — 左右それぞれ、中心線から最も離れた "
@@ -475,7 +495,7 @@ class LVEpiTemplateMixin:
             new = hit not in st["clicks"]
             self._lv_tpl_set(hit, along, abs(s), L)
             self._lv_tpl_drag = {"key": hit, "new": new, "t": 0.0}
-            self._lv_tpl_apply()
+            self._lv_tpl_markers()
             return True
         self._lv_tpl_drag = {"key": hit, "new": False, "t": 0.0}
         return True
@@ -483,8 +503,9 @@ class LVEpiTemplateMixin:
     def _lv_tpl_set(self, key, along, rad, L) -> None:
         from multi_dicomviewer.core import lv_epi_template as et
         along = min(max(float(along), et.U_MIN * L), et.U_MAX * L)
-        self._lv_tpl_state()["clicks"][key] = (along,
-                                               max(float(rad), et.R_MIN_MM))
+        st = self._lv_tpl_state()
+        st["clicks"][key] = (along, max(float(rad), et.R_MIN_MM))
+        st["dirty"] = True
 
     def _seed_dragging(self) -> bool:
         if getattr(self, "_lv_tpl_drag", None) is not None:
@@ -519,8 +540,6 @@ class LVEpiTemplateMixin:
         now = time.monotonic() * 1000.0
         if now - dr.get("t", 0.0) >= self._LV_TPL_MOVE_MS:
             dr["t"] = now
-            self._lv_tpl_apply()
-        else:
             self._lv_tpl_markers()
         return None
 
@@ -531,7 +550,7 @@ class LVEpiTemplateMixin:
         self._lv_tpl_drag = None
         if dr.get("key") is None or not self._lv_tpl_on():
             return None
-        self._lv_tpl_apply()
+        self._lv_tpl_markers()
         idx = dr["key"][0]
         st = self._lv_tpl_state()
         if dr.get("new") and (idx, 1) in st["clicks"] \

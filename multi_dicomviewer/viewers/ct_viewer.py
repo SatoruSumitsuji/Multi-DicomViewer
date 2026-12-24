@@ -19665,6 +19665,9 @@ class CTViewer(LVEpiTemplateMixin, CPRMixin, ValveAutoMixin, CTModeBarMixin,
             self._lv_sax_btn.setChecked(False)
             return
         if self._lv_sax_btn.isChecked():
+            # テンプレート (points only so far) → the Epi border from the
+            # points first, then the usual SAX steps (user 2026-12-24)
+            self._lv_tpl_commit(quiet=True)
             self._lv_capture_current()
             # Snap basal ends onto the MV plane before building the short-axis, so
             # the base sits on the mitral annulus in the cross-sections too.

@@ -14,11 +14,13 @@ core.lv_epi_template (headless):
 - the template θ = 0 is the head direction (theta_offset follows radial0).
 
 Both CT viewers (VTK; pygfx where installed — the Mac venv), real clicks
-through the Draw Point hooks: the 「テンプレート」 button on the Epi row; each
-click rebuilds all planes; both sides of a plane → the next plane; a drag
-moves the point and the line follows; a press near a point grabs it (no new
-point); the markers show this plane's points only; Off ends it, the line
-stays an ordinary unsaved Epi trace (not HU-corrected). No real dialog pops.
+through the Draw Point hooks: the 「テンプレート」 button on the Epi row; the
+clicks show their points only (user 2026-12-24 — no line yet); both sides of a
+plane → the next plane; a drag moves the point; a press near a point grabs it
+(no new point); the markers show this plane's points only; Off builds the line
+from the points (an ordinary unsaved Epi trace, not HU-corrected); On again
+takes the line away (points only; asked after a hand edit); SAX builds the
+line and enters SAX. No real dialog pops.
 
     python tools/test_lv_epi_template.py
 """
@@ -252,30 +254,50 @@ def run(cls, tag):
     m = v._lv["model"]
     L_ = float((V_POINT - m.epi_axis.apex) @ m.epi_axis.axis)
 
+    def tpl_marks(visible=None):
+        return [x for x in v._measures[v._lv["pane"]] if x.get("_lv_tpl")
+                and (visible is None or (not x["hidden"]) == visible)]
+
     took = click(v, 0, 1, 0.6 * L_, 26.0)
-    check(f"{tag}: the first click → all 6 planes built (tent)",
-          took and len(m.epi_planes) == 6 and m.epi_tent
-          and all(np.allclose(np.asarray(p)[0], V_POINT, atol=1e-6)
-                  for p in m.epi_planes.values()))
+    check(f"{tag}: the first click → its point only, no Epi line yet",
+          took and len(m.epi_planes) == 0 and len(tpl_marks(True)) == 1,
+          f"{len(m.epi_planes)} planes")
     c = v._lv_tpl["clicks"].get((0, 1))
     check(f"{tag}: the click lands where clicked (along, radius)",
           c is not None and abs(c[0] - 0.6 * L_) < 1.0 and abs(c[1] - 26.0) < 1.0,
           str(c))
-    shown = [x for x in v._measures[v._lv["pane"]]
-             if (x.get("_lv") or (None, None))[1] == "epi" and not x["hidden"]]
-    check(f"{tag}: this plane's Epi line shown", len(shown) == 1)
     click(v, 0, -1, 0.55 * L_, 22.0)
     check(f"{tag}: both sides → the next plane",
           v._lv["plane_idx"] == 1 and len(v._lv_tpl["clicks"]) == 2)
-    mk_ = [x for x in v._measures[v._lv["pane"]] if x.get("_lv_tpl")]
+    mk_ = tpl_marks()
     check(f"{tag}: markers: this plane's points only shown",
           len(mk_) == 2 and all(x["hidden"] for x in mk_))
     for i in range(1, 6):
         click(v, i, 1, 0.6 * L_, 25.0 + i)
         click(v, i, -1, 0.6 * L_, 23.0 + i)
-    check(f"{tag}: 12 points → all set, stays on the last plane",
-          len(v._lv_tpl["clicks"]) == 12 and v._lv["plane_idx"] == 5)
-    # the clicked widest point is on the generated wall (its own plane)
+    check(f"{tag}: 12 points → all set, stays on the last plane, still no line",
+          len(v._lv_tpl["clicks"]) == 12 and v._lv["plane_idx"] == 5
+          and len(m.epi_planes) == 0 and len(tpl_marks(True)) == 2)
+    # a press near a point grabs it: drag → the point moves
+    c5 = v._lv_tpl["clicks"][(5, 1)]
+    click(v, 5, 1, c5[0], c5[1], drag_to=(c5[0] - 4.0, c5[1] + 5.0))
+    c5b = v._lv_tpl["clicks"][(5, 1)]
+    check(f"{tag}: drag moves the point (no new point, no line)",
+          len(v._lv_tpl["clicks"]) == 12 and abs(c5b[1] - (c5[1] + 5.0)) < 1.0
+          and abs(c5b[0] - (c5[0] - 4.0)) < 1.0 and len(m.epi_planes) == 0,
+          f"{c5} → {c5b}")
+    # a click near the axis base / outside apex..point is refused
+    ok_ref = click(v, 5, 1, 0.01 * L_, 20.0)
+    check(f"{tag}: a click outside apex..MV-AoV point adds nothing",
+          ok_ref and len(v._lv_tpl["clicks"]) == 12)
+    # Off: the line is built from the points, the markers go
+    b.click()
+    app.processEvents()
+    check(f"{tag}: Off — the line built from the points (tent), markers gone",
+          not v._lv_tpl_on() and not b.isChecked() and not tpl_marks()
+          and len(m.epi_planes) == 6 and m.epi_tent
+          and all(np.allclose(np.asarray(p)[0], V_POINT, atol=1e-6)
+                  for p in m.epi_planes.values()))
     phi = m.plane_angles()[5]
     pts = np.asarray(m.epi_planes[phi % 360.0])
     from multi_dicomviewer.core.lv_measure import _cr_densify_3d
@@ -284,40 +306,49 @@ def run(cls, tag):
     dmin = float(np.min(np.linalg.norm(D - tgt, axis=1)))
     check(f"{tag}: the line passes the clicked widest point (< 1.5 mm)",
           dmin < 1.5, f"{dmin:.2f} mm")
-    # a press near a point grabs it: drag → the point moves, line follows
-    before = np.asarray(m.epi_planes[phi % 360.0]).copy()
-    c5 = v._lv_tpl["clicks"][(5, 1)]
-    click(v, 5, 1, c5[0], c5[1], drag_to=(c5[0] - 4.0, c5[1] + 5.0))
-    c5b = v._lv_tpl["clicks"][(5, 1)]
-    after = np.asarray(m.epi_planes[phi % 360.0])
-    check(f"{tag}: drag moves the point (no new point), the line follows",
-          len(v._lv_tpl["clicks"]) == 12 and abs(c5b[1] - (c5[1] + 5.0)) < 1.0
-          and abs(c5b[0] - (c5[0] - 4.0)) < 1.0
-          and not np.allclose(before, after), f"{c5} → {c5b}")
-    # a click near the axis base / outside apex..point is refused
-    ok_ref = click(v, 5, 1, 0.01 * L_, 20.0)
-    check(f"{tag}: a click outside apex..MV-AoV point adds nothing",
-          ok_ref and len(v._lv_tpl["clicks"]) == 12)
+    shown = [x for x in v._measures[v._lv["pane"]]
+             if (x.get("_lv") or (None, None))[1] == "epi" and not x["hidden"]]
+    check(f"{tag}: this plane's Epi line shown", len(shown) == 1)
     check(f"{tag}: unsaved, not HU-corrected",
           v._lv_dirty is True and not m.epi_hu_done)
-    # Off: the line stays, the markers go, clicks go back to the tools
-    b.click()
-    app.processEvents()
-    check(f"{tag}: Off — markers removed, line kept",
-          not v._lv_tpl_on() and not b.isChecked()
-          and not [x for x in v._measures[v._lv["pane"]] if x.get("_lv_tpl")]
-          and len(m.epi_planes) == 6)
     check(f"{tag}: Off — a press is not taken by the template",
           not v._lv_tpl_on() and getattr(v, "_lv_tpl_drag", None) is None)
-    # On again after a hand edit → asked; No keeps it off
+    # On again after a hand edit → asked; No keeps it off (and the line)
     phi0 = m.plane_angles()[0] % 360.0
     m.epi_planes[phi0] = np.asarray(m.epi_planes[phi0]) + 0.5
     ASK["log"].clear()
     ASK["answer"] = QMessageBox.StandardButton.No
     b.click()
     ASK["answer"] = QMessageBox.StandardButton.Yes
-    check(f"{tag}: On after a hand edit → asked; No keeps it off",
-          not v._lv_tpl_on() and any(k == "question" for k, _ in ASK["log"]))
+    app.processEvents()
+    check(f"{tag}: On after a hand edit → asked; No keeps it off and the line",
+          not v._lv_tpl_on() and any(k == "question" for k, _ in ASK["log"])
+          and len(m.epi_planes) == 6)
+    # Yes → on again: points only (the line taken away), the points kept
+    ASK["log"].clear()
+    b.click()
+    app.processEvents()
+    check(f"{tag}: On again (Yes) → the points only, line taken away",
+          v._lv_tpl_on() and len(v._lv_tpl["clicks"]) == 12
+          and len(m.epi_planes) == 0 and len(tpl_marks()) == 12
+          and any(k == "question" for k, _ in ASK["log"]), str(ASK["log"]))
+    c0 = v._lv_tpl["clicks"][(v._lv["plane_idx"] % 6, 1)]
+    click(v, v._lv["plane_idx"] % 6, 1, c0[0], c0[1],
+          drag_to=(c0[0], c0[1] + 3.0))
+    check(f"{tag}: a drag in the points-only state: still no line",
+          len(m.epi_planes) == 0)
+    # SAX → the line from the points, template off, then the SAX steps
+    ASK["log"].clear()
+    v._lv_sax_btn.click()
+    app.processEvents()
+    check(f"{tag}: SAX — template off, Epi line built, SAX entered",
+          not v._lv_tpl_on() and not b.isChecked() and not tpl_marks()
+          and len(m.epi_contours) >= 6 and m.epi_tent
+          and v._lv.get("sax") is not None,
+          f"sax={v._lv.get('sax')} contours={len(m.epi_contours)} "
+          f"log={ASK['log']}")
+    check(f"{tag}: SAX — no 'trace 3 planes first'",
+          not any("3 planes" in txt for _k, txt in ASK["log"]))
     v.close()
 
 
@@ -336,6 +367,7 @@ for f in ("ct_viewer.py", "ct_viewer_pygfx.py"):
           and "self._lv_tpl_btn = self._lv_tpl_make_btn()" in s
           and "self._lv_copyref_btn, self._lv_tpl_btn," in s
           and "self._lv_tpl_plane_changed()" in s
+          and "self._lv_tpl_commit(quiet=True)" in s
           and "self._lv_tpl_sync_btn()" in s)
 
 print("ALL PASS" if not fails else f"FAILED: {fails}")

@@ -19370,6 +19370,9 @@ class CTViewer(LVEpiTemplateMixin, CPRMixin, ValveAutoMixin, CTModeBarMixin,
             self._lv_sax_btn.setChecked(False)
             return
         if self._lv_sax_btn.isChecked():
+            # テンプレート (points only so far) → the Epi border from the
+            # points first, then the usual SAX steps (user 2026-12-24)
+            self._lv_tpl_commit(quiet=True)
             self._lv_capture_current()
             # Epi not yet HU-corrected → HU＋スプライン補正 automatically.
             self._lv_hu_snap_epi(auto=True)
