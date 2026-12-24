@@ -1810,6 +1810,12 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
                 self._meas_drag = False
                 self._last = e.position()
                 return
+            # a crossing dot on the left short axis → its plane on the right
+            # (user 2026-12-24: corrected on the right; no point is made)
+            if (not (e.modifiers() & Qt.KeyboardModifier.AltModifier)
+                    and self._owner._lv_dot_press(
+                        self._which, e.position().x(), e.position().y())):
+                return
         # ALT/OPTION while measuring temporarily runs the SELECTED tool instead
         # of drawing (Zoom/Move/Thick/WL help you look / adjust the slab; Rotate/
         # Spin/Paging are disabled while an LV pass is locked) — so you can adjust

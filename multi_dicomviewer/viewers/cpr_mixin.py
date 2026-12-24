@@ -10510,6 +10510,71 @@ class CPRMixin:
         if parts:
             shell._open_lv_analysis_files(parts)
 
+    # ---- LV: a crossing dot on the short axis → its plane on the right ----
+    _LV_DOT_HIT_PX = 10.0
+
+    def _lv_dot_planes(self, which, sx, sy):
+        """(plane index, side) of the crossing dot under (sx, sy) on the LEFT
+        short axis (SAX display or the Epi trace's left), else None. The dots
+        are where each plane's border crosses this level; a dot's θ about the
+        axis names its plane (side +1 = the θ = φ wall, -1 = φ + 180)."""
+        lv = getattr(self, "_lv", None)
+        if lv is None or lv.get("phase") != "contour":
+            return None
+        sax = self._lv_sax_active()
+        tl = (not sax) and self._lv_tl_active()
+        if not (sax or tl):
+            return None
+        if which != (lv.get("sax_pane") if sax else lv.get("tl_pane")):
+            return None
+        model = lv["model"]
+        ax = model.axis
+        if ax is None:
+            return None
+        along0 = float(lv["sax"] if sax else lv["tl"])
+        kinds = list(self._lv_sax_borders()) if sax else ["epi"]
+        to_scr = getattr(self, "_world_to_screen", None) or self._world_to_qt
+        best, best_d = None, self._LV_DOT_HIT_PX
+        for k in kinds:
+            try:
+                pts = model.short_axis_border_pts(along0, k, all_walls=True)
+            except Exception:                            # noqa: BLE001
+                pts = None
+            if pts is None:
+                continue
+            for Q in pts:
+                wx, wy = self._world3d_to_out(which, Q)
+                qx, qy = to_scr(which, wx, wy)
+                d = math.hypot(float(qx) - sx, float(qy) - sy)
+                if d <= best_d:
+                    best, best_d = np.asarray(Q, float), d
+        if best is None:
+            return None
+        d = best - np.asarray(ax.apex, float)
+        th = math.degrees(math.atan2(float(d @ ax.binormal),
+                                     float(d @ ax.radial0))) % 360.0
+        angs = model.plane_angles()
+        cands = [(i, s, (float(angs[i]) + (0.0 if s > 0 else 180.0)) % 360.0)
+                 for i in range(len(angs)) for s in (1, -1)]
+        i, s, _m = min(cands, key=lambda c: min(abs(th - c[2]),
+                                                360.0 - abs(th - c[2])))
+        return i, s
+
+    def _lv_dot_press(self, which, sx, sy) -> bool:
+        """A click on a crossing dot of the left short axis (user 2026-12-24)
+        → the right shows the plane that dot belongs to (as ◀ ▶ — the level
+        stays; in SAX one Ctrl+Z step), to be corrected there. No point is
+        made. True when a dot was clicked (the press is used)."""
+        hit = self._lv_dot_planes(which, sx, sy)
+        if hit is None:
+            return False
+        idx = hit[0]
+        n = len(self._lv["model"].plane_angles())
+        cur = self._lv["plane_idx"] % n
+        if idx != cur:
+            self._lv_step_plane(idx - cur)
+        return True
+
     # ---- LV border transparency (user 2026-12-24) ------------------------
     # Endo / Epi: ONE transparency per border kind for every plane's line —
     # kept on a plane step (the LV measures are rebuilt from the model there)

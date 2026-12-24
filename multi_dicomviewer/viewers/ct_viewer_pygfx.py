@@ -4247,6 +4247,12 @@ class CTViewer(LVEpiTemplateMixin, CPRMixin, ValveAutoMixin, CTModeBarMixin,
                 self._meas_drag = False
                 self._last = (x, y)
                 return
+            # a crossing dot on the left short axis → its plane on the right
+            # (user 2026-12-24: corrected on the right; no point is made)
+            if ("Alt" not in (ev.get("modifiers") or ())
+                    and self._lv_dot_press(key, x, y)):
+                self._reset_pointer_state()   # (no drag follows)
+                return
         # ALT/OPTION while measuring temporarily runs the SELECTED tool instead
         # of drawing (Zoom/Move/Thick/WL help you look / adjust the slab) — so
         # you can adjust the view mid-trace without leaving Measure. SHIFT is now
