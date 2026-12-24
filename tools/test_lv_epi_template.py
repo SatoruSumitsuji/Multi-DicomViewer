@@ -14,13 +14,15 @@ core.lv_epi_template (headless):
 - the template θ = 0 is the head direction (theta_offset follows radial0).
 
 Both CT viewers (VTK; pygfx where installed — the Mac venv), real clicks
-through the Draw Point hooks: the 「テンプレート」 button on the Epi row; the
-clicks show their points only (user 2026-12-24 — no line yet); both sides of a
-plane → the next plane; a drag moves the point; a press near a point grabs it
-(no new point); the markers show this plane's points only; Off builds the line
-from the points (an ordinary unsaved Epi trace, not HU-corrected); On again
-takes the line away (points only; asked after a hand edit); SAX builds the
-line and enters SAX. No real dialog pops.
+through the Draw Point hooks (user 2026-12-24, plane by plane): the
+「テンプレート」 button on the Epi row; on a plane with no line a click is a
+point (drag moves it, no line, no step); 「テンプレート」 with both points →
+THIS plane's candidate line (tent, through the clicked point, the HU補正
+band); then a click adds a point to the line (in order on its wall; Ctrl+Z),
+a press on a point of the line is the usual drag; F → the next plane; plane by
+plane gives the same lines as all at once; 「テンプレート」 on a plane with its
+line ends the mode; On again starts on the first plane without a line; SAX
+builds a plane left with its two points and enters SAX. No real dialog pops.
 
     python tools/test_lv_epi_template.py
 """
@@ -254,98 +256,213 @@ def run(cls, tag):
     m = v._lv["model"]
     L_ = float((V_POINT - m.epi_axis.apex) @ m.epi_axis.axis)
 
+    pane = v._lv["pane"]
+    angs = m.plane_angles()
+
     def tpl_marks(visible=None):
-        return [x for x in v._measures[v._lv["pane"]] if x.get("_lv_tpl")
+        return [x for x in v._measures[pane] if x.get("_lv_tpl")
                 and (visible is None or (not x["hidden"]) == visible)]
 
+    def line_of(i):
+        return [x for x in v._measures[pane] if x.get("_lv") == (i, "epi")]
+
+    def has(i):
+        return any(abs(((float(k) - angs[i]) + 180) % 360 - 180) < 1e-3
+                   for k in m.epi_planes)
+
+    used = {}                                # every point set (for the check
+    #                                          "plane by plane = all at once")
+
+    def set2(i, ra, rb, ua=0.6, ub=0.6):
+        click(v, i, 1, ua * L_, ra)
+        click(v, i, -1, ub * L_, rb)
+        used[(i, 1)] = v._lv_tpl["clicks"][(i, 1)]
+        used[(i, -1)] = v._lv_tpl["clicks"][(i, -1)]
+
     took = click(v, 0, 1, 0.6 * L_, 26.0)
-    check(f"{tag}: the first click → its point only, no Epi line yet",
+    check(f"{tag}: the first click → its point only, no Epi line",
           took and len(m.epi_planes) == 0 and len(tpl_marks(True)) == 1,
           f"{len(m.epi_planes)} planes")
     c = v._lv_tpl["clicks"].get((0, 1))
     check(f"{tag}: the click lands where clicked (along, radius)",
           c is not None and abs(c[0] - 0.6 * L_) < 1.0 and abs(c[1] - 26.0) < 1.0,
           str(c))
-    click(v, 0, -1, 0.55 * L_, 22.0)
-    check(f"{tag}: both sides → the next plane",
-          v._lv["plane_idx"] == 1 and len(v._lv_tpl["clicks"]) == 2)
-    mk_ = tpl_marks()
-    check(f"{tag}: markers: this plane's points only shown",
-          len(mk_) == 2 and all(x["hidden"] for x in mk_))
-    for i in range(1, 6):
-        click(v, i, 1, 0.6 * L_, 25.0 + i)
-        click(v, i, -1, 0.6 * L_, 23.0 + i)
-    check(f"{tag}: 12 points → all set, stays on the last plane, still no line",
-          len(v._lv_tpl["clicks"]) == 12 and v._lv["plane_idx"] == 5
-          and len(m.epi_planes) == 0 and len(tpl_marks(True)) == 2)
-    # a press near a point grabs it: drag → the point moves
-    c5 = v._lv_tpl["clicks"][(5, 1)]
-    click(v, 5, 1, c5[0], c5[1], drag_to=(c5[0] - 4.0, c5[1] + 5.0))
-    c5b = v._lv_tpl["clicks"][(5, 1)]
-    check(f"{tag}: drag moves the point (no new point, no line)",
-          len(v._lv_tpl["clicks"]) == 12 and abs(c5b[1] - (c5[1] + 5.0)) < 1.0
-          and abs(c5b[0] - (c5[0] - 4.0)) < 1.0 and len(m.epi_planes) == 0,
-          f"{c5} → {c5b}")
-    # a click near the axis base / outside apex..point is refused
-    ok_ref = click(v, 5, 1, 0.01 * L_, 20.0)
-    check(f"{tag}: a click outside apex..MV-AoV point adds nothing",
-          ok_ref and len(v._lv_tpl["clicks"]) == 12)
-    # Off: the line is built from the points, the markers go
     b.click()
     app.processEvents()
-    check(f"{tag}: Off — the line built from the points (tent), markers gone",
-          not v._lv_tpl_on() and not b.isChecked() and not tpl_marks()
-          and len(m.epi_planes) == 6 and m.epi_tent
-          and all(np.allclose(np.asarray(p)[0], V_POINT, atol=1e-6)
-                  for p in m.epi_planes.values()))
-    phi = m.plane_angles()[5]
-    pts = np.asarray(m.epi_planes[phi % 360.0])
+    check(f"{tag}: 「テンプレート」 with one point → nothing built, still on",
+          v._lv_tpl_on() and b.isChecked() and len(m.epi_planes) == 0)
+    click(v, 0, -1, 0.55 * L_, 22.0)
+    check(f"{tag}: both points → stays on this plane (no line, no step)",
+          v._lv["plane_idx"] == 0 and len(m.epi_planes) == 0
+          and len(tpl_marks(True)) == 2)
+    # a press near a point grabs it: drag → the point moves
+    c0 = v._lv_tpl["clicks"][(0, 1)]
+    click(v, 0, 1, c0[0], c0[1], drag_to=(c0[0] - 4.0, c0[1] + 5.0))
+    c0b = v._lv_tpl["clicks"][(0, 1)]
+    check(f"{tag}: drag moves the point (no new point, no line)",
+          len(v._lv_tpl["clicks"]) == 2 and abs(c0b[1] - (c0[1] + 5.0)) < 1.0
+          and abs(c0b[0] - (c0[0] - 4.0)) < 1.0 and len(m.epi_planes) == 0,
+          f"{c0} → {c0b}")
+    ok_ref = click(v, 0, 1, 0.01 * L_, 20.0)
+    check(f"{tag}: a click outside apex..MV-AoV point adds nothing",
+          ok_ref and len(v._lv_tpl["clicks"]) == 2)
+    used[(0, 1)] = v._lv_tpl["clicks"][(0, 1)]
+    used[(0, -1)] = v._lv_tpl["clicks"][(0, -1)]
+    b.click()
+    app.processEvents()
+    check(f"{tag}: 「テンプレート」 → THIS plane's candidate line only (tent)",
+          v._lv_tpl_on() and b.isChecked() and len(m.epi_planes) == 1
+          and has(0) and m.epi_tent and not tpl_marks()
+          and len(line_of(0)) == 1 and not line_of(0)[0]["hidden"])
+    p0 = np.asarray(line_of(0)[0]["pts3d"], float)
     from multi_dicomviewer.core.lv_measure import _cr_densify_3d
-    D = _cr_densify_3d(pts, per_seg=30)
-    tgt = plane_pt(v, 5, 1, *v._lv_tpl["clicks"][(5, 1)])
+    D = _cr_densify_3d(p0, per_seg=30)
+    tgt = plane_pt(v, 0, 1, *used[(0, 1)])
     dmin = float(np.min(np.linalg.norm(D - tgt, axis=1)))
-    check(f"{tag}: the line passes the clicked widest point (< 1.5 mm)",
-          dmin < 1.5, f"{dmin:.2f} mm")
-    shown = [x for x in v._measures[v._lv["pane"]]
-             if (x.get("_lv") or (None, None))[1] == "epi" and not x["hidden"]]
-    check(f"{tag}: this plane's Epi line shown", len(shown) == 1)
+    check(f"{tag}: the line ends at the MV-AoV point, passes the clicked "
+          "widest point (< 1.5 mm)",
+          np.allclose(p0[0], V_POINT, atol=1e-6)
+          and np.allclose(p0[-1], V_POINT, atol=1e-6) and dmin < 1.5,
+          f"{dmin:.2f} mm")
+    check(f"{tag}: with its HU補正 band", len(v._lv_epi_band_2d(pane)) >= 2)
     check(f"{tag}: unsaved, not HU-corrected",
           v._lv_dirty is True and not m.epi_hu_done)
+    # a correction: a click off the line adds a point there (its own wall,
+    # between the neighbours bracketing its level)
+    n0 = len(p0)
+    newP = plane_pt(v, 0, 1, 0.3 * L_, 15.0)
+    sx, sy = to_screen(v, pane, newP)
+    took = v._seed_press(pane, sx, sy)
+    v._seed_release()
+    app.processEvents()
+    p1 = np.asarray(line_of(0)[0]["pts3d"], float)
+    k = int(np.argmin(np.linalg.norm(p1 - newP, axis=1)))
+    al = (p1 - m.epi_axis.apex) @ m.epi_axis.axis
+    e0 = np.asarray(m.epi_axis.meridian_dir(angs[0]), float)
+    sd = (p1 - m.epi_axis.apex) @ e0
+    mono = al[k - 1] >= al[k] >= al[k + 1] and sd[k - 1] > 0 and sd[k + 1] > 0
+    stored = np.asarray(m.epi_planes[[kk for kk in m.epi_planes][0]], float)
+    check(f"{tag}: a click → a new point of the line, in order on its wall",
+          took is False and len(p1) == n0 + 1
+          and float(np.linalg.norm(p1[k] - newP)) < 0.5 and mono
+          and len(stored) == n0 + 1, f"k={k} n {n0}→{len(p1)}")
+    v._undo_last()
+    app.processEvents()
+    check(f"{tag}: Ctrl+Z takes the new point away",
+          len(line_of(0)[0]["pts3d"]) == n0)
+    v._redo_last()
+    app.processEvents()
+    # real pointer events: the press adds the point and the usual press goes
+    # on to grab it — the drag moves the new point
+    nA = len(line_of(0)[0]["pts3d"])
+    P_a = plane_pt(v, 0, -1, 0.35 * L_, 14.0)
+    P_b = plane_pt(v, 0, -1, 0.35 * L_, 18.0)
+    xa, ya = to_screen(v, pane, P_a)
+    xb, yb = to_screen(v, pane, P_b)
+    if hasattr(v, "_world_to_screen"):                   # pygfx
+        v._on_down(pane, {"button": 1, "x": xa, "y": ya, "modifiers": ()})
+        for f in (0.33, 0.66, 1.0):
+            v._on_move(pane, {"x": xa + f * (xb - xa), "y": ya + f * (yb - ya),
+                              "buttons": (1,), "modifiers": ()})
+        v._on_up(pane, {"button": 1, "x": xb, "y": yb, "modifiers": ()})
+    else:                                                # VTK
+        from PyQt6.QtCore import QPointF, Qt as _Qt
+        from PyQt6.QtGui import QMouseEvent
+        from PyQt6.QtCore import QEvent
+        cv = v.pane[pane].canvas
+
+        def ev(kind, x, y, btn, btns):
+            e = QMouseEvent(kind, QPointF(x, y), cv.mapToGlobal(QPointF(x, y)),
+                            btn, btns, _Qt.KeyboardModifier.NoModifier)
+            return e
+        L_btn = _Qt.MouseButton.LeftButton
+        cv.mousePressEvent(ev(QEvent.Type.MouseButtonPress, xa, ya, L_btn,
+                              L_btn))
+        for f in (0.33, 0.66, 1.0):
+            cv.mouseMoveEvent(ev(QEvent.Type.MouseMove, xa + f * (xb - xa),
+                                 ya + f * (yb - ya), _Qt.MouseButton.NoButton,
+                                 L_btn))
+        cv.mouseReleaseEvent(ev(QEvent.Type.MouseButtonRelease, xb, yb,
+                                L_btn, _Qt.MouseButton.NoButton))
+    app.processEvents()
+    pr = np.asarray(line_of(0)[0]["pts3d"], float)
+    dB = float(np.min(np.linalg.norm(pr - P_b, axis=1)))
+    dA = float(np.min(np.linalg.norm(pr - P_a, axis=1)))
+    check(f"{tag}: real mouse — click adds a point, the drag moves it",
+          len(pr) == nA + 1 and dB < 0.8 and dA > 2.0,
+          f"n {nA}→{len(pr)} to-target {dB:.2f} mm, at-press {dA:.2f} mm")
+    n0 = len(pr) - 1                         # (the check below: n0 + 1)
+    # a press on a point of the line is the usual drag (not a new point)
+    q = np.asarray(line_of(0)[0]["pts3d"][3], float)
+    sx, sy = to_screen(v, pane, q)
+    took = v._seed_press(pane, sx, sy)
+    v._seed_release()
+    check(f"{tag}: a press on a point of the line → not a new point",
+          took is False and len(line_of(0)[0]["pts3d"]) == n0 + 1)
+    # F → the next plane: points again
+    v.lv_nav_key("next")
+    app.processEvents()
+    check(f"{tag}: F → plane 2, no line there, a click is a point again",
+          v._lv["plane_idx"] == 1 and not has(1)
+          and click(v, 1, 1, 0.6 * L_, 26.0) and len(m.epi_planes) == 1
+          and len(tpl_marks(True)) == 1)
+    click(v, 1, -1, 0.6 * L_, 24.0)
+    used[(1, 1)] = v._lv_tpl["clicks"][(1, 1)]
+    used[(1, -1)] = v._lv_tpl["clicks"][(1, -1)]
+    b.click()
+    app.processEvents()
+    check(f"{tag}: 「テンプレート」 on plane 2 → its line (2 planes)",
+          len(m.epi_planes) == 2 and has(1) and v._lv_tpl_on())
+    # 「テンプレート」 on a plane that has its line → the mode ends
+    b.click()
+    app.processEvents()
+    check(f"{tag}: 「テンプレート」 on a plane with its line → ends, lines kept",
+          not v._lv_tpl_on() and not b.isChecked() and len(m.epi_planes) == 2)
+    sx, sy = to_screen(v, pane, plane_pt(v, 1, 1, 0.3 * L_, 15.0))
     check(f"{tag}: Off — a press is not taken by the template",
-          not v._lv_tpl_on() and getattr(v, "_lv_tpl_drag", None) is None)
-    # On again after a hand edit → asked; No keeps it off (and the line)
-    phi0 = m.plane_angles()[0] % 360.0
-    m.epi_planes[phi0] = np.asarray(m.epi_planes[phi0]) + 0.5
-    ASK["log"].clear()
-    ASK["answer"] = QMessageBox.StandardButton.No
-    b.click()
-    ASK["answer"] = QMessageBox.StandardButton.Yes
-    app.processEvents()
-    check(f"{tag}: On after a hand edit → asked; No keeps it off and the line",
-          not v._lv_tpl_on() and any(k == "question" for k, _ in ASK["log"])
-          and len(m.epi_planes) == 6)
-    # Yes → on again: points only (the line taken away), the points kept
+          v._seed_press(pane, sx, sy) is False
+          and len(line_of(1)[0]["pts3d"]) == len(
+              np.asarray(m.epi_planes[[kk for kk in m.epi_planes
+                                       if abs(((kk - angs[1]) + 180) % 360
+                                              - 180) < 1e-3][0]])))
+    v._seed_release()
+    # On again → the first plane still without a line
     ASK["log"].clear()
     b.click()
     app.processEvents()
-    check(f"{tag}: On again (Yes) → the points only, line taken away",
-          v._lv_tpl_on() and len(v._lv_tpl["clicks"]) == 12
-          and len(m.epi_planes) == 0 and len(tpl_marks()) == 12
-          and any(k == "question" for k, _ in ASK["log"]), str(ASK["log"]))
-    c0 = v._lv_tpl["clicks"][(v._lv["plane_idx"] % 6, 1)]
-    click(v, v._lv["plane_idx"] % 6, 1, c0[0], c0[1],
-          drag_to=(c0[0], c0[1] + 3.0))
-    check(f"{tag}: a drag in the points-only state: still no line",
-          len(m.epi_planes) == 0)
-    # SAX → the line from the points, template off, then the SAX steps
+    check(f"{tag}: On again → no question, on plane 3 (the first without "
+          "a line)", v._lv_tpl_on() and v._lv["plane_idx"] == 2
+          and not ASK["log"], str(ASK["log"]))
+    for i in range(2, 5):
+        if v._lv["plane_idx"] != i:
+            v.lv_nav_key("next")
+            app.processEvents()
+        set2(i, 25.0 + i, 23.0 + i, ua=0.55 + 0.02 * i)
+        b.click()
+        app.processEvents()
+    check(f"{tag}: planes 1–5 have their lines", len(m.epi_planes) == 5
+          and all(has(i) for i in range(5)))
+    # plane by plane = all at once (planes without hand edits)
+    from multi_dicomviewer.core import lv_epi_template as et2
+    fr = v._lv_tpl_frame()
+    allp = et2.build_planes(fr[0], fr[1].axis, fr[1].radial0, fr[2], angs,
+                            used, ref_dir=v._lv_head_radial(fr[1].axis))
+    diff = max(float(np.abs(np.asarray(allp[angs[i] % 360.0])
+                            - np.asarray(line_of(i)[0]["pts3d"])).max())
+               for i in range(1, 5))
+    check(f"{tag}: plane by plane gives the same lines as all at once",
+          diff < 1e-6, f"max diff {diff:.2e}")
+    # plane 6: its two points, no 「テンプレート」 — SAX builds it, then SAX
+    v.lv_nav_key("next")
+    app.processEvents()
+    set2(5, 27.0, 26.0)
     ASK["log"].clear()
     v._lv_sax_btn.click()
     app.processEvents()
-    check(f"{tag}: SAX — template off, Epi line built, SAX entered",
+    check(f"{tag}: SAX — the last plane's line built, template off, SAX entered",
           not v._lv_tpl_on() and not b.isChecked() and not tpl_marks()
-          and len(m.epi_contours) >= 6 and m.epi_tent
-          and v._lv.get("sax") is not None,
-          f"sax={v._lv.get('sax')} contours={len(m.epi_contours)} "
+          and len(m.epi_planes) == 6 and v._lv.get("sax") is not None,
+          f"sax={v._lv.get('sax')} planes={len(m.epi_planes)} "
           f"log={ASK['log']}")
     check(f"{tag}: SAX — no 'trace 3 planes first'",
           not any("3 planes" in txt for _k, txt in ASK["log"]))
