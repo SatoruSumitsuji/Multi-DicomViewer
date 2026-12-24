@@ -13393,7 +13393,8 @@ class CTViewer(LVEpiTemplateMixin, CPRMixin, ValveAutoMixin, CTModeBarMixin,
         for _bc in self._lv_epi_band_2d(key):
             for _q0, _q1 in zip(_bc, _bc[1:]):
                 off_dash_segs.append((_q0, _q1))
-                off_dash_cols.append((255, 140, 0, 200))   # orange (user 2026-11-20)
+                # orange (user 2026-11-20), at the Epi line's transparency
+                off_dash_cols.append((255, 140, 0, self._lv_band_alpha(200)))
         # CPR map pane: Shift+drag lasso polygon (cyan).
         _band = self._cpr_band_world_rect(key)
         if _band is not None:
@@ -17672,7 +17673,8 @@ class CTViewer(LVEpiTemplateMixin, CPRMixin, ValveAutoMixin, CTModeBarMixin,
             return True
         mi = self._pick_measure(which, sx, sy)
         if mi is None:
-            return False
+            # the Epi HU補正 band → its transparency (with the Epi line)
+            return self._lv_band_right(which, sx, sy)
         self._outline_right(which, mi, sx, sy)
         return True
 
@@ -17905,6 +17907,7 @@ class CTViewer(LVEpiTemplateMixin, CPRMixin, ValveAutoMixin, CTModeBarMixin,
             for act, val in transp_actions:
                 if chosen is act:
                     m["transp"] = val
+                    self._lv_transp_follow(m)    # LV: all planes + band
                     _mr_changed = True
                     break
         if _mr_before is not None and _mr_changed:
@@ -18063,6 +18066,7 @@ class CTViewer(LVEpiTemplateMixin, CPRMixin, ValveAutoMixin, CTModeBarMixin,
             for act, val in transp_actions:
                 if chosen is act:
                     m["transp"] = val
+                    self._lv_transp_follow(m)    # LV: all planes + band
                     _mr_changed = True
                     break
         if _mr_before is not None and _mr_changed:
@@ -20126,6 +20130,7 @@ class CTViewer(LVEpiTemplateMixin, CPRMixin, ValveAutoMixin, CTModeBarMixin,
                                 if mm is m or mm.get("_lv") != tag]
         m["_lv"] = tag
         m["color"] = "#ff4040" if lv["target"] == "endo" else "#40c040"
+        m["transp"] = self._lv_transp_of(lv["target"])   # as the others
         m["smooth"] = True             # AUTO-spline the LV border on finish
         #                                (LV traces only; other traces unchanged)
         self._lv_invalidate_volume()   # a changed border invalidates the volume
@@ -22087,6 +22092,7 @@ class CTViewer(LVEpiTemplateMixin, CPRMixin, ValveAutoMixin, CTModeBarMixin,
                     "pts3d": p3,
                     "pts": [self._world3d_to_out(pane, P) for P in p3],
                     "color": col, "smooth": True, "_lv": (idx, which),
+                    "transp": self._lv_transp_of(which),   # kept (12-24)
                     "hidden": _is_hidden(idx, which)})
 
     def _lv_exit_confirm(self) -> None:

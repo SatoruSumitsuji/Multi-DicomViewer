@@ -280,7 +280,9 @@ check("Mac Exit before tracing: in-place reset, view untouched",
 i = pg.find("_ebands = v._lv_epi_band_2d(key)")
 seg = pg[i:i + 700]
 check("Mac Epi band: thicker + more opaque dashes (orange)",
-      "QColor(255, 140, 0, 230), 2.2)" in seg and "PenStyle.DotLine" not in seg)
+      # (alpha 230 at the Epi line's transparency since 2026-12-24)
+      "QColor(255, 140, 0, v._lv_band_alpha(230)), 2.2)" in seg
+      and "PenStyle.DotLine" not in seg)
 
 print("ALL PASS" if not fails else f"FAILED: {fails}")
 sys.exit(1 if fails else 0)

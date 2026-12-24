@@ -2722,7 +2722,8 @@ class _Overlay(QWidget):
         if _ebands:
             # Thicker, more opaque dashes (the thin 1.2 px DotLine was hard to
             # see on the Mac) — on par with the Windows dashed band.
-            _pen = QPen(QColor(255, 140, 0, 230), 2.2)   # orange (user 2026-11-20)
+            # orange (user 2026-11-20), at the Epi line's transparency
+            _pen = QPen(QColor(255, 140, 0, v._lv_band_alpha(230)), 2.2)
             _pen.setDashPattern([3.0, 2.5])
             _pen.setCapStyle(Qt.PenCapStyle.FlatCap)
             p.setPen(_pen)
@@ -12028,7 +12029,12 @@ class CTViewer(LVEpiTemplateMixin, CPRMixin, ValveAutoMixin, CTModeBarMixin,
             return True
         mi = self._pick_measure(which, sx, sy)
         if mi is None:
-            return False
+            # the Epi HU補正 band → its transparency (with the Epi line)
+            if not self._lv_band_hit(which, sx, sy):
+                return False
+            self._reset_pointer_state()
+            QTimer.singleShot(0, lambda: self._lv_band_right(which, sx, sy))
+            return True
         self._reset_pointer_state()
         QTimer.singleShot(0, lambda: self._outline_right(which, mi, sx, sy))
         return True
@@ -12208,6 +12214,7 @@ class CTViewer(LVEpiTemplateMixin, CPRMixin, ValveAutoMixin, CTModeBarMixin,
             for act, val in transp_actions:
                 if chosen is act:
                     m["transp"] = val
+                    self._lv_transp_follow(m)    # LV: all planes + band
                     _mr_changed = True
                     break
         if _mr_before is not None and _mr_changed:
@@ -12362,6 +12369,7 @@ class CTViewer(LVEpiTemplateMixin, CPRMixin, ValveAutoMixin, CTModeBarMixin,
             for act, val in transp_actions:
                 if chosen is act:
                     m["transp"] = val
+                    self._lv_transp_follow(m)    # LV: all planes + band
                     _mr_changed = True
                     break
         if _mr_before is not None and _mr_changed:
@@ -19761,6 +19769,7 @@ class CTViewer(LVEpiTemplateMixin, CPRMixin, ValveAutoMixin, CTModeBarMixin,
                                 if mm is m or mm.get("_lv") != tag]
         m["_lv"] = tag
         m["color"] = "#ff4040" if lv["target"] == "endo" else "#40c040"
+        m["transp"] = self._lv_transp_of(lv["target"])   # as the others
         m["smooth"] = True
         self._lv_invalidate_volume()   # a changed border invalidates the volume
         self._draft = None
@@ -21795,6 +21804,7 @@ class CTViewer(LVEpiTemplateMixin, CPRMixin, ValveAutoMixin, CTModeBarMixin,
                     "pts3d": p3,
                     "pts": [self._world3d_to_out(pane, P) for P in p3],
                     "color": col, "smooth": True, "_lv": (idx, which),
+                    "transp": self._lv_transp_of(which),   # kept (12-24)
                     "hidden": _is_hidden(idx, which)})
 
     def _lv_exit_confirm(self) -> None:

@@ -10510,6 +10510,87 @@ class CPRMixin:
         if parts:
             shell._open_lv_analysis_files(parts)
 
+    # ---- LV border transparency (user 2026-12-24) ------------------------
+    # Endo / Epi: ONE transparency per border kind for every plane's line —
+    # kept on a plane step (the LV measures are rebuilt from the model there)
+    # — and the Epi HU補正 band's two orange lines follow the Epi line (the
+    # three change together; a right-click on a band line changes them too).
+    def _lv_transp_of(self, which) -> int:
+        lv = getattr(self, "_lv", None)
+        if lv is None:
+            return 0
+        return int((lv.get("transp") or {}).get(which, 0))
+
+    def _lv_transp_set(self, which, val) -> None:
+        lv = getattr(self, "_lv", None)
+        if lv is None or which not in ("endo", "epi"):
+            return
+        lv.setdefault("transp", {})[which] = int(val)
+        for key, ms in list(getattr(self, "_measures", {}).items()):
+            hit = False
+            for mm in ms:
+                tg = mm.get("_lv")
+                if tg is not None and tg[1] == which:
+                    mm["transp"] = int(val)
+                    hit = True
+            if hit or (which == "epi" and key == lv.get("pane")):
+                self._redraw_meas(key)
+
+    def _lv_transp_follow(self, m) -> None:
+        """Change Transparency on an LV border (right-click) → every line of
+        that kind (all planes) and, for the Epi, its band."""
+        tg = m.get("_lv")
+        if tg is not None and tg[1] in ("endo", "epi"):
+            self._lv_transp_set(tg[1], m.get("transp", 0))
+
+    def _lv_band_alpha(self, base) -> int:
+        """The Epi HU補正 band's alpha: *base* (0-255) at the Epi line's
+        transparency."""
+        from multi_dicomviewer.ui.measure_style_menu import transp_to_alpha
+        return int(round(base * transp_to_alpha(self._lv_transp_of("epi"))
+                         / 255.0))
+
+    def _lv_band_hit(self, key, sx, sy) -> bool:
+        """A band line of the Epi HU補正 band under the screen point."""
+        try:
+            bands = self._lv_epi_band_2d(key)
+        except Exception:                                # noqa: BLE001
+            return False
+        if not bands:
+            return False
+        x0, y0 = self._disp_to_world(key, sx, sy)
+        x1, y1 = self._disp_to_world(key, sx + 8.0, sy)
+        tol = math.hypot(x1 - x0, y1 - y0)
+        for bc in bands:
+            for q0, q1 in zip(bc, bc[1:]):
+                ax_, ay_ = float(q0[0]), float(q0[1])
+                dx, dy = float(q1[0]) - ax_, float(q1[1]) - ay_
+                den = dx * dx + dy * dy
+                u = 0.0 if den <= 0 else min(max(
+                    ((x0 - ax_) * dx + (y0 - ay_) * dy) / den, 0.0), 1.0)
+                if math.hypot(x0 - (ax_ + u * dx), y0 - (ay_ + u * dy)) <= tol:
+                    return True
+        return False
+
+    def _lv_band_right(self, key, sx, sy) -> bool:
+        """Right-click on a band line → Change Transparency (the Epi line and
+        its band together). False when no band line is there."""
+        if not self._lv_band_hit(key, sx, sy):
+            return False
+        from PyQt6.QtCore import QPoint
+        from PyQt6.QtWidgets import QMenu
+        from multi_dicomviewer.ui.measure_style_menu import (
+            add_transparency_submenu)
+        menu = QMenu(self)
+        acts = add_transparency_submenu(menu, self._lv_transp_of("epi"))
+        chosen = menu.exec(self.pane[key].canvas.mapToGlobal(
+            QPoint(int(sx), int(sy))))
+        for a, v in acts:
+            if chosen is a:
+                self._lv_transp_set("epi", v)
+                break
+        return True
+
     def _cpr_vr_group_sync(self) -> None:
         """Visibility / texts of the VR support tools (Open VR / 回転連動)."""
         ws = getattr(self, "_cpr_vr_group", None)
