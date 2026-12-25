@@ -113,6 +113,17 @@ h0 = float(np.mean(sample_hu(vol, DIMS, np.asarray(r0.points))))
 h5 = float(np.mean(sample_hu(vol, DIMS, np.asarray(r5.points))))
 check("core: … on higher CT values", h5 > h0, (h0, h5))
 
+# why a run stopped (user 2026-12-26): the last step's candidates counted
+sep2 = [epi_pt(-1, 6.0), epi_pt(-1, 14.0)]
+rw = et.track_epi(vol, DIMS, APEX, AX, ES, L, sep2, stops=[APEX, MVP] + sep2)
+dg = rw.diag or {}
+check("core: a weak stop tells its candidates (each counted once)",
+      rw.reason == "weak" and dg.get("n") == et.EpiTrackParams().arc_n
+      and sum(dg.get(k, 0) for k in ("nan", "contrast", "inside", "outside"))
+      == dg.get("n") and "hu_in" in dg and "hu_out" in dg, dg)
+check("core: no diag when it stopped otherwise",
+      lim.diag is None and rb.diag is None)
+
 # ---------------------------------------------------------------- viewers
 from PyQt6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
@@ -288,6 +299,12 @@ def run(cls, tag):
               for mm in v._measures[pane]))
     check(f"{tag}: the window counts the points (1/2)",
           guide_has("base", t("断面 {i}/{n}　設定済み {k}/2", i=1, n=6, k=1)))
+    cols = {mm["_lv_at_ref"][1]: mm.get("color") for mm in v._measures[pane]
+            if mm.get("_lv_at_ref") is not None}
+    check(f"{tag}: the base end's ＋ is green (not the MV-AoV point's cyan, "
+          "not reddish as the limits' orange)",
+          cols.get("base") == "#40ff40"
+          and v._LV_AT_REF_COLOR["ext"] == "#ffa500", cols)
     click(BS)
     check(f"{tag}: the window → 「左室長軸から最も離れている点を設定してください」",
           guide_has("ext", t("断面 {i}/{n}　設定済み {k}/2", i=1, n=6, k=0)),
@@ -398,6 +415,19 @@ def run(cls, tag):
           [round(rad(P), 1) for P in d["pts3d"][4:]])
     check(f"{tag}: … the note says why",
           any(t("Epi範囲極限の外側に出るため停止") in n for n in NOTES), NOTES)
+    check(f"{tag}: … with the numbers (learned HU, the settings)",
+          any("learned: inside" in n and "spacing 10 mm" in n
+              and "inward correction 0.5 mm" in n for n in NOTES), NOTES)
+    # a weak stop: the candidates' counts in the note
+    pts = [epi_pt(-1, 6.0), epi_pt(-1, 14.0)]
+    v._draft = {"type": "polyline", "pane": pane,
+                "pts": [v._world3d_to_out(pane, P) for P in pts],
+                "pts3d": [np.asarray(P, float).copy() for P in pts]}
+    v._draft_redo = []
+    NOTES.clear()
+    v._lv_epi_autotrack()
+    check(f"{tag}: a weak stop → the note counts the candidates",
+          any("candidates where it stopped 19" in n for n in NOTES), NOTES)
     v._draft = None
     # another plane: its own steps; back: this plane's markers again
     v._lv["plane_idx"] = 1

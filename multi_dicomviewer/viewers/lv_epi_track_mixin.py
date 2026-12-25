@@ -31,7 +31,7 @@ with no Epi line, guided in a window floating over the top of the trace pane
    — the click starts the trace from the base end on its side: the base end
    + the clicked point, so AutoTrack can run at once (a click on a base end
    starts it there). The window goes once the trace has begun.
-The four points show as markers (base ends cyan, the limits orange) and drag
+The four points show as markers (base ends green, the limits orange) and drag
 while the trace has not begun. AutoTrack then never places a point outside
 the plane's limit on its side (core: s_limit), stops at the other base end
 and puts it as the trace's end.
@@ -278,10 +278,11 @@ class LVEpiTrackMixin:
                 pts_new.pop()
             pts_new.append(B.copy())
             why = t("心基部端に到達")
+        info = self._lv_at_diag_text(res, prm)
         if not pts_new:
             self._lv_at_fail(t(
                 "AutoTrack失敗：延ばせる点が見つかりませんでした（{why}）。",
-                why=why), t("延ばせる点が見つかりません"))
+                why=why) + info, t("延ばせる点が見つかりません"))
             return
         try:
             Pa = self._lv_active_apex()
@@ -304,7 +305,27 @@ class LVEpiTrackMixin:
         self._lv_at_note(t(
             "AutoTrack：{n} 点を追加しました（{why}）。続きは手で点を置くか、"
             "新しい 2 点からもう一度 AutoTrack を押してください。",
-            n=len(pts_new), why=why))
+            n=len(pts_new), why=why) + info)
+
+    def _lv_at_diag_text(self, res, prm) -> str:
+        """The numbers behind a run (user 2026-12-26: why it stopped was a
+        black box): what was learned, why the last step found nothing, the
+        settings — appended to the status-line note."""
+        def hu(x):
+            return "—" if x is None or not np.isfinite(x) else f"{x:.0f}"
+        s = " " + t("〔学習：内側 {a} HU・外側 {b} HU（差 {c}）", a=hu(res.hu_in),
+                    b=hu(res.hu_out), c=hu(res.contrast))
+        dg = res.diag
+        if dg:
+            s += t("／止まった所の候補 {n}：差が小さい {k1}・内側の値が違う {k2}"
+                   "・外側が明るい {k3}・範囲外 {k4}（候補の内側 {a} HU・"
+                   "外側 {b} HU）", n=dg["n"], k1=dg["contrast"],
+                   k2=dg["inside"], k3=dg["outside"], k4=dg["nan"],
+                   a=hu(dg.get("hu_in")), b=hu(dg.get("hu_out")))
+        s += t("／間隔 {sp} mm・内側補正 {iw} mm〕",
+               sp=f"{prm.spacing_mm:.0f}",
+               iw=self._lv_at_mm_text(prm.inward_mm))
+        return s
 
     @staticmethod
     def _lv_at_apex_snap(P, Pa, rng):
@@ -491,7 +512,9 @@ class LVEpiTrackMixin:
 
     # ------------- the start of a plane's trace: base ends, Epi範囲極限
     _LV_AT_REF_HIT_PX = 12.0
-    _LV_AT_REF_COLOR = {"base": "#00d0ff", "ext": "#ffa500"}
+    # base ends green (user 2026-12-26: cyan looked like the MV-AoV point;
+    # not red — the limits' orange is reddish already)
+    _LV_AT_REF_COLOR = {"base": "#40ff40", "ext": "#ffa500"}
 
     def _lv_at_refs(self) -> dict:
         """{plane index: {("base" | "ext", side): (along, radial)}} of the

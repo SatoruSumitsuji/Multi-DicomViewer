@@ -83,6 +83,10 @@ class EpiTrackResult:
     reason: str = ""      # weak / landmark / edge / axis / loop / length /
     #                       limit / seed_weak / seeds
     stop_idx: int = -1    # landmark: the index in *stops* run into
+    #: why the last step found nothing (weak): the candidates, how many
+    #: failed each test (first failed: nan / contrast / inside / outside)
+    #: and their inside / outside CT values (median) — user 2026-12-26
+    diag: dict | None = None
     hu_in: float = float("nan")
     hu_out: float = float("nan")
     contrast: float = float("nan")
@@ -237,6 +241,8 @@ def track_epi(vol, dims, apex, axis_dir, e_s, length_mm, seeds, stops=(),
             res.stop_idx = hit
             break
         best, best_sc = None, -np.inf
+        dg = {"n": 0, "nan": 0, "contrast": 0, "inside": 0, "outside": 0}
+        av, bv = [], []
         for th in np.linspace(-prm.arc_deg, prm.arc_deg, prm.arc_n):
             d = _rot(t, th)
             X = P + prm.step_mm * d
@@ -244,10 +250,20 @@ def track_epi(vol, dims, apex, axis_dir, e_s, length_mm, seeds, stops=(),
             o0 = pl.snap(pl.profile(X, n), prm.snap_mm)
             X = X + o0 * n
             a, b = pl.sides(pl.profile(X, n))
+            dg["n"] += 1
             if not (np.isfinite(a) and np.isfinite(b)):
+                dg["nan"] += 1
                 continue
-            if (a - b) < prm.keep_ratio * con or abs(a - hu_in) > in_tol \
-                    or b > hu_out + out_tol:
+            av.append(a)
+            bv.append(b)
+            if (a - b) < prm.keep_ratio * con:
+                dg["contrast"] += 1
+                continue
+            if abs(a - hu_in) > in_tol:
+                dg["inside"] += 1
+                continue
+            if b > hu_out + out_tol:
+                dg["outside"] += 1
                 continue
             sc = (-(abs(a - hu_in) + max(0.0, b - hu_out)) / con
                   - prm.turn_w * (th / prm.arc_deg) ** 2
@@ -256,6 +272,11 @@ def track_epi(vol, dims, apex, axis_dir, e_s, length_mm, seeds, stops=(),
                 best, best_sc = X, sc
         if best is None:
             reason = "weak"
+            dg["hu_in"] = float(np.median(av)) if av else float("nan")
+            dg["hu_out"] = float(np.median(bv)) if bv else float("nan")
+            dg["in_tol"], dg["out_tol"] = float(in_tol), float(out_tol)
+            dg["along"] = float(P[0])
+            res.diag = dg
             break
         sd = 1 if best[1] >= 0 else -1
         if sd in lim and abs(float(best[1])) > lim[sd]:
