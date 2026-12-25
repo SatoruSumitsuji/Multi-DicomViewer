@@ -95,6 +95,24 @@ check("core: a stop point ahead → landmark with its index",
       rb.reason == "landmark" and rb.stop_idx == len(st) - 1,
       (rb.reason, rb.stop_idx))
 
+# 0.5 mm to the brighter side (user 2026-12-25: they sat on the dark side)
+seeds = [epi_pt(1, 74.0), epi_pt(1, 64.0)]
+r0 = et.track_epi(vol, DIMS, APEX, AX, ES, L, seeds, stops=[APEX, MVP] + seeds,
+                  prm=et.EpiTrackParams(inward_mm=0.0))
+r5 = et.track_epi(vol, DIMS, APEX, AX, ES, L, seeds, stops=[APEX, MVP] + seeds)
+check("core: default inward_mm is 0.5", et.EpiTrackParams().inward_mm == 0.5)
+dd = [float(np.linalg.norm(np.asarray(a) - np.asarray(b)))
+      for a, b in zip(r0.points, r5.points)]
+inward = [rad(a) - rad(b) for a, b in zip(r0.points, r5.points)]
+check("core: each point 0.5 mm off the edge path, toward the LV (inside)",
+      len(r0.points) == len(r5.points) >= 4
+      and all(abs(x - 0.5) < 1e-6 for x in dd)
+      and all(x > 0.3 for x in inward), (np.round(dd, 3), np.round(inward, 2)))
+from multi_dicomviewer.core.lv_epi_autocontour import sample_hu  # noqa: E402
+h0 = float(np.mean(sample_hu(vol, DIMS, np.asarray(r0.points))))
+h5 = float(np.mean(sample_hu(vol, DIMS, np.asarray(r5.points))))
+check("core: … on higher CT values", h5 > h0, (h0, h5))
+
 # ---------------------------------------------------------------- viewers
 from PyQt6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 

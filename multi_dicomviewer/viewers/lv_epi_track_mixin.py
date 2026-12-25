@@ -44,6 +44,8 @@ from multi_dicomviewer.i18n import t
 
 #: ui_state key — the edit-point spacing (mm)
 _SPACING_KEY = "lv_epi_track_spacing_mm"
+#: ui_state key — the inward correction (mm)
+_INWARD_KEY = "lv_epi_track_inward_mm"
 #: Ctrl+Y entry of an edit (a run, a point moved, points deleted)
 _OP = "__lv_epi_track_op__"
 
@@ -51,7 +53,9 @@ _TIP = ("Epi の点を自動で延ばします（CPR の AutoTrack と同じ考�
         "Epi 線のない断面で、心筋の心基部端 2 点、Epi範囲極限（中心線から最も"
         "離れた点）2 点を置き、心基部端から Epi 線候補位置をクリックしてから押すと、"
         "最後の 2 点の向きに心外膜のエッジを追って点を加えます（既定 10 mm 間隔。"
-        "右クリックで 5 mm に変更）。点は Epi範囲極限より外側には置かれません。"
+        "右クリックで 5 mm に変更）。点はエッジから内側（CT 値の高い側）へ "
+        "0.5 mm 寄せて置きます（右クリックで 0〜1.0 mm に変更）。"
+        "点は Epi範囲極限より外側には置かれません。"
         "CT 値の差が小さくなった所（中隔・下壁など）、前方の円内に開始点・"
         "心尖部点・MV-AoV 点・置いた点がある所、断面の端で止まり、もう一方の"
         "心基部端に着くとそこが終点になります。続きは手で点を置くか、新しい 2 点から"
@@ -101,8 +105,23 @@ class LVEpiTrackMixin:
             v = et.SPACING_DEFAULT
         return v if v in et.SPACING_CHOICES else et.SPACING_DEFAULT
 
+    def _lv_at_inward(self) -> float:
+        from multi_dicomviewer.core import lv_epi_track as et
+        from multi_dicomviewer.core import settings
+        try:
+            v = float(settings.load_ui_state(_INWARD_KEY, et.INWARD_DEFAULT))
+        except (TypeError, ValueError):
+            v = et.INWARD_DEFAULT
+        return v if any(abs(v - c) < 1e-6 for c in et.INWARD_CHOICES) \
+            else et.INWARD_DEFAULT
+
+    @staticmethod
+    def _lv_at_mm_text(mm) -> str:
+        return "0" if abs(mm) < 1e-9 else f"{mm:.1f}"
+
     def _lv_at_menu(self, pos) -> None:
-        """Right-click on AutoTrack: the edit-point spacing (5 / 10 mm)."""
+        """Right-click on AutoTrack: the edit-point spacing (5 / 10 mm) and
+        the inward correction (0 – 1.0 mm, user 2026-12-25)."""
         from PyQt6.QtWidgets import QMenu
         from multi_dicomviewer.core import lv_epi_track as et
         from multi_dicomviewer.core import settings
@@ -117,6 +136,18 @@ class LVEpiTrackMixin:
             a.setChecked(abs(mm - cur) < 1e-6)
             a.triggered.connect(
                 lambda _c=False, v=mm: settings.save_ui_state(_SPACING_KEY,
+                                                              float(v)))
+        m.addSeparator()
+        cur = self._lv_at_inward()
+        for mm in et.INWARD_CHOICES:
+            a = m.addAction(t("内側への補正：{mm} mm",
+                              mm=self._lv_at_mm_text(mm)))
+            a.setCheckable(True)
+            a.setChecked(abs(mm - cur) < 1e-6)
+            a.setToolTip(t("AutoTrack の点を、エッジから内側（CT 値の高い側）へ"
+                           "この距離だけ寄せて置きます"))
+            a.triggered.connect(
+                lambda _c=False, v=mm: settings.save_ui_state(_INWARD_KEY,
                                                               float(v)))
         m.exec(b.mapToGlobal(pos))
 
@@ -171,8 +202,8 @@ class LVEpiTrackMixin:
         from multi_dicomviewer.core import lv_epi_track as et
         if not self._lv_at_ready():
             self._lv_at_fail(t(
-                "AutoTrack失敗：Epi の長軸トレース中に使います（SAX 表示・"
-                "テンプレート中は使えません）。"),
+                "AutoTrack失敗：Epi の長軸トレース中に使います（SAX 表示中は"
+                "使えません）。"),
                 t("Epi の長軸トレース中のみ使えます"))
             return
         lv = self._lv
@@ -218,7 +249,8 @@ class LVEpiTrackMixin:
                     stops.append(np.asarray(B, float))
                 if ("ext", side) in r:
                     s_limit[side] = float(r[("ext", side)][1])
-        prm = et.EpiTrackParams(spacing_mm=self._lv_at_spacing())
+        prm = et.EpiTrackParams(spacing_mm=self._lv_at_spacing(),
+                                inward_mm=self._lv_at_inward())
         try:
             res = et.track_epi(self._vol, self._dims, apex, ax.axis, e_s, L,
                                seeds, stops=stops, prm=prm,

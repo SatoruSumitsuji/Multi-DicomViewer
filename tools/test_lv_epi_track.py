@@ -270,9 +270,52 @@ def run(cls, tag):
     # 5 mm from the button's right-click menu
     MENUS.clear()
     b.customContextMenuRequested.emit(b.rect().center())
-    check(f"{tag}: right-click → the spacing menu (5 / 10 mm)",
+    check(f"{tag}: right-click → the spacing (5 / 10 mm), then the inward "
+          "correction (0 / 0.3 / 0.5 / 0.8 / 1.0 mm)",
           MENUS and MENUS[-1] == ["Edit-Point Spacing: 5 mm",
-                                  "Edit-Point Spacing: 10 mm"], MENUS)
+                                  "Edit-Point Spacing: 10 mm", "",
+                                  "Inward Correction: 0 mm",
+                                  "Inward Correction: 0.3 mm",
+                                  "Inward Correction: 0.5 mm",
+                                  "Inward Correction: 0.8 mm",
+                                  "Inward Correction: 1.0 mm"], MENUS)
+    from PyQt6.QtWidgets import QMenu as _QM
+    _keep = _QM.exec
+    _got = {}
+
+    def _pick(self, *a, **k):
+        acts = self.actions()
+        _got["chk"] = [x.text() for x in acts if x.isChecked()]
+        for x in acts:
+            if x.text() == "Inward Correction: 1.0 mm":
+                x.trigger()
+        return None
+    _QM.exec = _pick
+    b.customContextMenuRequested.emit(b.rect().center())
+    _QM.exec = _keep
+    check(f"{tag}: … 10 mm and 0.5 mm checked by default",
+          _got.get("chk") == ["Edit-Point Spacing: 10 mm",
+                              "Inward Correction: 0.5 mm"], _got)
+    check(f"{tag}: choosing 1.0 mm keeps it",
+          abs(v._lv_at_inward() - 1.0) < 1e-9
+          and settings.load_ui_state("lv_epi_track_inward_mm", None) == 1.0)
+    # the correction moves the run's points: 1.0 vs 0 mm → 1 mm apart
+    v._undo_last()
+    v._lv_epi_autotrack()
+    p10 = [np.asarray(P, float) for P in d["pts3d"][2:]]
+    settings.save_ui_state("lv_epi_track_inward_mm", 0.0)
+    v._undo_last()
+    v._lv_epi_autotrack()
+    p00 = [np.asarray(P, float) for P in d["pts3d"][2:]]
+    check(f"{tag}: inward 1.0 mm vs 0 mm → each point 1 mm to the inside",
+          len(p10) == len(p00) >= 4 and all(
+              abs(float(np.linalg.norm(a - c)) - 1.0) < 1e-6
+              and float(np.hypot(*(c - APEX)[:2])) > float(np.hypot(
+                  *(a - APEX)[:2])) for a, c in zip(p10, p00)),
+          (len(p10), len(p00)))
+    settings.save_ui_state("lv_epi_track_inward_mm", 0.5)
+    v._undo_last()
+    v._lv_epi_autotrack()
     settings.save_ui_state("lv_epi_track_spacing_mm", 5.0)
     v._undo_last()
     v._lv_epi_autotrack()

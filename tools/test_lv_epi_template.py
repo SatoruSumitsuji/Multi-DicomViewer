@@ -318,7 +318,11 @@ def run(cls, tag):
           and v._lv.get("pass") == "epi" and v._lv_mvaov_on())
     b = v._lv_tpl_btn
     v._lv_sync_buttons()
-    check(f"{tag}: 「テンプレート」 on the Epi row, enabled",
+    # (user 2026-12-25) hidden on the Epi row; the mode itself is kept and
+    # still tested here through the (hidden) button
+    check(f"{tag}: 「テンプレート」 hidden on the Epi row (kept built)",
+          b.isHidden())
+    check(f"{tag}: 「テンプレート」 (hidden) still enabled inside",
           b.isEnabled() and b.text() and b.isCheckable())
     ASK["log"].clear()
     b.click()

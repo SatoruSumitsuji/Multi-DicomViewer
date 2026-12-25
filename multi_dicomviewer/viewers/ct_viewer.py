@@ -5401,6 +5401,9 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, CPRMixin, ValveAutoMixin,
             r2t.addWidget(b)
         r2t.addWidget(self._lv_fit_mv_btn)
         self._lv_fit_mv_btn.setVisible(False)
+        # テンプレート hidden (user 2026-12-25: not on the Epi row any more;
+        # its code is kept — the sync code refers to the button)
+        self._lv_tpl_btn.setVisible(False)
         row2.addWidget(self._lv_grp_r2_trace)
 
         # Blood/Endo row 3 (guided order): Save, Load, Exit, All-Blood, LV-Blood,

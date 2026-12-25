@@ -29,7 +29,9 @@ on along the edge in the plane:
    not creep along the limit either ("limit").
 
 The edge is followed in fine steps (``step_mm``) but edit points are placed
-only every ``spacing_mm`` along it (user 2026-12-25: 10 mm by default, few
+only every ``spacing_mm`` along it, each ``inward_mm`` (0.5 mm) to the
+inside of the edge — the brighter side (user 2026-12-25: on the edge itself
+they sat toward the dark side) (user 2026-12-25: 10 mm by default, few
 points to correct; 5 mm optional). Pure numpy, both viewers; plane
 coordinates (along, s) with P = apex + along·axis + s·e_s.
 """
@@ -44,6 +46,10 @@ from multi_dicomviewer.core.lv_epi_autocontour import sample_hu
 #: the edit-point spacing choices (mm) and the default
 SPACING_CHOICES = (5.0, 10.0)
 SPACING_DEFAULT = 10.0
+#: the inward-correction choices (mm) and the default (user 2026-12-25: set
+#: from the AutoTrack button's right-click while it is being tried out)
+INWARD_CHOICES = (0.0, 0.3, 0.5, 0.8, 1.0)
+INWARD_DEFAULT = 0.5
 
 
 @dataclass
@@ -66,6 +72,7 @@ class EpiTrackParams:
     turn_w: float = 0.6           # score penalty for turning (at arc_deg)
     stop_r_mm: float | None = None  # stop circle (None = spacing_mm, ≥ 8)
     limit_tol_mm: float = 1.5     # Epi範囲極限: allowed past the limit
+    inward_mm: float = INWARD_DEFAULT  # edit points moved this far inside
     max_len_mm: float = 260.0
 
 
@@ -278,16 +285,25 @@ def track_epi(vol, dims, apex, axis_dir, e_s, length_mm, seeds, stops=(),
         seg = np.linalg.norm(np.diff(pa, axis=0), axis=1)
         cum = np.concatenate([[0.0], np.cumsum(seg)])
         out = []
+
+        def put(i, f):
+            # user 2026-12-25: the points sat on the dark side of the edge —
+            # each goes inward_mm to the inside (the higher CT values: the
+            # learned inside is the brighter side), across the path there
+            q = pa[i] + f * (pa[i + 1] - pa[i])
+            d = _unit(pa[i + 1] - pa[i])
+            if prm.inward_mm and float(np.linalg.norm(d)) > 0:
+                q = q + prm.inward_mm * nrm(d)
+            out.append(q)
         k = 1
         while k * prm.spacing_mm <= cum[-1] + 1e-9:
             s = k * prm.spacing_mm
             i = int(np.searchsorted(cum, s) - 1)
             i = max(0, min(i, len(pa) - 2))
-            f = (s - cum[i]) / max(seg[i], 1e-9)
-            out.append(pa[i] + f * (pa[i + 1] - pa[i]))
+            put(i, (s - cum[i]) / max(seg[i], 1e-9))
             k += 1
         last = (k - 1) * prm.spacing_mm
         if cum[-1] - last >= 0.4 * prm.spacing_mm:
-            out.append(pa[-1])
+            put(len(pa) - 2, 1.0)
         res.points = [pl.to3(q) for q in out]
     return res

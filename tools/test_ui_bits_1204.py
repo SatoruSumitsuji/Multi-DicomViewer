@@ -121,6 +121,9 @@ for nm, src in (("ct_viewer", VSRC), ("ct_viewer_pygfx", MSRC)):
     check(f"{nm}: Fit MV not in the row's list, hidden",
           "_lv_fit_mv_btn" not in names
           and "self._lv_fit_mv_btn.setVisible(False)" in src)
+    # (user 2026-12-25) テンプレート hidden — built, its code kept
+    check(f"{nm}: テンプレート hidden on the Epi row",
+          "self._lv_tpl_btn.setVisible(False)" in src)
 
 # ---- 4. 壁厚短軸 left of 壁厚3D ------------------------------------------------
 for nm, src in (("ct_viewer", VSRC), ("ct_viewer_pygfx", MSRC)):
