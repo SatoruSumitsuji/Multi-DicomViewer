@@ -110,10 +110,13 @@ for nm, src in (("ct_viewer", VSRC), ("ct_viewer_pygfx", MSRC)):
     names = re.findall(r"self\.(_lv_\w+_btn)", "self._lv_epi_draw_btn, "
                        + (m.group(1) if m else ""))
     # (2026-12-08: Copy Ref Epi Data sits with Load — Load / Copy Ref;
-    # 2026-12-23: テンプレート after Copy Ref — the other way to start an Epi)
-    check(f"{nm}: Epi row starts Draw, Save, Load, Copy Ref, テンプレート, Exit",
-          names[:6] == ["_lv_epi_draw_btn", "_lv_save_btn", "_lv_load_btn",
-                        "_lv_copyref_btn", "_lv_tpl_btn", "_lv_exit_btn"],
+    # 2026-12-23: テンプレート after Copy Ref — the other way to start an Epi;
+    # 2026-12-25: AutoTrack after テンプレート — extends the Epi trace)
+    check(f"{nm}: Epi row starts Draw, Save, Load, Copy Ref, テンプレート, "
+          f"AutoTrack, Exit",
+          names[:7] == ["_lv_epi_draw_btn", "_lv_save_btn", "_lv_load_btn",
+                        "_lv_copyref_btn", "_lv_tpl_btn", "_lv_at_btn",
+                        "_lv_exit_btn"],
           names)
     check(f"{nm}: Fit MV not in the row's list, hidden",
           "_lv_fit_mv_btn" not in names

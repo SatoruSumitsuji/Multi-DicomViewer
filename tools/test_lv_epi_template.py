@@ -617,7 +617,7 @@ for f in ("ct_viewer.py", "ct_viewer_pygfx.py"):
     s = (ROOT / "multi_dicomviewer" / "viewers" / f).read_text(
         encoding="utf-8").replace("\r\n", "\n")
     check(f"{f}: the mixin first, the button on the Epi row, plane hook",
-          "class CTViewer(LVEpiTemplateMixin, CPRMixin," in s
+          "class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, CPRMixin," in s
           and "self._lv_tpl_btn = self._lv_tpl_make_btn()" in s
           and "self._lv_copyref_btn, self._lv_tpl_btn," in s
           and "self._lv_tpl_plane_changed()" in s

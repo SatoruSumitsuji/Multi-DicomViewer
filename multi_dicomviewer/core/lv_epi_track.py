@@ -1,0 +1,274 @@
+"""Epi AutoTrack (user 2026-12-25) — extend the Epi trace of a long-axis plane
+along the epicardial edge, as the CPR AutoTrack extends a coronary line.
+
+The user clicks the first Epi points by hand (the myocardium start, the
+next one); AutoTrack learns the CT values across the edge between the last
+two points (inside = myocardium, outside = pericardial fat / lung) and walks
+on along the edge in the plane:
+
+1. Predict: the course = the direction of the last stretch.
+2. Search: candidate points on an arc of radius ``step_mm`` round the last
+   point (± ``arc_deg`` of the course). At each, the CT profile across the
+   edge (the plane normal to the candidate direction, inside toward the LV
+   centre) is read and the point is moved along it onto the edge (the
+   strongest rise outside → inside within ± ``snap_mm``). A candidate counts
+   while its inside / outside CT values stay like the learned ones (the
+   inside like the myocardium, the outside no brighter than learned, the
+   difference ≥ ``keep_ratio`` × the learned one); the best match (least
+   turn) is taken.
+3. Stop when no candidate counts (the difference faded: the inferior wall
+   against the liver, the septum against the bright right ventricle), when a
+   stop point (the myocardium start, the apex, the MV-AoV point, a point
+   already set) lies ahead within the circle of ``stop_r`` round the current
+   point, at the plane's ends (past the apex / the MV plane), before
+   crossing the long axis, or when the line turns back on itself.
+
+The edge is followed in fine steps (``step_mm``) but edit points are placed
+only every ``spacing_mm`` along it (user 2026-12-25: 10 mm by default, few
+points to correct; 5 mm optional). Pure numpy, both viewers; plane
+coordinates (along, s) with P = apex + along·axis + s·e_s.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from multi_dicomviewer.core.lv_epi_autocontour import sample_hu
+
+#: the edit-point spacing choices (mm) and the default
+SPACING_CHOICES = (5.0, 10.0)
+SPACING_DEFAULT = 10.0
+
+
+@dataclass
+class EpiTrackParams:
+    step_mm: float = 2.5          # the fine step along the edge
+    spacing_mm: float = SPACING_DEFAULT   # one edit point every …
+    arc_deg: float = 45.0         # search ± this round the course
+    arc_n: int = 19               # candidates on the arc
+    prof_mm: float = 4.0          # the profile across the edge: ± this
+    prof_step: float = 0.5
+    side_lo: float = 1.0          # inside / outside means from …
+    side_hi: float = 3.5          # … to this far from the edge
+    snap_mm: float = 1.5          # a candidate moves onto the edge within ±
+    seed_snap_mm: float = 3.0     # the clicked points: within ±
+    thick_mm: float = 1.0         # average ± this off the plane (noise)
+    min_contrast_hu: float = 60.0  # learned difference below → no tracking
+    keep_ratio: float = 0.5       # a candidate's difference ≥ this × learned
+    inner_tol_hu: float = 60.0    # inside within ± max(this, 0.45 × learned)
+    outer_tol_hu: float = 80.0    # outside ≤ learned + max(this, 0.5 × learned)
+    turn_w: float = 0.6           # score penalty for turning (at arc_deg)
+    stop_r_mm: float | None = None  # stop circle (None = spacing_mm, ≥ 8)
+    max_len_mm: float = 260.0
+
+
+@dataclass
+class EpiTrackResult:
+    points: list = field(default_factory=list)   # new edit points (3-D)
+    path: np.ndarray | None = None               # the fine path (3-D)
+    reason: str = ""      # weak / landmark / edge / axis / loop / length /
+    #                       seed_weak / seeds
+    hu_in: float = float("nan")
+    hu_out: float = float("nan")
+    contrast: float = float("nan")
+
+
+def _unit(v):
+    v = np.asarray(v, float)
+    n = float(np.linalg.norm(v))
+    return v / n if n > 1e-12 else v
+
+
+def _rot(v, deg):
+    a = np.radians(deg)
+    c, s = np.cos(a), np.sin(a)
+    return np.array([c * v[0] - s * v[1], s * v[0] + c * v[1]])
+
+
+class _Plane:
+    """(along, s) ↔ world on one long-axis plane, and its CT profiles."""
+
+    def __init__(self, vol, dims, apex, axis_dir, e_s, prm):
+        self.vol, self.dims, self.prm = vol, dims, prm
+        self.apex = np.asarray(apex, float).reshape(3)
+        self.ax = _unit(axis_dir)
+        es = np.asarray(e_s, float).reshape(3)
+        es = es - self.ax * float(es @ self.ax)
+        self.es = _unit(es)
+        self.pn = _unit(np.cross(self.ax, self.es))
+        self.offs = np.arange(-prm.prof_mm, prm.prof_mm + 1e-9, prm.prof_step)
+        self.th = (np.array([-prm.thick_mm, 0.0, prm.thick_mm])
+                   if prm.thick_mm > 0 else np.zeros(1))
+
+    def to2(self, P):
+        d = np.asarray(P, float).reshape(3) - self.apex
+        return np.array([float(d @ self.ax), float(d @ self.es)])
+
+    def to3(self, q):
+        return self.apex + q[0] * self.ax + q[1] * self.es
+
+    def profile(self, q, n):
+        """CT values at q + o·n (o = offs), averaged across the plane."""
+        pts2 = q[None, :] + self.offs[:, None] * n[None, :]
+        P = (self.apex[None, None, :]
+             + pts2[None, :, 0:1] * self.ax[None, None, :]
+             + pts2[None, :, 1:2] * self.es[None, None, :]
+             + self.th[:, None, None] * self.pn[None, None, :])
+        hu = sample_hu(self.vol, self.dims, P.reshape(-1, 3))
+        return hu.reshape(len(self.th), len(self.offs)).mean(axis=0)
+
+    def sides(self, prof, o0=0.0):
+        """(inside mean, outside mean) of a profile round edge offset o0."""
+        p = self.prm
+        o = self.offs - o0
+        ins = (o >= p.side_lo) & (o <= p.side_hi)
+        out = (o <= -p.side_lo) & (o >= -p.side_hi)
+        if not ins.any() or not out.any():
+            return float("nan"), float("nan")
+        return float(prof[ins].mean()), float(prof[out].mean())
+
+    def snap(self, prof, lim):
+        """The edge offset within ± lim: the strongest outside → inside rise
+        (mean of 1.5 mm inside minus 1.5 mm outside)."""
+        best, bo = -np.inf, 0.0
+        for o0 in self.offs[np.abs(self.offs) <= lim + 1e-9]:
+            o = self.offs - o0
+            a = prof[(o > 0) & (o <= 1.5)]
+            b = prof[(o < 0) & (o >= -1.5)]
+            if len(a) and len(b):
+                g = float(a.mean() - b.mean())
+                if g > best:
+                    best, bo = g, float(o0)
+        return bo
+
+
+def track_epi(vol, dims, apex, axis_dir, e_s, length_mm, seeds, stops=(),
+              prm: EpiTrackParams | None = None) -> EpiTrackResult:
+    """Extend the Epi trace *seeds* (its points in order, ≥ 2; world mm) on
+    the plane through the long axis (*apex*, *axis_dir*) and its meridian
+    direction *e_s*, *length_mm* = apex → MV-AoV point along the axis.
+    *stops*: points the track must not run into (within the stop circle,
+    ahead). → EpiTrackResult (its points exclude the seeds)."""
+    prm = prm or EpiTrackParams()
+    res = EpiTrackResult()
+    seeds = [np.asarray(s, float).reshape(3) for s in seeds]
+    if len(seeds) < 2 or vol is None:
+        res.reason = "seeds"
+        return res
+    pl = _Plane(vol, dims, apex, axis_dir, e_s, prm)
+    L = float(length_mm)
+    q1, q2 = pl.to2(seeds[-2]), pl.to2(seeds[-1])
+    t = _unit(q2 - q1)
+    if float(np.linalg.norm(q2 - q1)) < 1e-6:
+        res.reason = "seeds"
+        return res
+    centre = np.array([0.4 * L, 0.0])
+    sig = 1.0 if float(_rot(t, 90.0) @ (centre - q2)) >= 0 else -1.0
+
+    def nrm(d):
+        return sig * _rot(d, 90.0)
+
+    # learn: the CT values across the edge between the last two points
+    ins, outs = [], []
+    n0 = nrm(t)
+    for f in np.linspace(0.15, 0.85, 7):
+        q = q1 + f * (q2 - q1)
+        pr = pl.profile(q, n0)
+        o0 = pl.snap(pr, prm.seed_snap_mm)
+        a, b = pl.sides(pl.profile(q + o0 * n0, n0))
+        if np.isfinite(a) and np.isfinite(b):
+            ins.append(a)
+            outs.append(b)
+    if not ins:
+        res.reason = "seed_weak"
+        return res
+    hu_in, hu_out = float(np.median(ins)), float(np.median(outs))
+    con = hu_in - hu_out
+    res.hu_in, res.hu_out, res.contrast = hu_in, hu_out, con
+    if con < prm.min_contrast_hu:
+        res.reason = "seed_weak"
+        return res
+    in_tol = max(prm.inner_tol_hu, 0.45 * con)
+    out_tol = max(prm.outer_tol_hu, 0.5 * con)
+    stop_r = (prm.stop_r_mm if prm.stop_r_mm
+              else max(prm.spacing_mm, 8.0))
+    st2 = [pl.to2(s) for s in stops]
+    side0 = np.sign(q2[1]) or np.sign(q1[1]) or 1.0
+
+    # start on the edge at the last point
+    pr = pl.profile(q2, nrm(t))
+    P = q2 + pl.snap(pr, prm.snap_mm) * nrm(t)
+    path = [q2.copy(), P.copy()] if np.linalg.norm(P - q2) > 1e-6 else [P]
+    total = 0.0
+    reason = "length"
+    while total < prm.max_len_mm:
+        # a stop point ahead within the circle → no further this way
+        hit = False
+        for S in st2:
+            v = S - P
+            dv = float(np.linalg.norm(v))
+            if dv <= stop_r and dv > 1e-6 and float(v @ t) > 0.2 * dv:
+                hit = True
+                break
+        if hit:
+            reason = "landmark"
+            break
+        best, best_sc = None, -np.inf
+        for th in np.linspace(-prm.arc_deg, prm.arc_deg, prm.arc_n):
+            d = _rot(t, th)
+            X = P + prm.step_mm * d
+            n = nrm(d)
+            o0 = pl.snap(pl.profile(X, n), prm.snap_mm)
+            X = X + o0 * n
+            a, b = pl.sides(pl.profile(X, n))
+            if not (np.isfinite(a) and np.isfinite(b)):
+                continue
+            if (a - b) < prm.keep_ratio * con or abs(a - hu_in) > in_tol \
+                    or b > hu_out + out_tol:
+                continue
+            sc = (-(abs(a - hu_in) + max(0.0, b - hu_out)) / con
+                  - prm.turn_w * (th / prm.arc_deg) ** 2
+                  + 0.3 * min(1.0, (a - b) / con))
+            if sc > best_sc:
+                best, best_sc = X, sc
+        if best is None:
+            reason = "weak"
+            break
+        if not (0.0 < best[0] < L):
+            reason = "edge"
+            break
+        if best[1] * side0 <= 0.5:
+            reason = "axis"
+            break
+        if len(path) > 4 and min(float(np.linalg.norm(best - q))
+                                 for q in path[:-4]) < 0.8 * prm.step_mm:
+            reason = "loop"
+            break
+        total += float(np.linalg.norm(best - P))
+        path.append(best.copy())
+        back = path[-3] if len(path) >= 3 else path[0]
+        t_new = _unit(best - back)
+        t = t_new if float(np.linalg.norm(t_new)) > 0 else t
+        P = best
+    res.reason = reason
+    pa = np.asarray(path, float)
+    res.path = np.array([pl.to3(q) for q in pa])
+    # edit points every spacing along the path (from the last seed)
+    if len(pa) >= 2:
+        seg = np.linalg.norm(np.diff(pa, axis=0), axis=1)
+        cum = np.concatenate([[0.0], np.cumsum(seg)])
+        out = []
+        k = 1
+        while k * prm.spacing_mm <= cum[-1] + 1e-9:
+            s = k * prm.spacing_mm
+            i = int(np.searchsorted(cum, s) - 1)
+            i = max(0, min(i, len(pa) - 2))
+            f = (s - cum[i]) / max(seg[i], 1e-9)
+            out.append(pa[i] + f * (pa[i + 1] - pa[i]))
+            k += 1
+        last = (k - 1) * prm.spacing_mm
+        if cum[-1] - last >= 0.4 * prm.spacing_mm:
+            out.append(pa[-1])
+        res.points = [pl.to3(q) for q in out]
+    return res

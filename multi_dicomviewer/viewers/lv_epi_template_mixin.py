@@ -132,6 +132,12 @@ class LVEpiTemplateMixin:
         return b
 
     def _lv_tpl_sync_btn(self) -> None:
+        at = getattr(self, "_lv_at_sync_btn", None)     # Epi AutoTrack too
+        if at is not None:
+            try:
+                at()
+            except Exception:                            # noqa: BLE001
+                pass
         b = getattr(self, "_lv_tpl_btn", None)
         if b is None:
             return
