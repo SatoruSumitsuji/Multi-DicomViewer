@@ -2759,5 +2759,11 @@
   "テンプレート：全 {n} 断面に Epi 候補線があります。修正が済んだら SAX に進んでください。": "模板：全部 {n} 个断面都已有 Epi 候选线。修正完成后请进入 SAX。",
   "テンプレート：断面 {i}/{n} — 候補線を修正します（必要な所をクリックで点を追加、点はドラッグ）。▶ か F で次の断面へ。": "模板：断面 {i}/{n} — 修正候选线（在需要处点击添加点，拖动点）。按 ▶ 或 F 进入下一个断面。",
   "テンプレート：断面 {i}/{n} — 左右の点がそろいました。「テンプレート」を押すと候補線を作ります（点はドラッグで調整）。": "模板：断面 {i}/{n} — 左右两点已设好。按“模板”生成候选线（可拖动点调整）。",
-  "テンプレート：断面 {i}/{n} — 左右それぞれ、中心線から最も離れた Epi の点をクリックし、「テンプレート」で候補線を作ります。": "模板：断面 {i}/{n} — 分别点击左右两侧离中心线最远的 Epi 点，然后按“模板”生成候选线。"
+  "テンプレート：断面 {i}/{n} — 左右それぞれ、中心線から最も離れた Epi の点をクリックし、「テンプレート」で候補線を作ります。": "模板：断面 {i}/{n} — 分别点击左右两侧离中心线最远的 Epi 点，然后按“模板”生成候选线。",
+  "Points": "点",
+  "Frame info left below each image": "每幅图像左下方的帧信息",
+  "Angle info right below each image": "每幅图像右下方的角度信息",
+  "The 3-D CT of this long axis is no longer open, so it cannot be rotated.": "此长轴的三维CT已不再打开，因此无法旋转。",
+  "Drag to tilt the CT long-axis plane in 3-D (as the CT viewer's Rotate), about the point the CT short axis shows. Works while the 3-D CT is open in the main window.": "拖动以三维倾斜CT长轴平面（与CT查看器的 Rotate 相同），中心为CT短轴显示的点。在主窗口中打开三维CT期间可用。",
+  "Drag the two ▼ to set the part the MP4 export writes (both ends = every frame).": "拖动两个▼设置MP4导出的范围（两端＝全部帧）。"
 }

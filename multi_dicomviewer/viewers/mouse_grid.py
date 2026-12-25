@@ -262,6 +262,9 @@ class MouseGrid:
         c._free_rot = (round(self._rot_raw / 15.0) * 15.0) % 360.0 \
             if _shift_held() else self._rot_raw
         c.update()
+        sig = getattr(c, "free_rotation_changed", None)
+        if sig is not None:
+            sig.emit(float(c._free_rot))
 
     def double_click(self, sx, sy) -> bool:
         """Left double-click on a transform cell resets it to its initial state:

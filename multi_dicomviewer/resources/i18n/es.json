@@ -2759,5 +2759,11 @@
   "テンプレート：全 {n} 断面に Epi 候補線があります。修正が済んだら SAX に進んでください。": "Plantilla: los {n} planos tienen línea Epi candidata. Cuando termine las correcciones, pase a SAX.",
   "テンプレート：断面 {i}/{n} — 候補線を修正します（必要な所をクリックで点を追加、点はドラッグ）。▶ か F で次の断面へ。": "Plantilla: plano {i}/{n} — corrija la línea candidata (clic donde haga falta para añadir un punto; arrastre un punto). ▶ o F para el plano siguiente.",
   "テンプレート：断面 {i}/{n} — 左右の点がそろいました。「テンプレート」を押すと候補線を作ります（点はドラッグで調整）。": "Plantilla: plano {i}/{n} — los dos puntos están puestos. Pulse «Plantilla» para crear la línea candidata (arrastre un punto para ajustarlo).",
-  "テンプレート：断面 {i}/{n} — 左右それぞれ、中心線から最も離れた Epi の点をクリックし、「テンプレート」で候補線を作ります。": "Plantilla: plano {i}/{n} — haga clic en el punto Epi más alejado de la línea central a la izquierda y a la derecha, y pulse «Plantilla» para la línea candidata."
+  "テンプレート：断面 {i}/{n} — 左右それぞれ、中心線から最も離れた Epi の点をクリックし、「テンプレート」で候補線を作ります。": "Plantilla: plano {i}/{n} — haga clic en el punto Epi más alejado de la línea central a la izquierda y a la derecha, y pulse «Plantilla» para la línea candidata.",
+  "Points": "Puntos",
+  "Frame info left below each image": "Información de fotograma abajo a la izquierda de cada imagen",
+  "Angle info right below each image": "Información de ángulo abajo a la derecha de cada imagen",
+  "The 3-D CT of this long axis is no longer open, so it cannot be rotated.": "El TC 3D de este eje largo ya no está abierto, así que no se puede rotar.",
+  "Drag to tilt the CT long-axis plane in 3-D (as the CT viewer's Rotate), about the point the CT short axis shows. Works while the 3-D CT is open in the main window.": "Arrastre para inclinar en 3D el plano del eje largo del TC (como Rotate del visor de TC), alrededor del punto que muestra el eje corto. Funciona mientras el TC 3D esté abierto en la ventana principal.",
+  "Drag the two ▼ to set the part the MP4 export writes (both ends = every frame).": "Arrastre los dos ▼ para fijar la parte que escribe la exportación MP4 (ambos extremos = todos los fotogramas)."
 }

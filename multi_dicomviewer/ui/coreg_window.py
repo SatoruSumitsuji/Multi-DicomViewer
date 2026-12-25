@@ -32,7 +32,7 @@ import os
 import zlib
 
 import numpy as np
-from PyQt6.QtCore import Qt, QRectF
+from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QImage, QKeySequence, QPainter, QShortcut
 from PyQt6.QtWidgets import (
     QApplication,
@@ -52,7 +52,10 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QRadioButton,
     QScrollArea,
+    QSizePolicy,
     QSlider,
+    QStyle,
+    QStyleOptionSlider,
     QVBoxLayout,
     QWidget,
 )
@@ -88,6 +91,144 @@ def _unpack_arr(d) -> np.ndarray:
 
 def _uid_base(uid: str) -> str:
     return str(uid or "").split("#", 1)[0]
+
+
+_ROT3D_TIP = ("Drag to tilt the CT long-axis plane in 3-D (as the CT "
+              "viewer's Rotate), about the point the CT short axis shows. "
+              "Works while the 3-D CT is open in the main window.")
+_MARKS_TIP = ("Drag the two ▼ to set the part the MP4 export writes "
+              "(both ends = every frame).")
+
+
+class _MarkSlider(QSlider):
+    """The Long-Axis Sync bar with two ▼ marks over it (user 2026-12-25):
+    the part of the timeline Export MP4 writes. The marks drag on the top
+    edge; elsewhere the bar works as before. Values are slider values."""
+
+    marks_changed = pyqtSignal()
+    _TRI = 6          # half width of a ▼ (px)
+
+    def __init__(self, parent=None):
+        super().__init__(Qt.Orientation.Horizontal, parent)
+        self._marks = [0, 0]
+        self._mdrag = -1
+        self.setMinimumHeight(30)
+
+    def marks(self):
+        return tuple(self._marks)
+
+    def set_marks(self, lo, hi) -> None:
+        lo = max(self.minimum(), min(int(lo), self.maximum()))
+        hi = max(self.minimum(), min(int(hi), self.maximum()))
+        self._marks = [min(lo, hi), max(lo, hi)]
+        self.update()
+
+    def _geom(self):
+        opt = QStyleOptionSlider()
+        self.initStyleOption(opt)
+        st = self.style()
+        gr = st.subControlRect(QStyle.ComplexControl.CC_Slider, opt,
+                               QStyle.SubControl.SC_SliderGroove, self)
+        hd = st.subControlRect(QStyle.ComplexControl.CC_Slider, opt,
+                               QStyle.SubControl.SC_SliderHandle, self)
+        x0 = gr.x() + hd.width() / 2.0
+        span = max(1, gr.width() - hd.width())
+        return x0, span
+
+    def mark_x(self, v) -> float:
+        x0, span = self._geom()
+        return x0 + QStyle.sliderPositionFromValue(
+            self.minimum(), self.maximum(), int(v), span)
+
+    def _value_at(self, x) -> int:
+        x0, span = self._geom()
+        return QStyle.sliderValueFromPosition(
+            self.minimum(), self.maximum(), int(round(x - x0)), span)
+
+    def paintEvent(self, e) -> None:
+        super().paintEvent(e)
+        if not self.isEnabled():
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QColor(90, 40, 0))
+        p.setBrush(QColor(230, 120, 0))
+        a = self._TRI
+        for v in self._marks:
+            x = self.mark_x(v)
+            p.drawPolygon(QPointF(x - a, 1.0), QPointF(x + a, 1.0),
+                          QPointF(x, 1.0 + a * 1.6))
+        p.end()
+
+    def _hit_mark(self, x, y) -> int:
+        if y > self._TRI * 2.2:
+            return -1
+        best, bd = -1, self._TRI + 3.0
+        for i, v in enumerate(self._marks):
+            d = abs(self.mark_x(v) - x)
+            if d <= bd:
+                best, bd = i, d
+        return best
+
+    def mousePressEvent(self, e) -> None:
+        if e.button() == Qt.MouseButton.LeftButton and self.isEnabled():
+            pos = e.position()
+            i = self._hit_mark(pos.x(), pos.y())
+            if i >= 0:
+                self._mdrag = i
+                e.accept()
+                return
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e) -> None:
+        if self._mdrag >= 0:
+            v = self._value_at(e.position().x())
+            v = max(self.minimum(), min(v, self.maximum()))
+            if self._mdrag == 0:
+                self._marks[0] = min(v, self._marks[1])
+            else:
+                self._marks[1] = max(v, self._marks[0])
+            self.update()
+            self.marks_changed.emit()
+            e.accept()
+            return
+        super().mouseMoveEvent(e)
+
+    def mouseReleaseEvent(self, e) -> None:
+        if self._mdrag >= 0:
+            self._mdrag = -1
+            e.accept()
+            return
+        super().mouseReleaseEvent(e)
+
+
+class _InfoLabel(QLabel):
+    """A MultiReg point's frame / angle line (user 2026-12-25): under its
+    buttons, from the panel's left edge; when the one-line text does not fit
+    its width it shows *rows* (one line per row of images) instead."""
+
+    def __init__(self, one: str, rows: str, extra: str = "", parent=None):
+        super().__init__(parent)
+        self._one, self._rows, self._extra = one, rows, extra
+        self.setStyleSheet("QLabel { color:black; }")
+        self.setSizePolicy(QSizePolicy.Policy.Ignored,
+                           QSizePolicy.Policy.Preferred)
+        self._pick(10 ** 6)
+
+    def texts(self):
+        return self._one, self._rows
+
+    def _pick(self, width: int) -> None:
+        fits = self.fontMetrics().horizontalAdvance(self._one) <= width - 4
+        s = self._one if fits else self._rows
+        if self._extra:
+            s = s + "\n" + self._extra
+        if s != self.text():
+            self.setText(s)
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        self._pick(self.width())
 
 
 def _grid_dims(n: int) -> int:
@@ -158,9 +299,16 @@ class _CoregPane:
         self.slider.sliderPressed.connect(self._on_slider_pressed)
         self.lbl = QLabel("—")
         self.lbl.setMinimumWidth(90)
+        # the display angle right of "F n / N" (user 2026-12-25)
+        self.ang_lbl = QLabel("")
+        self.ang_lbl.setMinimumWidth(40)
         srow.addWidget(self.slider, 1)
         srow.addWidget(self.lbl)
+        srow.addWidget(self.ang_lbl)
         col.addLayout(srow)
+        #: CT long axis: the CprGuideRotator that cuts it again tilted in 3-D
+        #: (Rotate, user 2026-12-25), or None
+        self._rotator = None
 
         # IVUS-only row: Master radio + a placement "include" checkbox.
         self.nav = QHBoxLayout()
@@ -225,11 +373,30 @@ class _CoregPane:
         self.nav.addWidget(self.reverse_btn)
         self.nav.addWidget(self.zoom_btn)
         self.nav.addWidget(self.move_btn)
+        # Rotate (CT long axis, user 2026-12-25): a drag tilts the plane in
+        # 3-D about the CT short-axis point — not the Spin of a plain drag
+        self.rot3d_btn = QPushButton(t("Rotate"))
+        self.rot3d_btn.setCheckable(True)
+        self.rot3d_btn.setToolTip(t(_ROT3D_TIP))
+        self.rot3d_btn.setVisible(False)
+        self.rot3d_btn.clicked.connect(
+            lambda: self.owner._set_pane_rot3d(self.index,
+                                               self.rot3d_btn.isChecked()))
         self.nav.addWidget(self.wl_btn)
         self.nav.addWidget(self.excl_btn)
+        self.nav.addWidget(self.rot3d_btn)
         self.nav.addStretch(1)
         col.addLayout(self.nav)
         self.canvas.wl_dragged.connect(self._on_wl_drag)
+        self.canvas.free_rotation_changed.connect(self.refresh_angle)
+
+    def refresh_angle(self, *_a) -> None:
+        """The angle right of the frame label: the display rotation."""
+        if self.total <= 0:
+            self.ang_lbl.setText("")
+            return
+        self.ang_lbl.setText(
+            f"{int(round(self.canvas.free_rotation())) % 360}°")
 
     def retranslate_ui(self) -> None:
         """Re-apply this pane's persistent strings on a live language change."""
@@ -246,6 +413,8 @@ class _CoregPane:
         self.move_btn.setText(t("Move"))
         self.move_btn.setToolTip(t("ドラッグで画像を移動します"))
         self.wl_btn.setText(t("WL"))
+        self.rot3d_btn.setText(t("Rotate"))
+        self.rot3d_btn.setToolTip(t(_ROT3D_TIP))
         self.wl_btn.setToolTip(t("Drag to change window/level (W)"))
 
     @staticmethod
@@ -293,6 +462,7 @@ class _CoregPane:
             self.title.setText("—")
             self.slider.setEnabled(False)
             self.lbl.setText("—")
+            self.ang_lbl.setText("")
             self.canvas.set_frame(np.zeros((8, 8), np.uint8))
             return
         loaded = dicom_io.load_xa(series)
@@ -383,6 +553,9 @@ class _CoregPane:
         self.canvas.set_free_rotation_enabled(True)
         self.canvas.set_rotate_overlays(True)
         self.title.setText(spec.get("label", "CT long-axis"))
+        rot = spec.get("rotator")
+        self._rotator = rot if (rot is not None and rot.alive()) else None
+        self.rot3d_btn.setVisible(self._rotator is not None)
         self.cur = 0
         self.slider.blockSignals(True)
         self.slider.setEnabled(False)
@@ -456,6 +629,7 @@ class _CoregPane:
         self.slider.setValue(idx)
         self.slider.blockSignals(False)
         self.lbl.setText(f"F {idx + 1} / {self.total}")
+        self.refresh_angle()
 
     # ---- events ----
     def _on_slider(self, value: int) -> None:
@@ -518,7 +692,7 @@ class CoregWindow(QMainWindow):
     #: Marker-style toggles: (state key, English label, default on).
     _MARKER_LABELS = (
         ("guide", "Guide line", True),
-        ("point", "Point", True),
+        ("point", "Points", True),
         ("cutline", "Cut line", False),
         ("arrow", "Direction arrow", False),
     )
@@ -554,6 +728,15 @@ class CoregWindow(QMainWindow):
         #: panes whose Zoom is on (user 2026-12-23: per pane; a zoom drag on
         #: one zooms all of them by the same factor)
         self._zoom_panes: set = set()
+        #: CT long-axis panes whose Rotate is on (a drag tilts the plane in
+        #: 3-D, user 2026-12-25); _rot3d_due = panes waiting for a coarse cut
+        self._rot3d_panes: set = set()
+        self._rot3d_due: set = set()
+        #: Export MP4's part of the Long-Axis Sync timeline (user 2026-12-25):
+        #: (lo, hi) in the master's frame axis; None = that end of the bar.
+        #: A new MultiReg window starts with both at the ends.
+        self._mp4_glo = None
+        self._mp4_ghi = None
         #: Undo / Redo (user 2026-12-23): snapshots of the MultiReg state (the
         #: points, the guides, each pane's rotation / zoom / pan / WL /
         #: reverse) — _undo_snapshot. _undo_armed = the state at the last
@@ -617,6 +800,8 @@ class CoregWindow(QMainWindow):
             if mode in ("move", "wl"):
                 self._zoom_panes = set()
             self._drag_mode = mode
+        if mode != "rotate":
+            self._rot3d_panes = set()
         self._apply_drag_modes()
 
     def _set_pane_zoom(self, idx: int, on: bool) -> None:
@@ -624,10 +809,35 @@ class CoregWindow(QMainWindow):
         leaves Move / WL (they are all-pane modes)."""
         if on:
             self._zoom_panes.add(int(idx))
+            self._rot3d_panes.discard(int(idx))
             if self._drag_mode in ("move", "wl"):
                 self._drag_mode = "rotate"
         else:
             self._zoom_panes.discard(int(idx))
+        self._apply_drag_modes()
+
+    def _set_pane_rot3d(self, idx: int, on: bool) -> None:
+        """Rotate on / off on CT long-axis pane *idx* (user 2026-12-25). On
+        leaves that pane's Zoom and the all-pane Move / WL."""
+        p = self.panes[idx] if 0 <= idx < len(self.panes) else None
+        if p is None:
+            return
+        if on and (p._rotator is None or not p._rotator.alive()):
+            p._rotator = None
+            p.rot3d_btn.setVisible(False)
+            self._rot3d_panes.discard(int(idx))
+            self._status.setText(t(
+                "The 3-D CT of this long axis is no longer open, so it "
+                "cannot be rotated."))
+            self._apply_drag_modes()
+            return
+        if on:
+            self._rot3d_panes.add(int(idx))
+            self._zoom_panes.discard(int(idx))
+            if self._drag_mode in ("move", "wl"):
+                self._drag_mode = "rotate"
+        else:
+            self._rot3d_panes.discard(int(idx))
         self._apply_drag_modes()
 
     def _apply_drag_modes(self) -> None:
@@ -635,10 +845,13 @@ class CoregWindow(QMainWindow):
         mode) and its Zoom / Move / WL buttons."""
         for p in self.panes:
             z = p.index in self._zoom_panes
-            p.canvas.set_drag_mode("zoom" if z else self._drag_mode)
+            r3 = not z and p.index in self._rot3d_panes
+            p.canvas.set_drag_mode("zoom" if z else
+                                   "rot3d" if r3 else self._drag_mode)
             p.zoom_btn.setChecked(z)
             p.move_btn.setChecked(not z and self._drag_mode == "move")
             p.wl_btn.setChecked(not z and self._drag_mode == "wl")
+            p.rot3d_btn.setChecked(r3)
 
     def _toggle_drag_mode(self, mode: str) -> None:
         """Z / W: toggle into *mode*, or back to rotate if already in it
@@ -684,6 +897,67 @@ class CoregWindow(QMainWindow):
         btn = self.panes[idx].zoom_btn
         m.exec(btn.mapToGlobal(pos))
 
+    #: the coarse cut while dragging Rotate: about this many px wide
+    _ROT3D_COARSE_PX = 200
+
+    def _on_rot3d_drag(self, idx: int, dx: float, dy: float) -> None:
+        """A Rotate drag step on CT long-axis pane *idx* (user 2026-12-25):
+        the plane tilts in 3-D about the point its CT short axis shows (the
+        drag read in the image's own axes — the pane may be spun) and is cut
+        again, coarse while dragging (_on_rot3d_done cuts it fine)."""
+        p = self.panes[idx] if 0 <= idx < len(self.panes) else None
+        if p is None or p._rotator is None:
+            return
+        if not p._rotator.alive():
+            self._set_pane_rot3d(idx, True)          # → the note, Rotate off
+            return
+        self._undo_mark()
+        a = math.radians(p.canvas.free_rotation())
+        ca, sa = math.cos(a), math.sin(a)
+        xi, yi = dx * ca + dy * sa, -dx * sa + dy * ca
+        p._rotator.turn(xi, yi, self._linked_index(p))
+        if not self._rot3d_due:
+            QTimer.singleShot(0, self._rot3d_flush)
+        self._rot3d_due.add(idx)
+
+    def _rot3d_flush(self) -> None:
+        due, self._rot3d_due = self._rot3d_due, set()
+        for idx in due:
+            if 0 <= idx < len(self.panes):
+                self._rot3d_render(self.panes[idx], full=False)
+
+    def _on_rot3d_done(self, idx: int) -> None:
+        self._rot3d_due.discard(idx)
+        if 0 <= idx < len(self.panes):
+            self._rot3d_render(self.panes[idx], full=True)
+
+    def _rot3d_render(self, p, full: bool) -> None:
+        """Cut CT long-axis pane *p* again from its rotator (*full* = the
+        export / saved resolution, else coarse) and show it with its guide."""
+        rot = p._rotator
+        if rot is None:
+            return
+        k = 1 if full else max(1, int(round(rot.W / self._ROT3D_COARSE_PX)))
+        r = rot.render(k)
+        if r is None:
+            return
+        img = np.asarray(r["image"])
+        p.is_color = bool(r["color"])
+        p._stack = (img.astype(np.uint8) if p.is_color
+                    else img.astype(np.float32))[None]
+        p.canvas.spacing_mm = r["spacing_mm"]
+        curve = [tuple(map(float, q)) for q in r["curve"]]
+        g = self._guides.setdefault(p.index, {"vertices": [], "frame": 0,
+                                              "auto": True})
+        g["curve"] = curve
+        p.canvas.set_coreg_guide([], curve)
+        p.show_frame(0)
+        if full and p._guide_spec is not None:
+            p._guide_spec.update({"image": r["image"], "curve": curve,
+                                  "color": p.is_color,
+                                  "spacing_mm": r["spacing_mm"]})
+        self._drive_linked()
+
     def _on_drag_zoomed(self, idx: int, factor: float) -> None:
         """A zoom drag on pane *idx*: every other Zoom-on pane zooms by the
         same factor, about its centre (user 2026-12-23, as Shift+Zoom)."""
@@ -712,7 +986,9 @@ class CoregWindow(QMainWindow):
                        "zoom": float(p.canvas._zoom),
                        "pan": list(p.canvas._pan),
                        "win": float(p.window), "lev": float(p.level),
-                       "rev": bool(p._reversed)} for p in self.panes],
+                       "rev": bool(p._reversed),
+                       "r3": (p._rotator.state() if p._rotator is not None
+                              else None)} for p in self.panes],
         }
 
     def _undo_push(self, snap=None) -> None:
@@ -787,6 +1063,13 @@ class CoregWindow(QMainWindow):
             self._selected_lm = (s["sel"] if -1 <= s["sel"]
                                  < len(self._landmarks) else -1)
             self._renaming = -1
+            for p, ps in zip(self.panes, s.get("panes", [])):
+                r3 = ps.get("r3")
+                if r3 is not None and p._rotator is not None:
+                    cur = p._rotator.state()
+                    if any(not np.allclose(a, b) for a, b in zip(cur, r3)):
+                        p._rotator.set_state(r3)
+                        self._rot3d_render(p, full=True)
             for p, ps in zip(self.panes, s.get("panes", [])):
                 c = p.canvas
                 c.set_free_rotation(ps["rot"])
@@ -1026,8 +1309,10 @@ class CoregWindow(QMainWindow):
         row = QHBoxLayout(w)
         row.setContentsMargins(6, 0, 6, 2)
         self._global_lbl = QLabel(t("Long-axis sync"))
-        self._global_slider = QSlider(Qt.Orientation.Horizontal)
+        self._global_slider = _MarkSlider()
+        self._global_slider.setToolTip(t(_MARKS_TIP))
         self._global_slider.valueChanged.connect(self._on_global_seek)
+        self._global_slider.marks_changed.connect(self._on_marks_changed)
         self._global_flip_btn = QPushButton("⇄")
         self._global_flip_btn.setFixedWidth(32)
         self._global_flip_btn.setCheckable(True)
@@ -1091,6 +1376,38 @@ class CoregWindow(QMainWindow):
             0, max(1, self._global_gmax - self._global_gmin))
         self._global_slider.setValue(self._g_to_slider(self.panes[R].cur))
         self._global_slider.blockSignals(False)
+        self._place_marks()
+
+    # ---- Export MP4's part of the timeline (the two ▼, user 2026-12-25)
+    def _mp4_g_range(self):
+        """(lo, hi) of the ▼ marks in the master's frame axis, each end
+        clamped into the bar (None marks = the bar's ends)."""
+        lo = self._global_gmin if self._mp4_glo is None else self._mp4_glo
+        hi = self._global_gmax if self._mp4_ghi is None else self._mp4_ghi
+        lo = max(self._global_gmin, min(lo, self._global_gmax))
+        hi = max(self._global_gmin, min(hi, self._global_gmax))
+        return min(lo, hi), max(lo, hi)
+
+    def _place_marks(self) -> None:
+        lo, hi = self._mp4_g_range()
+        self._global_slider.set_marks(self._g_to_slider(lo),
+                                      self._g_to_slider(hi))
+
+    def _on_marks_changed(self) -> None:
+        a, b = (self._slider_to_g(s) for s in self._global_slider.marks())
+        lo, hi = min(a, b), max(a, b)
+        self._mp4_glo = None if lo <= self._global_gmin else int(lo)
+        self._mp4_ghi = None if hi >= self._global_gmax else int(hi)
+
+    def _mp4_part(self):
+        """The (lo, hi) part Export MP4 writes, in the master's frame axis,
+        or None = every master frame (the ▼ at both ends, or no bar)."""
+        sl = getattr(self, "_global_slider", None)
+        if (sl is None or not sl.isEnabled()
+                or not self._global_row.isVisibleTo(self)
+                or (self._mp4_glo is None and self._mp4_ghi is None)):
+            return None
+        return self._mp4_g_range()
 
     def _reflect_global(self):
         """Move the global handle to reflect the master's current frame."""
@@ -1104,6 +1421,8 @@ class CoregWindow(QMainWindow):
     def _on_global_flip(self, checked):
         self._global_flipped = bool(checked)
         self._reflect_global()
+        if self._global_slider.isEnabled():
+            self._place_marks()
 
     def _on_global_seek(self, s):
         """Drive every IVUS from the unified timeline: the master clamps to its
@@ -1114,7 +1433,13 @@ class CoregWindow(QMainWindow):
         R = self._active_ivus
         if R < 0:
             return
-        g = self._slider_to_g(s)
+        self._drive_global(self._slider_to_g(s))
+
+    def _drive_global(self, g) -> None:
+        """Every IVUS + marker at unified position *g* (master frame axis)."""
+        R = self._active_ivus
+        if R < 0:
+            return
         self._syncing = True
         try:
             self.panes[R].show_frame(int(round(g)))     # clamps to master range
@@ -1210,6 +1535,10 @@ class CoregWindow(QMainWindow):
         c.coreg_slider_moved.connect(self._undo_mark)
         c.drag_zoomed.connect(
             lambda f, pi=pane.index: self._on_drag_zoomed(pi, f))
+        c.rot3d_dragged.connect(
+            lambda dx, dy, pi=pane.index: self._on_rot3d_drag(pi, dx, dy))
+        c.rot3d_finished.connect(
+            lambda pi=pane.index: self._on_rot3d_done(pi))
 
     def _wire_angio(self, pane: _CoregPane) -> None:
         c = pane.canvas
@@ -1525,26 +1854,47 @@ class CoregWindow(QMainWindow):
             for i, idx in enumerate(xa_idx))
         return f"{fr}   {xa}"
 
-    def _landmark_info(self, lm) -> str:
-        """Two-line summary shown right of the MultiReg button: line 1 = each
-        IVUS's frame/angle (all IVUS, like MultiSync); line 2 = a ✓ / · per
-        angio guide (#1, #2 …) showing on which traces this point exists.
-        Two lines so up to 3 IVUS × 3 XA still fit at the button font size."""
-        ivus = [p for p in self.panes if p.is_ivus]
-        xa = [p for p in self.panes if self._is_manual_angio(p)]
+    def _grid_order(self, panes):
+        """*panes* in screen order: row 1 left → right, then row 2 …"""
+        pos = getattr(self, "_grid_pos", None) or []
+
+        def key(p):
+            return (tuple(pos[p.index]) if p.index < len(pos)
+                    else divmod(p.index, 3))
+        return sorted(panes, key=key)
+
+    def _landmark_texts(self, lm):
+        """(one line, one line per row of images, guides line) of a MultiReg
+        point (user 2026-12-25): every image with frames, in screen order
+        (row 1 left → right, then row 2 …), each as F<frame>/<angle>° ("F–"
+        where the point has no frame there); the guides line = a ✓ / · per
+        hand-traced angio guide (#1, #2 …), "" when there is none."""
+        pos = getattr(self, "_grid_pos", None) or []
+        rows: dict = {}
         toks = []
-        for p in ivus:
+        for p in self._grid_order([p for p in self.panes if p.is_ivus]):
             if p.index in lm["frames"]:
                 fr = lm["frames"][p.index] + 1
                 rot = lm.get("rots", {}).get(p.index)
-                toks.append(f"{fr}/{round(rot)}°" if rot is not None
-                            else str(fr))
+                tok = (f"F{fr}/{int(round(rot)) % 360}°" if rot is not None
+                       else f"F{fr}")
             else:
-                toks.append("–")
+                tok = "F–"
+            toks.append(tok)
+            r = pos[p.index][0] if p.index < len(pos) else p.index // 3
+            rows.setdefault(r, []).append(tok)
+        xa = [p for p in self.panes if self._is_manual_angio(p)]
         guides = " ".join(
             f"#{k + 1}{'✓' if p.index in lm['fracs'] else '·'}"
             for k, p in enumerate(xa))
-        return f"F {'  '.join(toks)}\n{guides}"
+        return ("  ".join(toks),
+                "\n".join("  ".join(v) for _r, v in sorted(rows.items())),
+                guides)
+
+    def _landmark_info(self, lm) -> str:
+        """The info text of a MultiReg point on one line (+ the guides)."""
+        one, _rows, guides = self._landmark_texts(lm)
+        return one + ("\n" + guides if guides else "")
 
     def _refresh_list(self) -> None:
         while self._lm_box.count():
@@ -1553,16 +1903,21 @@ class CoregWindow(QMainWindow):
             if w is not None:
                 w.deleteLater()
         for n, lm in enumerate(self._landmarks, 1):
+            # [✕][MultiReg-N] on top, the frame / angle text under them from
+            # the left edge (user 2026-12-25)
             row = QWidget()
-            h = QHBoxLayout(row)
+            vcol = QVBoxLayout(row)
+            vcol.setContentsMargins(0, 0, 0, 4)
+            vcol.setSpacing(1)
+            h = QHBoxLayout()
             h.setContentsMargins(0, 0, 0, 0)
             h.setSpacing(3)
+            vcol.addLayout(h)
             x = QPushButton("✕")          # delete, moved to the left
             x.setFixedWidth(26)
             x.setToolTip(t("Delete this MultiReg point"))
             x.clicked.connect(lambda _c, i=n - 1: self._delete_landmark(i))
-            info = QLabel(self._landmark_info(lm))   # black, button-size text
-            info.setStyleSheet("QLabel { color:black; }")
+            info = _InfoLabel(*self._landmark_texts(lm))
             if (n - 1) == self._renaming:
                 # Inline rename: a line edit takes the button's place (≤10 chars).
                 ed = QLineEdit(lm.get("name", ""))
@@ -1574,7 +1929,8 @@ class CoregWindow(QMainWindow):
                     lambda e=ed, i=n - 1: self._commit_rename(i, e.text()))
                 h.addWidget(x)
                 h.addWidget(ed)
-                h.addWidget(info, 1)
+                h.addStretch(1)
+                vcol.addWidget(info)
                 self._lm_box.addWidget(row)
                 ed.selectAll()
                 ed.setFocus()
@@ -1589,7 +1945,8 @@ class CoregWindow(QMainWindow):
             self._style_blue(b, (n - 1) == self._selected_lm)
             h.addWidget(x)
             h.addWidget(b)
-            h.addWidget(info, 1)
+            h.addStretch(1)
+            vcol.addWidget(info)
             self._lm_box.addWidget(row)
         self._refresh_global_seek()      # landmark set changed → re-range bar
 
@@ -2250,7 +2607,7 @@ class CoregWindow(QMainWindow):
         return cell - cell % 2
 
     def _compose_coreg_frame(self, cell: int, cols: int, title=False,
-                             frame_info=False) -> np.ndarray:
+                             frame_info=False, angle_info=False) -> np.ndarray:
         """Grab every pane's canvas — the image area EXACTLY as it is seen on
         the monitor (zoom / pan / rotation, guide, moving marker; user
         2026-12-10: a zoomed CT came out small when only its image rect was
@@ -2258,7 +2615,9 @@ class CoregWindow(QMainWindow):
         wide with the canvases' on-screen aspect, so a wide pane stays wide.
         The pane controls (master / reverse / Zoom / WL / slider) and the side
         panel are not part of it. *title* (the pane title: modality / side /
-        series name) and *frame_info* (the "F n / N" label): 'outside' (or
+        series name), *frame_info* (the "F n / N" label, left below the
+        image) and *angle_info* (its display angle, right below it — user
+        2026-12-25): 'outside' (or
         True) = a text band above / below the image, 'overlay' = on the
         image (top-left / bottom-left, outlined; the image keeps the whole
         cell — user 2026-12-23), 'none' / False = not shown. A canvas the
@@ -2267,6 +2626,8 @@ class CoregWindow(QMainWindow):
                  else CoregWindow._mp4_text_mode(title))
         fmode = ("outside" if frame_info is True
                  else CoregWindow._mp4_text_mode(frame_info))
+        amode = ("outside" if angle_info is True
+                 else CoregWindow._mp4_text_mode(angle_info))
         pos = getattr(self, "_grid_pos", None)
         if not pos or len(pos) != len(self.panes):
             pos = [divmod(k, cols) for k in range(len(self.panes))]
@@ -2281,7 +2642,7 @@ class CoregWindow(QMainWindow):
         band = int(round(max(18, cell // 22)
                          * CoregWindow._MP4_TEXT_SCALE)) & ~1
         top = band if tmode == "outside" else 0
-        bot = band if fmode == "outside" else 0
+        bot = band if "outside" in (fmode, amode) else 0
         # image height of a cell: the canvases' on-screen aspect (median —
         # the grid's panes share a size), even for yuv420p
         asp = sorted(p.canvas.height() / p.canvas.width()
@@ -2311,8 +2672,13 @@ class CoregWindow(QMainWindow):
                 if top or bot:
                     self._draw_band_text(p, tx, ty0, cell, top,
                                          pane.title.text() if top else "")
-                    self._draw_band_text(p, tx, ty + cell_ih, cell, bot,
-                                         pane.lbl.text() if bot else "")
+                    self._draw_band_text(
+                        p, tx, ty + cell_ih, cell, bot,
+                        pane.lbl.text() if fmode == "outside" else "")
+                    self._draw_band_text(
+                        p, tx, ty + cell_ih, cell, bot,
+                        pane.ang_lbl.text() if amode == "outside" else "",
+                        right=True)
                 scale = min(cell / w, cell_ih / h)
                 p.save()
                 p.setClipRect(tx, ty, cell, cell_ih)
@@ -2333,15 +2699,20 @@ class CoregWindow(QMainWindow):
                 if fmode == "overlay":
                     self._draw_band_text(p, tx, ty + cell_ih - band, cell,
                                          band, pane.lbl.text(), outline=True)
+                if amode == "overlay":
+                    self._draw_band_text(p, tx, ty + cell_ih - band, cell,
+                                         band, pane.ang_lbl.text(),
+                                         outline=True, right=True)
         finally:
             p.end()
         return self._qimage_to_rgb(img)
 
     @staticmethod
     def _draw_band_text(p: QPainter, x: int, y: int, w: int, h: int,
-                        text: str, outline: bool = False) -> None:
-        """Light-grey text (_MP4_TEXT_COLOR), left-aligned and elided, in an
-        (x, y, w, h) band.
+                        text: str, outline: bool = False,
+                        right: bool = False) -> None:
+        """Light-grey text (_MP4_TEXT_COLOR), left-aligned (*right*: right-
+        aligned) and elided, in an (x, y, w, h) band.
         *outline*: a dark rim round each letter (text ON the image — readable
         on a bright angio too)."""
         if h <= 0 or not text or text == "—":
@@ -2353,7 +2724,9 @@ class CoregWindow(QMainWindow):
         f.setPixelSize(max(8, int(h * 0.72)))
         p.setFont(f)
         r = QRect(int(x) + 4, int(y), max(0, int(w) - 8), int(h))
-        flags = int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        flags = int((Qt.AlignmentFlag.AlignRight if right
+                     else Qt.AlignmentFlag.AlignLeft)
+                    | Qt.AlignmentFlag.AlignVCenter)
         s = QFontMetrics(f).elidedText(text, Qt.TextElideMode.ElideRight,
                                        r.width())
         if outline:
@@ -2402,8 +2775,10 @@ class CoregWindow(QMainWindow):
             extra_choices=[
                 ("title", t("Source info above each image (series name)"),
                  opts, self._mp4_text_mode(last.get("title", False))),
-                ("frame", t("Frame info below each image"),
+                ("frame", t("Frame info left below each image"),
                  opts, self._mp4_text_mode(last.get("frame", False))),
+                ("angle", t("Angle info right below each image"),
+                 opts, self._mp4_text_mode(last.get("angle", False))),
             ],
             extra_title=t("Text in the video (none = images only)"),
             parent=self)
@@ -2414,7 +2789,8 @@ class CoregWindow(QMainWindow):
                      for k, v in dlg_cfg.extra_chosen().items()}
         _settings.save_ui_state(self._MP4_TEXT_KEY, {
             "title": text_opts.get("title", "none"),
-            "frame": text_opts.get("frame", "none")})
+            "frame": text_opts.get("frame", "none"),
+            "angle": text_opts.get("angle", "none")})
 
         path, _ = QFileDialog.getSaveFileName(
             self, t("Export MultiReg MP4"), self._default_dir(),
@@ -2434,7 +2810,15 @@ class CoregWindow(QMainWindow):
         # on-screen aspect.
         cell = self._mp4_cell(self.panes, cols)
 
-        total = master.total
+        # the part between the two ▼ on Long-Axis Sync (user 2026-12-25), or
+        # every master frame when they sit at the bar's ends
+        part = self._mp4_part()
+        steps = (list(range(int(math.ceil(part[0])),
+                            int(math.floor(part[1])) + 1))
+                 if part is not None else list(range(master.total)))
+        if not steps:
+            steps = [int(round(part[0]))] if part is not None else [0]
+        total = len(steps)
         prog = QProgressDialog(
             t("Exporting MultiReg MP4…"), t("Cancel"), 0, total, self)
         prog.setWindowModality(Qt.WindowModality.ApplicationModal)
@@ -2457,19 +2841,23 @@ class CoregWindow(QMainWindow):
         saved = master.cur
         written, cancelled = 0, False
         try:
-            for f in range(total):
+            for k, f in enumerate(steps):
                 if prog.wasCanceled():
                     cancelled = True
                     break
-                master.show_frame(f)
-                self._on_ivus_scrub(master.index)   # sync followers + markers
+                if part is None:
+                    master.show_frame(f)
+                    self._on_ivus_scrub(master.index)   # followers + markers
+                else:
+                    self._drive_global(f)       # as the Long-Axis Sync bar
                 frame = self._compose_coreg_frame(
                     cell, cols, title=text_opts.get("title", "none"),
-                    frame_info=text_opts.get("frame", "none"))
+                    frame_info=text_opts.get("frame", "none"),
+                    angle_info=text_opts.get("angle", "none"))
                 stream.add(frame)
                 written += 1
-                if f % 8 == 0:
-                    prog.setValue(f)
+                if k % 8 == 0:
+                    prog.setValue(k)
                     QApplication.processEvents()
         except Exception as e:      # noqa: BLE001
             stream.abort()

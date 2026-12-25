@@ -203,6 +203,13 @@ class ImageCanvas(QWidget):
     pressed = pyqtSignal()
     drag_zoomed = pyqtSignal(float)
     drag_panned = pyqtSignal()
+    #: MultiReg CT long axis (user 2026-12-25): a Rotate-mode drag step
+    #: (dx, dy widget px — the owner tilts the plane in 3-D) and its end
+    rot3d_dragged = pyqtSignal(float, float)
+    rot3d_finished = pyqtSignal()
+    #: the free (Spin) rotation changed — by a drag or set_free_rotation —
+    #: carries the angle (MultiReg shows it under each image)
+    free_rotation_changed = pyqtSignal(float)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1785,9 +1792,10 @@ class ImageCanvas(QWidget):
                 self._pan_anchor = (sx, sy)
                 self.setCursor(Qt.CursorShape.ClosedHandCursor)
                 return
-            if self._drag_mode in ("zoom", "wl"):
+            if self._drag_mode in ("zoom", "wl", "rot3d"):
                 # Zoom / WL drag works on ANY pane (IVUS + angio), even where
                 # free rotation is disabled — an empty drag zooms or windows.
+                # (rot3d: MultiReg's CT long-axis Rotate, a 3-D tilt)
                 self._manual_last = (sx, sy)
                 return
             if self._free_rot_on:                   # rotate (IVUS-like only)
@@ -1845,6 +1853,7 @@ class ImageCanvas(QWidget):
             self._free_rot_drag = now
             if step:
                 self.free_rotation_dragged.emit(float(step))
+                self.free_rotation_changed.emit(float(self._free_rot))
             self.update()
             return
         if self._manual_last is not None:            # zoom / wl drag
@@ -1861,6 +1870,9 @@ class ImageCanvas(QWidget):
                     self.drag_zoomed.emit(float(self._zoom / z0))
             elif self._drag_mode == "wl":
                 self.wl_dragged.emit(float(dx), float(dy))
+            elif self._drag_mode == "rot3d":
+                if dx or dy:
+                    self.rot3d_dragged.emit(float(dx), float(dy))
             return
         if (self.coreg_mode == "trace" and self._coreg_drag_vertex < 0
                 and not self._coreg_dragging_slider):
@@ -1981,6 +1993,8 @@ class ImageCanvas(QWidget):
             return
         if self._manual_last is not None:
             self._manual_last = None
+            if self._drag_mode == "rot3d":
+                self.rot3d_finished.emit()
             return
         if self._ivus_dragging_center:
             self._ivus_dragging_center = False
@@ -2663,9 +2677,11 @@ class ImageCanvas(QWidget):
             self.update()
 
     def set_drag_mode(self, mode: str) -> None:
-        """What a free-drag does on a CoReg pane: 'rotate' (default),
-        'zoom', 'move' (pan) or 'wl' (window/level via wl_dragged)."""
-        self._drag_mode = (mode if mode in ("rotate", "zoom", "move", "wl")
+        """What a free-drag does on a CoReg pane: 'rotate' (default — the
+        Spin), 'zoom', 'move' (pan), 'wl' (window/level via wl_dragged) or
+        'rot3d' (rot3d_dragged — MultiReg's CT long-axis Rotate)."""
+        self._drag_mode = (mode if mode in ("rotate", "zoom", "move", "wl",
+                                            "rot3d")
                            else "rotate")
         self._free_rot_drag = None
         self._manual_last = None
@@ -2673,6 +2689,7 @@ class ImageCanvas(QWidget):
     def set_free_rotation(self, deg: float) -> None:
         self._free_rot = float(deg) % 360.0
         self.update()
+        self.free_rotation_changed.emit(float(self._free_rot))
 
     def free_rotation(self) -> float:
         return self._free_rot

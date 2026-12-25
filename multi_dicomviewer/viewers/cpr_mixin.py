@@ -40,6 +40,96 @@ from multi_dicomviewer.core.centerline import CenterLine
 _SEED_SESSION = {"line_quick": False}
 
 
+def _rodrigues(v, axis, deg):
+    """*v* turned about unit *axis* by *deg* (as the CT viewer's Rotate)."""
+    a = np.asarray(axis, float)
+    a = a / (np.linalg.norm(a) or 1.0)
+    th = math.radians(deg)
+    v = np.asarray(v, float)
+    return (v * math.cos(th) + np.cross(a, v) * math.sin(th)
+            + a * float(a @ v) * (1.0 - math.cos(th)))
+
+
+class CprGuideRotator:
+    """MultiReg's CT long-axis Rotate (user 2026-12-25: a 3-D tilt, as the
+    CT viewer's Rotate — not Spin): the guide plane (focal, screen-right,
+    screen-up, normal) turned about a centreline point and cut again from the
+    CT. Holds the viewer weakly: it works while that viewer still shows the
+    same volume (alive()). The frame (W × H px of pxmm mm round focal) stays,
+    so the pivot keeps its pixel while the plane turns about it."""
+
+    #: degrees per pixel of drag (the CT viewer's Rotate)
+    DEG_PER_PX = 0.5
+
+    def __init__(self, viewer, key, focal, ur, vr, n3, x0, y1, W, H, pxmm,
+                 th, pts):
+        import weakref
+        self._v = weakref.ref(viewer)
+        self._vol_id = id(getattr(viewer, "_vol", None))
+        self.key = key
+        self.focal = np.asarray(focal, float).copy()
+        self.ur = np.asarray(ur, float).copy()
+        self.vr = np.asarray(vr, float).copy()
+        self.n3 = np.asarray(n3, float).copy()
+        self.x0, self.y1 = float(x0), float(y1)
+        self.W, self.H, self.pxmm = int(W), int(H), float(pxmm)
+        self.th = float(th)
+        self.pts = np.asarray(pts, float).copy()
+
+    def alive(self) -> bool:
+        v = self._v()
+        return (v is not None and getattr(v, "_vol", None) is not None
+                and id(v._vol) == self._vol_id)
+
+    def state(self):
+        return (self.focal.copy(), self.ur.copy(), self.vr.copy(),
+                self.n3.copy())
+
+    def set_state(self, st) -> None:
+        self.focal, self.ur, self.vr, self.n3 = (np.asarray(a, float).copy()
+                                                 for a in st)
+
+    def turn(self, dx, dy, pivot_idx=None) -> None:
+        """A drag of (dx, dy) px in IMAGE axes (right / down): about the
+        screen-up axis by dx, about the screen-right axis by dy, round the
+        centreline point *pivot_idx* (None → the image centre stays)."""
+        k = self.DEG_PER_PX
+        u0, v0 = self.ur, self.vr
+        R = (lambda w: _rodrigues(_rodrigues(w, v0, -dx * k), u0, -dy * k))
+        if pivot_idx is not None and len(self.pts):
+            p = self.pts[max(0, min(int(pivot_idx), len(self.pts) - 1))]
+        else:
+            cx = self.x0 + self.W * self.pxmm / 2.0
+            cy = self.y1 - self.H * self.pxmm / 2.0
+            p = self.focal + cx * u0 + cy * v0
+        u, v = R(u0), R(v0)
+        u = u / (np.linalg.norm(u) or 1.0)
+        v = v - u * float(u @ v)
+        v = v / (np.linalg.norm(v) or 1.0)
+        n = np.cross(u, v)
+        if float(n @ self.n3) < 0:
+            n = -n
+        self.focal = p + R(self.focal - p)
+        self.ur, self.vr, self.n3 = u, v, n
+
+    def render(self, scale: int = 1):
+        """{image, color, curve, spacing_mm} of the plane as it is now, every
+        *scale*-th pixel (a coarse view while dragging), or None when the
+        viewer / volume is gone."""
+        v = self._v()
+        if not self.alive():
+            return None
+        s = max(1, int(scale))
+        W, H = max(8, self.W // s), max(8, self.H // s)
+        pxmm = self.pxmm * self.W / float(W)
+        img, rgb, curve = v._cpr_guide_render(
+            self.key, self.focal, self.ur, self.vr, self.n3, self.x0,
+            self.y1, W, H, pxmm, self.th, self.pts)
+        return {"image": img.astype(np.float32) if rgb is None else rgb,
+                "color": rgb is not None, "curve": curve,
+                "spacing_mm": pxmm}
+
+
 class CPRMixin:
     """Shared short-axis geometry, CoSync query interface and numpy renderer.
 
@@ -10878,7 +10968,11 @@ class CPRMixin:
         projected onto it as the guide, one curve point per centreline index.
         MultiReg then puts the marker at the short-axis position directly —
         no tracing and no MultiReg points needed between the two.
-        None when the short-axis isn't active or the map pane is a VR."""
+        None when the short-axis isn't active or the map pane is a VR.
+
+        ``spec["rotator"]`` (user 2026-12-25): a CprGuideRotator that cuts the
+        view again from this CT tilted in 3-D (MultiReg's Rotate) while this
+        viewer still holds the same volume."""
         c = self._cpr
         if c is None or self._vol is None:
             return None
@@ -10902,29 +10996,13 @@ class CPRMixin:
         pxmm = max(x1 - x0, y1 - y0) / float(px)
         W = max(8, int(np.ceil((x1 - x0) / pxmm)))
         H = max(8, int(np.ceil((y1 - y0) / pxmm)))
-        gx = x0 + (np.arange(W) + 0.5) * pxmm
-        gy = y1 - (np.arange(H) + 0.5) * pxmm            # row 0 = top
-        GX, GY = np.meshgrid(gx, gy)
-        P = (focal[None, None, :] + GX[..., None] * ur[None, None, :]
-             + GY[..., None] * vr[None, None, :])
         th = float(getattr(self, "_thick", {}).get(key, 0.0) or 0.0)
-        if th > 0:                                       # slab MIP, as shown
-            step = max(0.3, float(min(self._dims)))
-            offs = np.linspace(-th / 2.0, th / 2.0,
-                               max(2, int(round(th / step)) + 1))
-            img = None
-            for o in offs:
-                s = self._sample_vol_grid(P + o * n3[None, None, :])
-                img = s if img is None else np.maximum(img, s)
-        else:
-            img = self._sample_vol_grid(P)
-        curve = [((float(x) - x0) / pxmm, (y1 - float(y)) / pxmm)
-                 for x, y in zip(xs, ys)]
+        img, rgb, curve = self._cpr_guide_render(
+            key, focal, ur, vr, n3, x0, y1, W, H, pxmm, th, pts)
         try:
             ww, wl = self._wl_of(key)
         except Exception:                                # noqa: BLE001
             ww, wl = float(self._win), float(self._lvl)
-        rgb = self._cpr_display_rgb(img, key)
         return {
             "kind": "ct_guide",
             "image": img.astype(np.float32) if rgb is None else rgb,
@@ -10936,7 +11014,39 @@ class CPRMixin:
             "link_id": id(self),
             "label": (t("CT long-axis (slab MIP {th:.0f} mm)", th=th)
                       if th > 0 else t("CT long-axis")),
+            "rotator": CprGuideRotator(self, key, focal, ur, vr, n3, x0, y1,
+                                       W, H, pxmm, th, pts),
         }
+
+    def _cpr_guide_render(self, key, focal, ur, vr, n3, x0, y1, W, H, pxmm,
+                          th, pts):
+        """The guide image of a (focal, ur = screen-right, vr = screen-up,
+        n3 = normal) plane: W × H px of *pxmm* mm from (x0, y1) = the top-left
+        corner (mm from *focal*), a slab MIP *th* mm thick (0 = MPR). →
+        (HU image, its colour-mapped RGB or None, the centreline *pts*
+        projected as the guide curve in image px)."""
+        ur, vr, n3 = (np.asarray(a, float) for a in (ur, vr, n3))
+        focal = np.asarray(focal, float)
+        gx = x0 + (np.arange(W) + 0.5) * pxmm
+        gy = y1 - (np.arange(H) + 0.5) * pxmm            # row 0 = top
+        GX, GY = np.meshgrid(gx, gy)
+        P = (focal[None, None, :] + GX[..., None] * ur[None, None, :]
+             + GY[..., None] * vr[None, None, :])
+        if th > 0:                                       # slab MIP, as shown
+            step = max(0.3, float(min(self._dims)))
+            offs = np.linspace(-th / 2.0, th / 2.0,
+                               max(2, int(round(th / step)) + 1))
+            img = None
+            for o in offs:
+                s = self._sample_vol_grid(P + o * n3[None, None, :])
+                img = s if img is None else np.maximum(img, s)
+        else:
+            img = self._sample_vol_grid(P)
+        d = np.asarray(pts, float) - focal
+        xs, ys = d @ ur, d @ vr
+        curve = [((float(x) - x0) / pxmm, (y1 - float(y)) / pxmm)
+                 for x, y in zip(xs, ys)]
+        return img, self._cpr_display_rgb(img, key), curve
 
     # ==================================================================
     # Control logic — scrub / rotate / reverse / paging / centreline rebuild.

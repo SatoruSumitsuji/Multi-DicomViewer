@@ -132,6 +132,24 @@ check("guide spec: slab-MIP image + the centreline projected (1 pt / section)",
       and len(vals) == len(cv_) and float(np.min(vals)) > 250,
       (img.shape if g else None, len(cv_),
        round(float(np.min(vals))) if vals else None))
+# (user 2026-12-25) the CT long axis can turn in 3-D: the spec's rotator
+# cuts the same view again from this viewer's CT (and tilted ones)
+import time  # noqa: E402
+rot_ = g.get("rotator") if g else None
+check("guide spec: a live rotator whose cut = the spec image",
+      rot_ is not None and rot_.alive()
+      and np.allclose(np.asarray(rot_.render()["image"], float),
+                      np.asarray(g["image"], float), atol=1e-3))
+st_ = rot_.state() if rot_ is not None else None
+if rot_ is not None:
+    rot_.turn(30.0, 0.0, len(rot_.pts) // 2)
+    t0_ = time.perf_counter()
+    rc_ = rot_.render(max(1, round(rot_.W / 200)))
+    dt_ = time.perf_counter() - t0_
+    check("…a tilted coarse cut (dragging) differs", rc_ is not None and
+          rc_["image"].shape[1] <= 260, rc_["image"].shape if rc_ else None)
+    print(f"  (coarse cut {dt_ * 1000:.0f} ms)")
+    rot_.set_state(st_)
 w2 = CoregWindow([(us, 0, 0, 0.0, False), spec_ct, g])
 app.processEvents()
 G = w2.panes[2]

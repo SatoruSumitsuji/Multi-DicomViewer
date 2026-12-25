@@ -605,7 +605,7 @@ class MultiSyncWindow(QMainWindow):
 
     # ============================================== sync editor
     def _build_sync_editor(self) -> QWidget:
-        box = QGroupBox("Sync Points  (frame + angle)")
+        box = QGroupBox("Sync Points  (Frame + Angle)")
         outer = QVBoxLayout(box)
         top = QHBoxLayout()
 

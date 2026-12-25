@@ -949,7 +949,7 @@
   "Re-derive the OTHER pane from the selected pane's green-▲ centre line — fixes a mirrored / wrong companion after complex rotations": "選択中ペインの緑▲中心線からもう一方のペインを再計算 — 複雑な回転後に反転／誤ったコンパニオンを修正します",
   "Re-pick the apex + 2 basal points": "心尖部+基部2点を取り直す",
   "Re-scan": "再スキャン",
-  "Re-set": "Re-set",
+  "Re-set": "Re-Set",
   "Re-specify from A1": "A1 から指定し直す",
   "RePosition": "RePosition",
   "Read": "読み込み",
@@ -1821,5 +1821,11 @@
   "一覧の全ての CPR 線を表示します（全ての CT）": "一覧の全ての CPR 線を表示します（全ての CT）",
   "一覧の全ての CPR 線を非表示にします（全ての CT）": "一覧の全ての CPR 線を非表示にします（全ての CT）",
   "AutoTrack": "AutoTrack",
-  "ManualTrack": "ManualTrack"
+  "ManualTrack": "ManualTrack",
+  "Points": "点",
+  "Frame info left below each image": "画像左下のフレーム情報",
+  "Angle info right below each image": "画像右下の角度情報",
+  "The 3-D CT of this long axis is no longer open, so it cannot be rotated.": "この長軸の 3DCT はもう開いていないため、Rotate できません。",
+  "Drag to tilt the CT long-axis plane in 3-D (as the CT viewer's Rotate), about the point the CT short axis shows. Works while the 3-D CT is open in the main window.": "ドラッグで CT 長軸の断面を 3 次元で傾けます（CT ビューアの Rotate と同じ）。中心は CT 短軸が表示している点です。メイン画面で 3DCT が開いている間に使えます。",
+  "Drag the two ▼ to set the part the MP4 export writes (both ends = every frame).": "2つの▼をドラッグして MP4 書き出しの範囲を決めます（両端＝全フレーム）。"
 }
