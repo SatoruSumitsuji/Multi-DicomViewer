@@ -21,14 +21,16 @@ right-click still finishes the line. Each edit is one Ctrl+Z step.
 Not with the Epi テンプレート or in SAX.
 
 The start of a plane's trace (MV-AoV method, user 2026-12-25), on a plane
-with no Epi line, guided on the pane's result lines:
-1. 「心筋の心基部端を2点設定してください」 — a click per wall (the side of
-   the long axis it is on; a click on a side that has its point moves it);
-2. 「…Epi範囲極限を2点設定してください」 — the point of each wall farthest
-   from the long axis;
-3. 「…いずれかの心基部端からEpi線候補位置をクリック…」 — the click starts
-   the trace from the base end on its side: the base end + the clicked point,
-   so AutoTrack can run at once (a click on a base end starts it there).
+with no Epi line, guided in a window floating over the top of the trace pane
+(as the CPR Auto-Track's; ui.epi_guide) and on the pane's result lines:
+1. 「心基部心筋点を設定してください」 — a click per wall (the side of the
+   long axis it is on; a click on a side that has its point moves it);
+2. 「左室長軸から最も離れている点を設定してください」 — the point of each
+   wall farthest from the long axis (Epi範囲極限);
+3. 「Epi線を設定してください。1点設定したらAutoTrackが使用可能となります」
+   — the click starts the trace from the base end on its side: the base end
+   + the clicked point, so AutoTrack can run at once (a click on a base end
+   starts it there). The window goes once the trace has begun.
 The four points show as markers (base ends cyan, the limits orange) and drag
 while the trace has not begun. AutoTrack then never places a point outside
 the plane's limit on its side (core: s_limit), stops at the other base end
@@ -70,11 +72,9 @@ _WHY = {
 
 #: the start of a plane's trace — the guidance of each step
 _STEP_TEXT = {
-    "base": "心筋の心基部端を2点設定してください",
-    "ext": ("左右のEpiが最も左室長軸 (MV-AoV点とApex点の交線) から離れた点 "
-            "=Epi範囲極限を2点設定してください"),
-    "trace": ("2点指定した心基部端のいずれかの心基部端からEpi線候補位置を"
-              "クリックして設定してください"),
+    "base": "心基部心筋点を設定してください",
+    "ext": "左室長軸から最も離れている点を設定してください",
+    "trace": "Epi線を設定してください。1点設定したらAutoTrackが使用可能となります",
 }
 
 
@@ -143,6 +143,7 @@ class LVEpiTrackMixin:
             self._lv_at_ref_markers()
         except Exception:                                # noqa: BLE001
             pass
+        self._lv_at_guide_sync()
 
     # ------------------------------------------------------------ run
     def _lv_at_frame(self):
@@ -561,6 +562,7 @@ class LVEpiTrackMixin:
         if redraw:
             self._redraw_meas(pane)
         self._lv_at_ref_prompt()
+        self._lv_at_guide_sync()
 
     def _lv_at_ref_prompt(self) -> None:
         """The step's guidance on the status line when it changes."""
@@ -579,6 +581,63 @@ class LVEpiTrackMixin:
             n = len(self._lv["model"].plane_angles())
             self._lv_at_note(t("Epi：断面 {i}/{n} — {msg}", i=cur[0] + 1,
                                n=n, msg=t(_STEP_TEXT[step])))
+
+    # the steps' window over the top of the trace pane
+    _LV_AT_GUIDE_MS = 250
+
+    def _lv_at_guide_sync(self) -> None:
+        """Show / follow / hide the step's guide window (polled while the
+        Epi long-axis trace is on, so every way of leaving a step — a click,
+        Ctrl+Z, a plane step, SAX, Exit, the template — is followed)."""
+        try:
+            ready = self._lv_at_ready()
+            step = self._lv_at_ref_step() if ready else None
+        except Exception:                                # noqa: BLE001
+            ready, step = False, None
+        g = getattr(self, "_lv_at_guide", None)
+        lv = getattr(self, "_lv", None) or {}
+        w = (getattr(self, "_frames", None) or {}).get(lv.get("pane"))
+        show = False
+        try:
+            show = (step in _STEP_TEXT and w is not None and w.isVisible()
+                    and self.isVisible())
+        except RuntimeError:
+            show = False
+        if show:
+            if g is None:
+                from multi_dicomviewer.ui.epi_guide import GuideBox
+                g = self._lv_at_guide = GuideBox(self)
+            try:
+                g.show(w, t(_STEP_TEXT[step]), self._lv_at_guide_sub(step))
+            except Exception:                            # noqa: BLE001
+                pass
+        elif g is not None:
+            try:
+                g.hide()
+            except Exception:                            # noqa: BLE001
+                pass
+        tm = getattr(self, "_lv_at_guide_timer", None)
+        if ready and tm is None:
+            from PyQt6.QtCore import QTimer
+            tm = self._lv_at_guide_timer = QTimer(self)
+            tm.setInterval(self._LV_AT_GUIDE_MS)
+            tm.timeout.connect(self._lv_at_guide_sync)
+        if tm is not None:
+            if ready and not tm.isActive():
+                tm.start()
+            elif not ready and tm.isActive():
+                tm.stop()
+
+    def _lv_at_guide_sub(self, step) -> str:
+        """The guide's small line: the plane, and how many of the step's two
+        points are set."""
+        idx = self._lv_at_ref_idx()
+        n = len(self._lv["model"].plane_angles())
+        if step in ("base", "ext"):
+            r = self._lv_at_refs().get(idx, {})
+            k = sum(1 for s in (1, -1) if (step, s) in r)
+            return t("断面 {i}/{n}　設定済み {k}/2", i=idx + 1, n=n, k=k)
+        return t("断面 {i}/{n}", i=idx + 1, n=n)
 
     def _lv_at_ref_hit(self, which, sx, sy):
         """(kind, side) of this plane's marker under the screen point."""
@@ -684,6 +743,7 @@ class LVEpiTrackMixin:
         self._draft_redo = []
         self._lv_at_ref_markers(redraw=False)
         self._redraw_meas(which)
+        self._lv_at_guide_sync()
         try:
             self._lv_apex_clear_glow()
         except Exception:                                # noqa: BLE001

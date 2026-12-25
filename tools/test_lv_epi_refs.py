@@ -216,10 +216,46 @@ def run(cls, tag):
     def head_has(key):
         return any(t(mx._STEP_TEXT[key]) in ln for ln in v._lv_status_lines())
 
+    def guide():
+        """(shown, text, top-centre offset) of the step's floating window."""
+        v._lv_at_guide_sync()
+        app.processEvents()
+        g = getattr(v, "_lv_at_guide", None)
+        if g is None or not g.visible():
+            return False, "", None
+        lab = g.label()
+        fr = v._frames[pane]
+        from PyQt6.QtCore import QPoint
+        top = fr.mapToGlobal(QPoint(fr.width() // 2, 0))
+        c = lab.mapToGlobal(QPoint(lab.width() // 2, 0))
+        return True, g.text(), (c.x() - top.x(), c.y() - top.y())
+
+    def guide_has(key, sub=""):
+        on, txt, off = guide()
+        from html import escape
+        return (on and escape(t(mx._STEP_TEXT[key])) in txt
+                and (not sub or escape(sub) in txt))
+
     v._draft = None
     check(f"{tag}: step 1 — 「心筋の心基部端を2点設定してください」",
           v._lv_at_ref_step() == "base" and head_has("base"),
           (v._lv_at_ref_step(), v._lv_status_lines()))
+    on, txt, off = guide()
+    check(f"{tag}: the step in a window over the top centre of the trace "
+          "pane (as the CPR Auto-Track's)",
+          guide_has("base", t("断面 {i}/{n}　設定済み {k}/2", i=1, n=6, k=0))
+          and off is not None and abs(off[0]) <= 2 and 30 <= off[1] <= 50,
+          (on, txt, off))
+    g = v._lv_at_guide
+    from PyQt6.QtCore import Qt as _Qt
+    check(f"{tag}: … the CPR Auto-Track's yellow box, click-through",
+          "#fff3c4" in g.label().styleSheet()
+          and bool(g.label().windowFlags()
+                   & _Qt.WindowType.WindowTransparentForInput)
+          and g.label().testAttribute(
+              _Qt.WidgetAttribute.WA_TransparentForMouseEvents))
+    check(f"{tag}: … wrapped to the pane's width",
+          g.label().width() <= v._frames[pane].width())
     check(f"{tag}: … on the status line too",
           any(t(mx._STEP_TEXT["base"]) in n for n in NOTES)
           or v._lv_at_ref_st.get("shown") is not None, NOTES)
@@ -232,7 +268,12 @@ def run(cls, tag):
     check(f"{tag}: the marker has no 「#id」 label",
           all(mm.get("_lv_at_ref") is None or v._lv_at_ref_hit
               for mm in v._measures[pane]))
+    check(f"{tag}: the window counts the points (1/2)",
+          guide_has("base", t("断面 {i}/{n}　設定済み {k}/2", i=1, n=6, k=1)))
     click(BS)
+    check(f"{tag}: the window → 「左室長軸から最も離れている点を設定してください」",
+          guide_has("ext", t("断面 {i}/{n}　設定済み {k}/2", i=1, n=6, k=0)),
+          guide())
     check(f"{tag}: both base ends → step 2 (Epi範囲極限)",
           v._lv_at_ref_step() == "ext" and head_has("ext")
           and len(markers()) == 2, (v._lv_at_ref_step(), markers()))
@@ -243,6 +284,9 @@ def run(cls, tag):
     EL, ESp = epi_pt(1, 76.0), epi_pt(-1, 76.0)
     click(EL)
     click(ESp)
+    check(f"{tag}: the window → 「Epi線を設定してください。1点設定したら"
+          "AutoTrackが使用可能となります」",
+          guide_has("trace", t("断面 {i}/{n}", i=1, n=6)), guide())
     check(f"{tag}: both limits → step 3 (click from a base end)",
           v._lv_at_ref_step() == "trace" and head_has("trace")
           and len(markers()) == 4, (v._lv_at_ref_step(), markers()))
@@ -257,6 +301,7 @@ def run(cls, tag):
           and np.linalg.norm(np.asarray(d["pts3d"][1]) - P1) < 1.0
           and len(d["pts"]) == 2,
           None if d is None else np.round(d["pts3d"], 1))
+    check(f"{tag}: the trace begun → the window goes", not guide()[0])
     check(f"{tag}: markers stay while the trace is drawn",
           len(markers()) == 4 and v._lv_at_ref_step() == "draw")
     v._lv_epi_autotrack()
@@ -275,6 +320,13 @@ def run(cls, tag):
     v._draft = None
     check(f"{tag}: … markers kept", len(markers()) == nm
           and v._lv_at_ref_step() == "trace")
+    tm = v._lv_at_guide_timer
+    check(f"{tag}: the window is polled while the Epi trace is on",
+          tm.isActive() and tm.interval() <= 300)
+    v._lv_at_guide_timer.timeout.emit()
+    app.processEvents()
+    check(f"{tag}: the trace taken back (Ctrl+Z) → the window again",
+          guide_has("trace"))
     # a click ON a base end → the trace starts there (that point only)
     click(BS)
     d = v._draft
@@ -335,6 +387,8 @@ def run(cls, tag):
     app.processEvents()
     check(f"{tag}: the next plane starts at step 1, no markers",
           v._lv_at_ref_step() == "base" and markers() == [], markers())
+    check(f"{tag}: … its window says plane 2, step 1",
+          guide_has("base", t("断面 {i}/{n}　設定済み {k}/2", i=2, n=6, k=0)))
     v._lv["plane_idx"] = 0
     v._lv_show_plane()
     app.processEvents()
@@ -345,6 +399,7 @@ def run(cls, tag):
     v._lv_sync_buttons()
     check(f"{tag}: not with the template",
           v._lv_at_ref_step() is None and markers() == [])
+    check(f"{tag}: … nor its window", not guide()[0])
     v._lv_tpl_state()["on"] = False
     v._lv_sync_buttons()
     check(f"{tag}: back without it", len(markers()) == 4)
@@ -360,6 +415,7 @@ def run(cls, tag):
     check(f"{tag}: the plane's line finished → no steps, no markers",
           v._lv_has_border(pane, "epi") and v._lv_at_ref_step() is None
           and markers() == [], (v._lv_at_ref_step(), markers()))
+    check(f"{tag}: … nor the window", not guide()[0])
     # not the MV-AoV method → the trace starts as before (no steps)
     v._lv["plane_idx"] = 2
     v._lv_show_plane()
@@ -368,6 +424,12 @@ def run(cls, tag):
     check(f"{tag}: without the MV-AoV frame: no steps",
           v._lv_at_ref_step() is None)
     v._lv_tpl_frame = orig
+    v._lv["plane_idx"] = 2
+    v._lv_show_plane()
+    check(f"{tag}: (plane 3: the window again)", guide()[0])
+    v.hide()
+    app.processEvents()
+    check(f"{tag}: the viewer hidden → the window goes", not guide()[0])
     v.close()
 
 
