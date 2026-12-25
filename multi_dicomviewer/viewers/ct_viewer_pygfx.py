@@ -70,6 +70,7 @@ from multi_dicomviewer.i18n import t, tjoin
 from multi_dicomviewer.viewers.cpr_mixin import CPRMixin
 from multi_dicomviewer.viewers.lv_epi_template_mixin import LVEpiTemplateMixin
 from multi_dicomviewer.viewers.lv_epi_track_mixin import LVEpiTrackMixin
+from multi_dicomviewer.viewers.lv_sax_smooth_mixin import LVSaxSmoothMixin
 from multi_dicomviewer.viewers.valve_auto_mixin import ValveAutoMixin
 from multi_dicomviewer.viewers.ct_mode_bar import CTModeBarMixin
 from multi_dicomviewer.core import settings
@@ -3265,8 +3266,8 @@ class _ColorMapDialog(QDialog):
 
 
 # --------------------------------------------------------------- viewer
-class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, CPRMixin, ValveAutoMixin,
-               CTModeBarMixin, AbstractViewer):
+class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
+               ValveAutoMixin, CTModeBarMixin, AbstractViewer):
     handles_modality = "CT"
     #: emitted by the series-navigation buttons ("first"/"prev"/"next"/"last")
     #: — the shell steps through this study's CT series (angio-style F/A nav)
@@ -11637,7 +11638,8 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, CPRMixin, ValveAutoMixin,
             planes[key] = np.asarray(pts3d, float).reshape(-1, 3)
         return {"planes": planes, "sax": self._lv.get("sax"),
                 "levels": list(model.epi_sax_levels or []),
-                "extra": list(model.epi_sax_extra)}
+                "extra": list(model.epi_sax_extra),
+                **self._lv_sm_snap(model)}       # Lt / Rt + the original rings
 
     def _lv_section_restore(self, snap) -> bool:
         if self._lv is None or self._lv.get("phase") != "contour":
@@ -11647,6 +11649,7 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, CPRMixin, ValveAutoMixin,
             model.set_long_axis_contour(phi, pts, which="epi")
         model.epi_sax_levels = list(snap["levels"])
         model.epi_sax_extra = list(snap["extra"])
+        self._lv_sm_restore(model, snap)
         if self._lv.get("sax") is not None and snap.get("sax") is not None:
             self._lv["sax"] = snap["sax"]
         self._lv_section_refresh()
@@ -15170,6 +15173,8 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, CPRMixin, ValveAutoMixin,
             r2t.addWidget(b)
         r2t.addWidget(self._lv_fit_mv_btn)
         self._lv_fit_mv_btn.setVisible(False)
+        # 「Spline: Lt ＋ − ｜ Rt ＋ −」 after スプライン補正 (user 2026-12-26)
+        self._lv_sm_make(r2t, self._lv_saxspl_btn)
         # テンプレート hidden (user 2026-12-25: not on the Epi row any more;
         # its code is kept — the sync code refers to the button)
         self._lv_tpl_btn.setVisible(False)
@@ -18559,6 +18564,7 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, CPRMixin, ValveAutoMixin,
                 ("QPushButton:checked{background:#e0a030;color:black;}"
                  + self._BTN_DIS)
                 if lv["model"].epi_hu_done else self._BTN_DIS)
+        self._lv_sm_sync()                   # Spline: Lt / Rt ＋ −
         # Fit MV needs a traced border AND a common MV plane to converge onto.
         if getattr(self, "_lv_fit_mv_btn", None) is not None:
             _fm = self._lv["model"] if self._lv is not None else None
@@ -19424,6 +19430,9 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, CPRMixin, ValveAutoMixin,
             self._lv_capture_current()
             # Epi not yet HU-corrected → HU＋スプライン補正 automatically.
             self._lv_hu_snap_epi(auto=True)
+            # … and every entry: the Epi on the default rings (the white
+            # dotted lines) only (user 2026-12-26)
+            self._lv_sax_entry_spline()
             m = lv["model"]
             endo_ok = m.endo_axis is not None and len(m.endo_contours) >= 3
             epi_ok = m.epi_axis is not None and len(m.epi_contours) >= 3

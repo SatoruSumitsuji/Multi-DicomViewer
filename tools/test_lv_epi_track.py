@@ -519,7 +519,8 @@ for f in ("ct_viewer.py", "ct_viewer_pygfx.py"):
     s = (ROOT / "multi_dicomviewer" / "viewers" / f).read_text(
         encoding="utf-8").replace("\r\n", "\n")
     check(f"{f}: the mixin, the button on the Epi row, one-step undo",
-          "class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, CPRMixin," in s
+          "class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, "
+          "LVSaxSmoothMixin, CPRMixin," in s
           and "self._lv_at_btn = self._lv_at_make_btn()" in s
           and "self._lv_tpl_btn, self._lv_at_btn," in s
           and "if self._lv_at_pop_run(d):" in s

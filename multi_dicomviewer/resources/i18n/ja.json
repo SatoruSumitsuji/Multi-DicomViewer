@@ -1829,5 +1829,8 @@
   "Drag to tilt the CT long-axis plane in 3-D (as the CT viewer's Rotate), about the point the CT short axis shows. Works while the 3-D CT is open in the main window.": "ドラッグで CT 長軸の断面を 3 次元で傾けます（CT ビューアの Rotate と同じ）。中心は CT 短軸が表示している点です。メイン画面で 3DCT が開いている間に使えます。",
   "Drag the two ▼ to set the part the MP4 export writes (both ends = every frame).": "2つの▼をドラッグして MP4 書き出しの範囲を決めます（両端＝全フレーム）。",
   "LV/Coronary/Territory Tab": "LV/Coronary/Territory Tab",
-  "Show the LV/Coronary/Territory tab (the active pane's CT analysis) — e.g. after it was closed": "LV/Coronary/Territory タブ（アクティブな画面の CT の解析）を表示します。閉じてしまったときなどに使います"
+  "Show the LV/Coronary/Territory tab (the active pane's CT analysis) — e.g. after it was closed": "LV/Coronary/Territory タブ（アクティブな画面の CT の解析）を表示します。閉じてしまったときなどに使います",
+  "Spline:": "Spline:",
+  "Lt {n}": "Lt {n}",
+  "Rt {n}": "Rt {n}"
 }

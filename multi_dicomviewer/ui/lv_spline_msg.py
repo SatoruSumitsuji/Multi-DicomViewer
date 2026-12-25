@@ -10,6 +10,8 @@ Shared by the VTK (Windows) and pygfx (Mac) CT viewers.
 """
 from __future__ import annotations
 
+import copy
+
 import numpy as np
 
 from multi_dicomviewer.i18n import t
@@ -38,6 +40,7 @@ def epi_snapshot(model) -> dict:
         "levels": (None if model.epi_sax_levels is None
                    else list(model.epi_sax_levels)),
         "extra": list(getattr(model, "epi_sax_extra", []) or []),
+        "raw": copy.deepcopy(getattr(model, "epi_sax_raw", None)),
     }
 
 
@@ -49,6 +52,8 @@ def epi_restore(model, snap: dict) -> None:
     model.epi_contours.update(snap["contours"])
     model.epi_sax_levels = snap["levels"]
     model.epi_sax_extra = list(snap["extra"])
+    if "raw" in snap:
+        model.epi_sax_raw = copy.deepcopy(snap["raw"])
     try:
         model.build()
     except Exception:                                    # noqa: BLE001

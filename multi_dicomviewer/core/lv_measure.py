@@ -216,6 +216,18 @@ class LVModel:
         # rings and adds rings for points edited since (lv_epi_autocontour).
         self.epi_sax_levels: list[float] | None = None
         self.epi_sax_extra: list[float] = []
+        # The spline's ORIGINAL rings (user 2026-12-26: Lt / Rt ＋ − — the
+        # smoothing is computed from these every time, never on top of an
+        # earlier result, so − goes back): {"levels", "thetas", "r" (the
+        # border's radii at the rings, levels × meridians), "disp" (what was
+        # written — a change there is a hand edit)}. Valid only while
+        # epi_sax_levels is set (every reset clears that).
+        self.epi_sax_raw: dict | None = None
+        # Lt (short-axis, round the ring) / Rt (long-axis, along the wall)
+        # smoothing steps 0 (none) … 5 — lv_epi_autocontour.LT_HARMONICS /
+        # RT_PASSES; Lt 2 = the fixed smoothing before.
+        self.epi_sax_lt: int = 2
+        self.epi_sax_rt: int = 0
         # HU＋スプライン補正 has run on this Epi (button colour + re-run warning).
         self.epi_hu_done: bool = False
 
@@ -512,6 +524,17 @@ class LVModel:
         if self.epi_sax_levels is not None:
             d["epi_sax_levels"] = [float(x) for x in self.epi_sax_levels]
             d["epi_sax_extra"] = [float(x) for x in self.epi_sax_extra]
+            raw = self.epi_sax_raw
+            if raw is not None:
+                def _g(a):
+                    return [[None if not np.isfinite(v) else float(v)
+                             for v in row] for row in np.asarray(a, float)]
+                d["epi_sax_raw"] = {
+                    "levels": [float(x) for x in raw["levels"]],
+                    "thetas": [float(x) for x in raw["thetas"]],
+                    "r": _g(raw["r"]), "disp": _g(raw["disp"])}
+        d["epi_sax_lt"] = int(self.epi_sax_lt)
+        d["epi_sax_rt"] = int(self.epi_sax_rt)
         if self.epi_hu_done:
             d["epi_hu_done"] = True
         if self.epi_tent:
@@ -557,6 +580,23 @@ class LVModel:
         if d.get("epi_sax_levels") is not None:
             m.epi_sax_levels = [float(x) for x in d["epi_sax_levels"]]
             m.epi_sax_extra = [float(x) for x in d.get("epi_sax_extra") or []]
+            raw = d.get("epi_sax_raw")
+            if isinstance(raw, dict):
+                try:
+                    def _a(x):
+                        return np.array([[np.nan if v is None else float(v)
+                                          for v in row] for row in x], float)
+                    m.epi_sax_raw = {
+                        "levels": [float(x) for x in raw["levels"]],
+                        "thetas": [float(x) for x in raw["thetas"]],
+                        "r": _a(raw["r"]), "disp": _a(raw["disp"])}
+                except Exception:                        # noqa: BLE001
+                    m.epi_sax_raw = None
+        try:
+            m.epi_sax_lt = int(d.get("epi_sax_lt", 2))
+            m.epi_sax_rt = int(d.get("epi_sax_rt", 0))
+        except (TypeError, ValueError):
+            pass
         m.epi_hu_done = bool(d.get("epi_hu_done", False))
         # v4: rebuild the stashed original independent-axis Endo trace, if any,
         # so 'Endo → Trace' can still restore it after reload.

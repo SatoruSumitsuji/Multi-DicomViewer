@@ -378,9 +378,97 @@ def _edited_levels(model, amax, prev_levels):
     return _merge_levels(hits, tol)
 
 
-def refine_epi_short_axis(vol, dims, model, prm=None, harmonics=4,
+#: Lt (short-axis) smoothing steps 0 … 5 → the harmonics kept round the ring
+#: (None = all: no smoothing; 1 = an off-centre circle). Step 2 (4) is the
+#: one fixed smoothing of before (user 2026-12-26: rounder on demand).
+LT_HARMONICS = (None, 5, 4, 3, 2, 1)
+LT_DEFAULT = 2
+#: Rt (long-axis) smoothing steps 0 … 5 → passes of the along smoothing.
+RT_PASSES = (0, 1, 2, 4, 7, 12)
+RT_DEFAULT = 0
+SMOOTH_MAX = 5
+#: radius change (mm) at a ring point that counts as a hand edit
+_RAW_EDIT_MM = 0.05
+
+
+def _step(model, name, default):
+    try:
+        v = int(getattr(model, name, default))
+    except (TypeError, ValueError):
+        v = default
+    return min(SMOOTH_MAX, max(0, v))
+
+
+def _smooth_along(levels, col, passes):
+    """Long-axis smoothing of one meridian's ring radii *col* at *levels*
+    (ascending along). A plain smoothing pulls the apical dome in (the first
+    ring lost 6 mm at the strongest step), so it smooths the difference from
+    a dome — r = c·√(1 − ((A − a)/A)²), A the basal ring's level, c fitted —
+    instead: each pass pulls every inner ring's difference half-way to the
+    line through its neighbours' (uneven spacing allowed); the apex (along 0,
+    radius 0) and the basal ring stay."""
+    col = np.asarray(col, float)
+    ok = np.isfinite(col)
+    if passes <= 0 or ok.sum() < 2:
+        return col
+    lv = np.asarray(levels, float)[ok]
+    A = float(lv[-1])
+    if A <= 1e-6:
+        return col
+    g = np.sqrt(np.clip(1.0 - ((A - lv) / A) ** 2, 0.0, 1.0))
+    gg = float(g @ g)
+    ref = g * (float(g @ col[ok]) / gg if gg > 1e-12 else 0.0)
+    a = np.concatenate([[0.0], lv])
+    r = np.concatenate([[0.0], col[ok] - ref])
+    for _ in range(int(passes)):
+        nr = r.copy()
+        for i in range(1, len(r) - 1):
+            span = a[i + 1] - a[i - 1]
+            if span <= 1e-9:
+                continue
+            w = (a[i] - a[i - 1]) / span
+            nr[i] = 0.5 * r[i] + 0.5 * (r[i - 1] + w * (r[i + 1] - r[i - 1]))
+        r = nr
+    out = col.copy()
+    out[ok] = ref + r[1:]
+    return out
+
+
+def _merge_raw(model, levels, thetas, cur):
+    """The original rings for *levels*: the stored ones (matching level,
+    same meridians) where the border is still as the last run wrote it, the
+    border as it is now (*cur*) where it was edited since, at a new level or
+    without a stored run."""
+    st = getattr(model, "epi_sax_raw", None)
+    if (st is None or getattr(model, "epi_sax_levels", None) is None
+            or len(st.get("thetas", ())) != len(thetas)
+            or not np.allclose(np.asarray(st["thetas"], float),
+                               np.asarray(thetas, float), atol=1e-6)):
+        return cur.copy()
+    L0 = np.asarray(st["levels"], float)
+    R0 = np.asarray(st["r"], float)
+    D0 = np.asarray(st["disp"], float)
+    out = cur.copy()
+    if not len(L0):
+        return out
+    for li, al in enumerate(levels):
+        k = int(np.argmin(np.abs(L0 - al)))
+        if abs(L0[k] - al) > 0.5:
+            continue                       # a new level: the border as shown
+        row = R0[k].copy()
+        d = D0[k]
+        edited = (np.isfinite(d) & np.isfinite(cur[li])
+                  & (np.abs(cur[li] - d) > _RAW_EDIT_MM))
+        row[edited] = cur[li][edited]
+        bad = ~np.isfinite(row)
+        row[bad] = cur[li][bad]
+        out[li] = row
+    return out
+
+
+def refine_epi_short_axis(vol, dims, model, prm=None, harmonics=None,
                           level_fracs=_SAX_LEVEL_FRACS, keep_edits=False,
-                          mv_plane=None, tent_point=None):
+                          mv_plane=None, tent_point=None, entry=False):
     """Short-axis SPLINE correction of the Epi surface — PURELY GEOMETRIC (no HU).
 
     The user traces/edits the Epi on the long axis (incl. the long-axis range
@@ -410,7 +498,16 @@ def refine_epi_short_axis(vol, dims, model, prm=None, harmonics=4,
 
     *tent_point* (the MV-AoV point of the tent): each wall runs INTO it — ring
     points at / past its level are dropped and the point is the terminal (it
-    wins over *mv_plane*)."""
+    wins over *mv_plane*).
+
+    Smoothing (user 2026-12-26): round the ring by the model's Lt step
+    (``LT_HARMONICS``; *harmonics* overrides), then along each wall by its
+    Rt step (``RT_PASSES``) — always from the ORIGINAL rings
+    (``model.epi_sax_raw``: the border at the rings when it came in, hand
+    edits since taking their place), so a smaller step goes back.
+
+    *entry* (SAX entered): the default rings only — edit points off them
+    (e.g. AutoTrack's) are not given rings of their own."""
     stats = {"mode": "spline-geom", "levels": 0, "planes": 0, "extra_levels": 0}
     axis = getattr(model, "epi_axis", None)
     if axis is None or len(getattr(model, "epi_contours", {})) < 3:
@@ -426,7 +523,7 @@ def refine_epi_short_axis(vol, dims, model, prm=None, harmonics=4,
     levels = amax * np.asarray(ring_fracs)
     extra = []
     prev = getattr(model, "epi_sax_levels", None)
-    if keep_edits and prev is not None:
+    if keep_edits and prev is not None and not entry:
         tol = _edit_tol_mm(amax)
         default = levels
         kept = [float(x) for x in sorted(prev)[:-1] if x < amax - tol * 0.5]
@@ -436,7 +533,7 @@ def refine_epi_short_axis(vol, dims, model, prm=None, harmonics=4,
         inner = sorted(kept + edits)
         extra = [x for x in inner if np.min(np.abs(default - x)) > tol]
         levels = np.asarray(inner + [amax], float)
-    ring = np.full((len(levels), nth), np.nan)
+    cur = np.full((len(levels), nth), np.nan)
 
     def _col(th):
         return int(np.argmin([abs(((t - th + 180.0) % 360.0) - 180.0)
@@ -447,13 +544,27 @@ def refine_epi_short_axis(vol, dims, model, prm=None, harmonics=4,
                        if _prior_radius(model, th, al) is not None else np.nan)
                       for th in thetas], float)
         r = _fill_nan_periodic(r)
-        if not np.isfinite(r).all():
+        if np.isfinite(r).all():
+            cur[li] = r
+    raw = _merge_raw(model, levels, thetas, cur)
+    lt = _step(model, "epi_sax_lt", LT_DEFAULT)
+    rt = _step(model, "epi_sax_rt", RT_DEFAULT)
+    harm = LT_HARMONICS[lt] if harmonics is None else harmonics
+    ring = np.full((len(levels), nth), np.nan)
+    for li in range(len(levels)):
+        if not np.isfinite(raw[li]).all():
             continue
-        ring[li] = _smooth_ring(np.asarray(thetas), r, harmonics)
+        ring[li] = (raw[li].copy() if harm is None
+                    else _smooth_ring(np.asarray(thetas), raw[li], harm))
         stats["levels"] += 1
 
     if stats["levels"] < 1:
         return stats
+    if RT_PASSES[rt]:
+        for ci in range(nth):
+            ring[:, ci] = _smooth_along(levels, ring[:, ci], RT_PASSES[rt])
+    stats["lt"], stats["rt"] = lt, rt
+    disp = np.full((len(levels), nth), np.nan)
     apex_pt = (np.asarray(model.epi_apex, float)
                if getattr(model, "epi_apex", None) is not None
                else np.asarray(axis.apex, float))
@@ -462,23 +573,30 @@ def refine_epi_short_axis(vol, dims, model, prm=None, harmonics=4,
         cphi, copp = _col(phi), _col(opp)
 
         def _wall(th, ci):
+            idx = [li for li in range(len(levels)) if np.isfinite(ring[li, ci])]
             w = [axis.to_world(th, max(0.0, float(ring[li, ci])), levels[li])
-                 for li in range(len(levels)) if np.isfinite(ring[li, ci])]
+                 for li in idx]
+
+            def _al(P):
+                return float((P - axis.apex) @ axis.axis)
             if tent_point is not None and len(w) >= 1:
                 TP = np.asarray(tent_point, float)
-                a_end = float((TP - axis.apex) @ axis.axis)
-                return [P for P in w
-                        if float((P - axis.apex) @ axis.axis) < a_end - 0.5] + [TP]
+                a_end = _al(TP)
+                keep = [k for k, P in enumerate(w) if _al(P) < a_end - 0.5]
+                return [w[k] for k in keep] + [TP], [idx[k] for k in keep]
             if mv_plane is not None and len(w) >= 2:
                 end = mv_terminal_point(axis, th, mv_plane[0], mv_plane[1], w[-2])
-                a_end = float((end - axis.apex) @ axis.axis)
-                w = [P for P in w[:-1]
-                     if float((P - axis.apex) @ axis.axis) < a_end - 0.5] + [end]
-            return w
+                a_end = _al(end)
+                keep = [k for k in range(len(w) - 1) if _al(w[k]) < a_end - 0.5]
+                return [w[k] for k in keep] + [end], [idx[k] for k in keep]
+            return w, idx
 
-        wall_phi, wall_opp = _wall(phi, cphi), _wall(opp, copp)
+        (wall_phi, i_phi), (wall_opp, i_opp) = _wall(phi, cphi), _wall(opp, copp)
         if len(wall_phi) < 2 or len(wall_opp) < 2:
             continue
+        for ci, ii in ((cphi, i_phi), (copp, i_opp)):
+            for li in ii:
+                disp[li, ci] = max(0.0, float(ring[li, ci]))
         pts3d = (list(reversed(wall_phi))            # base → near-apex (φ wall)
                  + [apex_pt]                         # apex tip (shared)
                  + wall_opp)                         # near-apex → base (φ+180 wall)
@@ -488,6 +606,9 @@ def refine_epi_short_axis(vol, dims, model, prm=None, harmonics=4,
     if stats["planes"]:
         model.epi_sax_levels = [float(x) for x in levels]
         model.epi_sax_extra = list(extra)
+        model.epi_sax_raw = {"levels": [float(x) for x in levels],
+                             "thetas": [float(x) for x in thetas],
+                             "r": raw, "disp": disp}
         stats["extra_levels"] = len(extra)
     return stats
 

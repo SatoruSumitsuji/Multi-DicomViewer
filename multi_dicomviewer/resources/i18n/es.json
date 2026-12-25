@@ -2805,5 +2805,14 @@
   "AutoTrack の点を、エッジから内側（CT 値の高い側）へこの距離だけ寄せて置きます": "AutoTrack coloca sus puntos esta distancia hacia dentro del borde (hacia los valores de TC más altos)",
   "〔学習：内側 {a} HU・外側 {b} HU（差 {c}）": "[aprendido: dentro {a} HU, fuera {b} HU (diferencia {c})",
   "／止まった所の候補 {n}：差が小さい {k1}・内側の値が違う {k2}・外側が明るい {k3}・範囲外 {k4}（候補の内側 {a} HU・外側 {b} HU）": " / candidatos donde se detuvo {n}: diferencia pequeña {k1}, valor interior distinto {k2}, exterior más claro {k3}, fuera de rango {k4} (candidatos: dentro {a} HU, fuera {b} HU)",
-  "／間隔 {sp} mm・内側補正 {iw} mm〕": " / separación {sp} mm, corrección hacia dentro {iw} mm]"
+  "／間隔 {sp} mm・内側補正 {iw} mm〕": " / separación {sp} mm, corrección hacia dentro {iw} mm]",
+  "Spline:": "Spline:",
+  "Lt {n}": "Lt {n}",
+  "Rt {n}": "Rt {n}",
+  "スプライン補正の滑らかさ（SAX 表示中）。Lt＝短軸（左の画像）、Rt＝長軸（右の画像）。＋でより滑らかに、−で元の線に近づけます。数字は段階（0＝補正なし … 5＝最も滑らか）": "Suavidad de la corrección spline (en SAX). Lt = eje corto (la imagen izquierda), Rt = eje largo (la imagen derecha). + más suave, − más cerca de la línea original. El número es el nivel (0 = sin corrección … 5 = lo más suave)",
+  "短軸（左の画像）の Epi 線をより滑らかに、円に近くします": "Suaviza la línea Epi del eje corto (la imagen izquierda), más cerca de un círculo",
+  "短軸（左の画像）の Epi 線を元の線に近づけます": "Acerca la línea Epi del eje corto (la imagen izquierda) a la línea original",
+  "長軸（右の画像）の Epi 線を上下方向により滑らかにします（点は白点線の上のまま）": "Suaviza la línea Epi del eje largo (la imagen derecha) de la base al ápex (los puntos siguen sobre las líneas punteadas blancas)",
+  "長軸（右の画像）の Epi 線を元の線に近づけます": "Acerca la línea Epi del eje largo (la imagen derecha) a la línea original",
+  "スプライン：Lt {lt}・Rt {rt}（0＝補正なし … 5＝最も滑らか）": "Spline: Lt {lt}, Rt {rt} (0 = sin corrección … 5 = lo más suave)"
 }

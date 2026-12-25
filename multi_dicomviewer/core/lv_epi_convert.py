@@ -37,6 +37,7 @@ WALL_POINTS = 10
 #: Keys of the old file that no longer match the converted Epi (they are
 #: recomputed by Calc Vol / HU補正 / Save).
 _STALE_KEYS = ("region", "volume", "epi_sax_levels", "epi_sax_extra",
+               "epi_sax_raw",
                "epi_hu_done", "axis_def", "saved_at")
 
 
