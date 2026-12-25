@@ -2789,5 +2789,7 @@
   "エラーが発生しました": "发生错误",
   "端の 2 点の間の CT 値の差が小さい": "端部两点之间的 CT 值差较小",
   "延ばせる点が見つかりません": "未找到可延长的点",
-  "AutoTrack失敗：エラーが発生しました（{e}）。": "AutoTrack 失败：发生错误（{e}）。"
+  "AutoTrack失敗：エラーが発生しました（{e}）。": "AutoTrack 失败：发生错误（{e}）。",
+  "LV/Coronary/Territory Tab": "LV/Coronary/Territory Tab",
+  "Show the LV/Coronary/Territory tab (the active pane's CT analysis) — e.g. after it was closed": "显示 LV/Coronary/Territory 选项卡（活动窗格 CT 的分析），例如关闭之后"
 }

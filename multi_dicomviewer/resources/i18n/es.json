@@ -2789,5 +2789,7 @@
   "エラーが発生しました": "Se produjo un error",
   "端の 2 点の間の CT 値の差が小さい": "Poca diferencia de TC entre los dos puntos del extremo",
   "延ばせる点が見つかりません": "No hay punto para prolongar",
-  "AutoTrack失敗：エラーが発生しました（{e}）。": "AutoTrack falló: se produjo un error ({e})."
+  "AutoTrack失敗：エラーが発生しました（{e}）。": "AutoTrack falló: se produjo un error ({e}).",
+  "LV/Coronary/Territory Tab": "LV/Coronary/Territory Tab",
+  "Show the LV/Coronary/Territory tab (the active pane's CT analysis) — e.g. after it was closed": "Muestra la pestaña LV/Coronary/Territory (el análisis del CT del panel activo), p. ej. después de cerrarla"
 }

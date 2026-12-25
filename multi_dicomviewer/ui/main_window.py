@@ -1383,6 +1383,12 @@ class MainWindow(QMainWindow):
                            self._analysis_panel)
         self.tabifyDockWidget(dock, self._analysis_panel)
         dock.raise_()                            # Studies in front at start
+        # 「×」 on the dock tabs (user 2026-12-25): LV/Coronary/Territory,
+        # Coronary Tree … can be closed when not needed (Tools menu shows them
+        # again); Studies has none — always shown.
+        from multi_dicomviewer.ui.dock_tab_close import DockTabCloser
+        self._dock_tab_closer = DockTabCloser(
+            self, lambda: [getattr(self, "_studies_dock", None)])
 
         # Dock separator (the drag handle between the Studies dock and the
         # central viewer grid). Qt's default 4 px is hard to grab; 8 px is a
@@ -1814,6 +1820,13 @@ class MainWindow(QMainWindow):
             "e.g. after it was closed; a floating one off the screen comes "
             "back to the middle"))
         self._corotree_act.triggered.connect(self._open_coronary_tree)
+        # LV/Coronary/Territory Tab (user 2026-12-25): its tab can be closed
+        # with 「×」 now — this shows it again
+        self._analysis_act = QAction(t("LV/Coronary/Territory Tab"), self)
+        self._analysis_act.setToolTip(t(
+            "Show the LV/Coronary/Territory tab (the active pane's CT "
+            "analysis) — e.g. after it was closed"))
+        self._analysis_act.triggered.connect(self._open_analysis_tab)
         self._mplv_act = QAction(t("MultiPhase-LV…"), self)
         self._mplv_act.setToolTip(t(
             "Drop several phases' .FullLv.json (max 20): their LV results "
@@ -1848,7 +1861,7 @@ class MainWindow(QMainWindow):
             tm.addAction(a)
         tm.addSeparator()
         for a in (self._casepres_act, self._corotree_act,
-                  self._dicommanager_act, self._bintag_act,
+                  self._analysis_act, self._dicommanager_act, self._bintag_act,
                   self._jsonanon_act):
             tm.addAction(a)
         self._sync_layout_gate()
@@ -2864,6 +2877,21 @@ class MainWindow(QMainWindow):
             return w is not None and w.isVisible()
         except RuntimeError:                             # (deleted)
             return False
+
+    def _open_analysis_tab(self):
+        """Tools ▸ LV/Coronary/Territory Tab — show that dock again (after
+        its tab's 「×」); a floating one off the screen comes back."""
+        ap = getattr(self, "_analysis_panel", None)
+        if ap is None:
+            return None
+        ap.show()
+        if ap.isFloating():
+            scr = self.screen().availableGeometry() if self.screen() else None
+            if scr is not None and not scr.intersects(ap.frameGeometry()):
+                c = self.geometry().center()
+                ap.move(max(0, c.x() - 150), max(0, c.y() - 250))
+        ap.raise_()
+        return ap
 
     def _open_coronary_tree(self):
         """Tools ▸ Coronary Tree — a dockable branch-tree list of the coronary
