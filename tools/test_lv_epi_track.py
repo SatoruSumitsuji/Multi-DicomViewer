@@ -13,7 +13,10 @@ import os
 import sys
 import tempfile
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+# VTK needs a real window on Windows (offscreen → no pixel format, crash)
+os.environ["QT_QPA_PLATFORM"] = ("windows" if sys.platform == "win32"
+                                 else os.environ.get("QT_QPA_PLATFORM",
+                                                     "offscreen"))
 HOME = tempfile.mkdtemp(prefix="mdv_epitrack_")
 os.environ["HOME"] = HOME
 os.environ["USERPROFILE"] = HOME
