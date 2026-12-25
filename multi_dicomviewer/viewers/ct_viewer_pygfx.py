@@ -2648,10 +2648,12 @@ class _Overlay(QWidget):
             cpr_idle = ((bool(m.get("_cpr_src")) and not v._meas_on)
                         or bool(m.get("_cpr_desel")))   # right-click Deselect
             if not locked and not cpr_idle:         # valve ring = no handles
+                _sel_vi = v._lv_dot_sel_vi(key, m)     # selected → green
                 for vi, q in enumerate(v._handles(m)):
                     if mi == edit_mi and not edit_ca and vi == edit_vi:
                         continue                      # the dragged one → green
-                    if (not hov_ca and mi == hov_mi and vi == hov_vi):
+                    if ((not hov_ca and mi == hov_mi and vi == hov_vi)
+                            or vi == _sel_vi):
                         hov_pts.append(q)             # hovered one → green
                         continue
                     if of is not None and vi < len(of) and of[vi]:
@@ -11334,6 +11336,8 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, CPRMixin, ValveAutoMixin,
             self._edit = {"key": which, "mi": hit[0], "vi": hit[1]}
             is_lv_border = (self._lv is not None
                             and self._measures[which][hit[0]].get("_lv"))
+            self._lv_dot_sel_follow(which, self._measures[which][hit[0]],
+                                    hit[1])
             if is_lv_border:
                 self._lv_push_undo(which, hit[0])   # snapshot before the drag
             else:

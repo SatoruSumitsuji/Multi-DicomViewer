@@ -10608,6 +10608,12 @@ class CPRMixin:
         short axis (SAX display or the Epi trace's left), else None. The dots
         are where each plane's border crosses this level; a dot's θ about the
         axis names its plane (side +1 = the θ = φ wall, -1 = φ + 180)."""
+        hit = self._lv_dot_hit(which, sx, sy)
+        return None if hit is None else hit[:2]
+
+    def _lv_dot_hit(self, which, sx, sy):
+        """(plane index, side, border kind, the dot's 3-D point) — see
+        _lv_dot_planes."""
         lv = getattr(self, "_lv", None)
         if lv is None or lv.get("phase") != "contour":
             return None
@@ -10624,7 +10630,7 @@ class CPRMixin:
         along0 = float(lv["sax"] if sax else lv["tl"])
         kinds = list(self._lv_sax_borders()) if sax else ["epi"]
         to_scr = getattr(self, "_world_to_screen", None) or self._world_to_qt
-        best, best_d = None, self._LV_DOT_HIT_PX
+        best, best_d, best_k = None, self._LV_DOT_HIT_PX, None
         for k in kinds:
             try:
                 pts = model.short_axis_border_pts(along0, k, all_walls=True)
@@ -10637,7 +10643,7 @@ class CPRMixin:
                 qx, qy = to_scr(which, wx, wy)
                 d = math.hypot(float(qx) - sx, float(qy) - sy)
                 if d <= best_d:
-                    best, best_d = np.asarray(Q, float), d
+                    best, best_d, best_k = np.asarray(Q, float), d, k
         if best is None:
             return None
         d = best - np.asarray(ax.apex, float)
@@ -10648,22 +10654,70 @@ class CPRMixin:
                  for i in range(len(angs)) for s in (1, -1)]
         i, s, _m = min(cands, key=lambda c: min(abs(th - c[2]),
                                                 360.0 - abs(th - c[2])))
-        return i, s
+        return i, s, best_k, best
 
     def _lv_dot_press(self, which, sx, sy) -> bool:
         """A click on a crossing dot of the left short axis (user 2026-12-24)
         → the right shows the plane that dot belongs to (as ◀ ▶ — the level
-        stays; in SAX one Ctrl+Z step), to be corrected there. No point is
-        made. True when a dot was clicked (the press is used)."""
-        hit = self._lv_dot_planes(which, sx, sy)
+        stays; in SAX one Ctrl+Z step), to be corrected there; the point of
+        that border on the right nearest the dot is selected — drawn green
+        (user 2026-12-25). No point is made. True when a dot was clicked
+        (the press is used)."""
+        hit = self._lv_dot_hit(which, sx, sy)
         if hit is None:
             return False
-        idx = hit[0]
+        idx, _side, kind, Q = hit
         n = len(self._lv["model"].plane_angles())
         cur = self._lv["plane_idx"] % n
         if idx != cur:
             self._lv_step_plane(idx - cur)
+        self._lv_dot_select(idx, kind, Q)
         return True
+
+    def _lv_dot_select(self, idx, kind, Q) -> None:
+        """Select the point of plane *idx*'s *kind* border on the right
+        nearest the 3-D point *Q* (its edit points, as drawn)."""
+        lv = self._lv
+        pane = lv.get("pane")
+        self._lv_dot_sel = None
+        q = self._world3d_to_out(pane, np.asarray(Q, float))
+        best = None
+        for m in self._measures.get(pane, []):
+            if m.get("_lv") != (idx, kind) or m.get("hidden"):
+                continue
+            for vi, h in enumerate(self._handles(m)):
+                dd = math.hypot(float(h[0]) - float(q[0]),
+                                float(h[1]) - float(q[1]))
+                if best is None or dd < best[0]:
+                    best = (dd, vi)
+        if best is not None:
+            self._lv_dot_sel = {"key": pane, "tag": (idx, kind),
+                                "vi": best[1]}
+        self._redraw_geom(pane)
+        try:
+            self.pane[pane].render()
+        except Exception:                                # noqa: BLE001
+            pass
+
+    def _lv_dot_sel_vi(self, key, m) -> int:
+        """The selected point's index on measure *m* of pane *key* (drawn
+        green), else -1 — while the SAX / the Epi trace's left is shown."""
+        sel = getattr(self, "_lv_dot_sel", None)
+        if (not sel or sel["key"] != key or m.get("_lv") != sel["tag"]
+                or m.get("hidden") or getattr(self, "_lv", None) is None):
+            return -1
+        try:
+            if not (self._lv_sax_active() or self._lv_tl_active()):
+                return -1
+        except Exception:                                # noqa: BLE001
+            return -1
+        return int(sel["vi"])
+
+    def _lv_dot_sel_follow(self, key, m, vi) -> None:
+        """A point of an LV border grabbed while one is selected → the
+        selection moves to it (the last point touched stays green)."""
+        if getattr(self, "_lv_dot_sel", None) and m.get("_lv"):
+            self._lv_dot_sel = {"key": key, "tag": m["_lv"], "vi": int(vi)}
 
     # ---- LV border transparency (user 2026-12-24) ------------------------
     # Endo / Epi: ONE transparency per border kind for every plane's line —

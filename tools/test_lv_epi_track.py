@@ -174,10 +174,18 @@ def _menu_exec(self, *a, **k):
 
 
 QMenu.exec = _menu_exec
-from PyQt6.QtWidgets import QToolTip  # noqa: E402
+from multi_dicomviewer.ui import pane_toast  # noqa: E402
 
-TIPS = []
-QToolTip.showText = staticmethod(lambda _p, text, *a, **k: TIPS.append(text))
+TOASTS = []
+_real_toast = pane_toast.show_pane_toast
+
+
+def _toast(w, text, ms, *a, **k):
+    TOASTS.append((w, text, ms))
+    return _real_toast(w, text, ms, *a, **k)
+
+
+pane_toast.show_pane_toast = _toast
 
 try:
     from multi_dicomviewer.viewers.ct_viewer import CTViewer as VtkViewer
@@ -403,24 +411,46 @@ def run(cls, tag):
     # 失敗: a bubble at the button + the status line
     NOTES = []
     v._lv_at_note = NOTES.append          # (no main window → no status bar)
-    TIPS.clear()
+    TOASTS.clear()
     v._draft = {"type": "polyline", "pane": pane,
                 "pts": [v._world3d_to_out(pane, up2[0])],
                 "pts3d": [up2[0].copy()]}
     v._lv_epi_autotrack()
     msg = NOTES[-1] if NOTES else ""
-    check(f"{tag}: AutoTrack failed → 「AutoTrack Failed: …」 + a bubble",
-          msg.startswith("AutoTrack Failed:") and TIPS and TIPS[-1] == msg,
-          (msg, TIPS))
+    check(f"{tag}: AutoTrack failed → 「AutoTrack Failed: …」 on the status "
+          f"line + 「AutoTrack Failed」 and the reason over the trace pane",
+          msg.startswith("AutoTrack Failed:") and TOASTS
+          and TOASTS[-1][0] is v._frames[pane]
+          and TOASTS[-1][1].startswith("AutoTrack Failed<br>")
+          and "Place two points first" in TOASTS[-1][1]
+          and TOASTS[-1][2] >= 2000, (msg, TOASTS))
+    from multi_dicomviewer.ui.pane_toast import _toasts
+    check(f"{tag}: …the caption is shown (a top-level label, not hidden by "
+          f"the cursor)", any(lab.isVisible() and "AutoTrack Failed"
+                              in lab.text() for lab in _toasts))
     sep_d = [epi_pt(-1, 70.0), epi_pt(-1, 60.0)]
-    TIPS.clear()
+    TOASTS.clear()
     v._draft = {"type": "polyline", "pane": pane,
                 "pts": [v._world3d_to_out(pane, P) for P in sep_d],
                 "pts3d": [P.copy() for P in sep_d]}
     v._lv_epi_autotrack()
     check(f"{tag}: …also where the CT difference is small (the septum)",
-          TIPS and TIPS[-1].startswith("AutoTrack Failed:")
-          and len(v._draft["pts3d"]) == 2, TIPS)
+          TOASTS and "Small CT difference" in TOASTS[-1][1]
+          and NOTES[-1].startswith("AutoTrack Failed:")
+          and len(v._draft["pts3d"]) == 2, TOASTS)
+    # an error inside the tracking → still 「AutoTrack失敗」
+    import multi_dicomviewer.core.lv_epi_track as _et
+    _real_track = _et.track_epi
+    _et.track_epi = lambda *a, **k: 1 / 0
+    TOASTS.clear()
+    v._draft = {"type": "polyline", "pane": pane,
+                "pts": [v._world3d_to_out(pane, P) for P in pts3],
+                "pts3d": [P.copy() for P in pts3]}
+    v._lv_epi_autotrack()
+    _et.track_epi = _real_track
+    check(f"{tag}: an error while tracking → 「AutoTrack Failed」 too",
+          TOASTS and "An error occurred" in TOASTS[-1][1]
+          and len(v._draft["pts3d"]) == 2, TOASTS)
     # off the points the right-click still finishes the line
     v._draft = {"type": "polyline", "pane": pane,
                 "pts": [v._world3d_to_out(pane, P) for P in pts3],

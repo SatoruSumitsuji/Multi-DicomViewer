@@ -141,7 +141,8 @@ class LVEpiTrackMixin:
         if not self._lv_at_ready():
             self._lv_at_fail(t(
                 "AutoTrack失敗：Epi の長軸トレース中に使います（SAX 表示・"
-                "テンプレート中は使えません）。"))
+                "テンプレート中は使えません）。"),
+                t("Epi の長軸トレース中のみ使えます"))
             return
         lv = self._lv
         pane = lv["pane"]
@@ -152,11 +153,13 @@ class LVEpiTrackMixin:
                 or len(d["pts3d"]) != len(d.get("pts") or [])):
             self._lv_at_fail(t(
                 "AutoTrack失敗：先にこの断面の Epi の点を 2 つ以上クリックして"
-                "ください（最後の 2 点の向きに延ばします）。"))
+                "ください（最後の 2 点の向きに延ばします）。"),
+                t("先に点を 2 つ置いてください"))
             return
         fr = self._lv_at_frame()
         if fr is None or getattr(self, "_vol", None) is None:
-            self._lv_at_fail(t("AutoTrack失敗：長軸を決められません。"))
+            self._lv_at_fail(t("AutoTrack失敗：長軸を決められません。"),
+                             t("長軸を決められません"))
             return
         apex, ax, point, L = fr
         phi = float(lv["model"].plane_angles()[lv["plane_idx"]])
@@ -172,18 +175,26 @@ class LVEpiTrackMixin:
         except Exception:                                # noqa: BLE001
             pass
         prm = et.EpiTrackParams(spacing_mm=self._lv_at_spacing())
-        res = et.track_epi(self._vol, self._dims, apex, ax.axis, e_s, L,
-                           seeds, stops=stops, prm=prm)
+        try:
+            res = et.track_epi(self._vol, self._dims, apex, ax.axis, e_s, L,
+                               seeds, stops=stops, prm=prm)
+        except Exception as ex:                          # noqa: BLE001
+            import traceback
+            traceback.print_exc()
+            self._lv_at_fail(t("AutoTrack失敗：エラーが発生しました（{e}）。",
+                               e=str(ex)), t("エラーが発生しました"))
+            return
         if res.reason == "seed_weak":
             self._lv_at_fail(t(
                 "AutoTrack失敗：端の 2 点の間は CT 値の差が小さいため、自動では"
-                "延ばせません。手で点を置いてください。"))
+                "延ばせません。手で点を置いてください。"),
+                t("端の 2 点の間の CT 値の差が小さい"))
             return
         why = t(_WHY.get(res.reason, "長さの上限で停止"))
         if not res.points:
             self._lv_at_fail(t(
                 "AutoTrack失敗：延ばせる点が見つかりませんでした（{why}）。",
-                why=why))
+                why=why), t("延ばせる点が見つかりません"))
             return
         try:
             Pa = self._lv_active_apex()
@@ -398,19 +409,27 @@ class LVEpiTrackMixin:
         except Exception:                                # noqa: BLE001
             pass
 
-    def _lv_at_fail(self, text) -> None:
-        """AutoTrack failed: the status line + a bubble at the button (at
-        the cursor when the button is not shown)."""
+    #: how long 「AutoTrack失敗」 stays over the pane (ms)
+    _LV_AT_FAIL_MS = 3000
+
+    def _lv_at_fail(self, text, short="") -> None:
+        """AutoTrack failed: 「AutoTrack失敗」 + the short reason as a caption
+        over the trace pane (the pane toast, as 「Zoom適応」), the full text
+        on the status line. (User 2026-12-25: the message did not show — a
+        bubble at the button was replaced at once by the button's own help
+        tooltip while the cursor stayed on it.)"""
         self._lv_at_note(text)
         try:
-            from PyQt6.QtCore import QPoint, QRect
-            from PyQt6.QtGui import QCursor
-            from PyQt6.QtWidgets import QToolTip
-            b = getattr(self, "_lv_at_btn", None)
-            if b is not None and b.isVisible():
-                QToolTip.showText(b.mapToGlobal(QPoint(0, b.height())), text,
-                                  b, QRect(), 6000)
-            else:
-                QToolTip.showText(QCursor.pos(), text, self, QRect(), 6000)
+            from html import escape
+            from multi_dicomviewer.ui import pane_toast
+            lv = getattr(self, "_lv", None) or {}
+            frames = getattr(self, "_frames", None) or {}
+            w = frames.get(lv.get("pane")) or frames.get("B") \
+                or frames.get("A")
+            cap = escape(t("AutoTrack失敗"))
+            if short:
+                cap += ("<br><span style='font-size:16px;font-weight:normal;"
+                        "color:#ffffff'>" + escape(short) + "</span>")
+            pane_toast.show_pane_toast(w, cap, self._LV_AT_FAIL_MS)
         except Exception:                                # noqa: BLE001
             pass

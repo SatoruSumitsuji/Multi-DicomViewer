@@ -2781,5 +2781,13 @@
   "AutoTrack失敗：端の 2 点の間は CT 値の差が小さいため、自動では延ばせません。手で点を置いてください。": "AutoTrack falló: la diferencia de TC entre los dos puntos del extremo es pequeña, así que no puede prolongarse automáticamente. Coloque los puntos a mano.",
   "AutoTrack失敗：延ばせる点が見つかりませんでした（{why}）。": "AutoTrack falló: no se encontró ningún punto para prolongar ({why}).",
   "この点を含め先の点を削除": "Eliminar este punto y los siguientes",
-  "Epi線確定": "Confirmar línea Epi"
+  "Epi線確定": "Confirmar línea Epi",
+  "AutoTrack失敗": "AutoTrack falló",
+  "Epi の長軸トレース中のみ使えます": "Solo al trazar el Epi en el eje largo",
+  "先に点を 2 つ置いてください": "Coloque primero dos puntos",
+  "長軸を決められません": "No se puede determinar el eje largo",
+  "エラーが発生しました": "Se produjo un error",
+  "端の 2 点の間の CT 値の差が小さい": "Poca diferencia de TC entre los dos puntos del extremo",
+  "延ばせる点が見つかりません": "No hay punto para prolongar",
+  "AutoTrack失敗：エラーが発生しました（{e}）。": "AutoTrack falló: se produjo un error ({e})."
 }

@@ -13350,11 +13350,14 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, CPRMixin, ValveAutoMixin,
             # Off-plane point dots: a trace vertex > 1 mm off this plane is
             # drawn faint (50%) via the separate off-plane points actor.
             if not is_valve and not cpr_idle:
+                _sel_vi = self._lv_dot_sel_vi(key, m)    # selected → green
                 for vi, q in enumerate(self._handles(m)):
                     if mi == edit_mi and not edit_ca and vi == edit_vi:
                         edit_pts.append(q)
                     elif not hov_ca and mi == hov_mi and vi == hov_vi:
                         edit_pts.append(q)            # hovered → green
+                    elif vi == _sel_vi:
+                        edit_pts.append(q)
                     elif (off_flag is not None and vi < len(off_flag)
                           and off_flag[vi]):
                         off_pts.append(q)
@@ -16428,6 +16431,8 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, CPRMixin, ValveAutoMixin,
             self._edit = {"key": which, "mi": hit[0], "vi": hit[1]}
             is_lv_border = (self._lv is not None
                             and self._measures[which][hit[0]].get("_lv"))
+            self._lv_dot_sel_follow(which, self._measures[which][hit[0]],
+                                    hit[1])
             if not is_lv_border:
                 # Non-LV measure handle drag → snapshot for a general undo step,
                 # committed on release only if the point actually moved.

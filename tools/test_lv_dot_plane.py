@@ -199,10 +199,38 @@ def run(cls, tag):
               lv["plane_idx"] % 6 == i and abs(float(lv["sax"]) - sax0) < 1e-6
               and npts(m) == n0,
               f"plane {cur0} → {lv['plane_idx'] % 6} (want {i})")
+        # (user 2026-12-25) the right's point nearest the dot → selected,
+        # drawn green
+        rp = lv["pane"]
+        sel = getattr(v, "_lv_dot_sel", None)
+        kind = sel["tag"][1] if sel else None
+        ms = [mm for mm in v._measures[rp]
+              if mm.get("_lv") == (i, kind) and not mm.get("hidden")]
+        q = v._world3d_to_out(rp, np.asarray(Q, float))
+        ok = False
+        if sel and ms:
+            hs = v._handles(ms[0])
+            dd = [float(np.hypot(h[0] - q[0], h[1] - q[1])) for h in hs]
+            ok = (sel["key"] == rp and sel["tag"][0] == i
+                  and v._lv_dot_sel_vi(rp, ms[0]) == int(np.argmin(dd)))
+        check(f"{tag}: SAX — the right's point nearest the dot is selected",
+              ok, sel)
+        if hasattr(v.pane[rp], "meas_pts_edit_mapper"):        # VTK
+            npg = v.pane[rp].meas_pts_edit_mapper.GetInput() \
+                .GetNumberOfPoints()
+            check(f"{tag}: SAX — …drawn green (the edit-point dot)",
+                  npg == 1, npg)
+        if ms:
+            v._lv_dot_sel_follow(rp, ms[0], 0)
+            check(f"{tag}: SAX — a grabbed point takes the selection",
+                  v._lv_dot_sel_vi(rp, ms[0]) == 0)
         v._undo_last()
         app.processEvents()
         check(f"{tag}: SAX — Ctrl+Z → the plane before",
               lv["plane_idx"] % 6 == cur0, f"{lv['plane_idx'] % 6}")
+        check(f"{tag}: SAX — …no green on the other plane's line",
+              all(v._lv_dot_sel_vi(rp, mm) == -1 for mm in v._measures[rp]
+                  if not mm.get("hidden")))
     v.close()
 
 
@@ -216,7 +244,10 @@ for cls, tag in ((VtkViewer, "VTK"), (GfxViewer, "pygfx")):
 for f in ("ct_viewer.py", "ct_viewer_pygfx.py"):
     s = (ROOT / "multi_dicomviewer" / "viewers" / f).read_text(
         encoding="utf-8")
-    check(f"{f}: the press goes to _lv_dot_press", "_lv_dot_press(" in s)
+    check(f"{f}: the press goes to _lv_dot_press; the selected point is "
+          f"drawn green and follows a grabbed point",
+          "_lv_dot_press(" in s and "_lv_dot_sel_vi(key, m)" in s
+          and "self._lv_dot_sel_follow(" in s)
 
 print("ALL PASS" if not fails else f"FAILED: {fails}")
 sys.stdout.flush()

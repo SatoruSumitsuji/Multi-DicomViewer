@@ -1697,5 +1697,13 @@
   "AutoTrack失敗：端の 2 点の間は CT 値の差が小さいため、自動では延ばせません。手で点を置いてください。": "AutoTrack Failed: the CT difference between the two end points is small, so it cannot extend automatically. Place the points by hand.",
   "AutoTrack失敗：延ばせる点が見つかりませんでした（{why}）。": "AutoTrack Failed: no point to extend to was found ({why}).",
   "この点を含め先の点を削除": "Delete This and the Following Points",
-  "Epi線確定": "Confirm Epi Line"
+  "Epi線確定": "Confirm Epi Line",
+  "AutoTrack失敗": "AutoTrack Failed",
+  "Epi の長軸トレース中のみ使えます": "Only while tracing Epi on the long axis",
+  "先に点を 2 つ置いてください": "Place two points first",
+  "長軸を決められません": "The long axis cannot be determined",
+  "エラーが発生しました": "An error occurred",
+  "端の 2 点の間の CT 値の差が小さい": "Small CT difference between the two end points",
+  "延ばせる点が見つかりません": "No point to extend to",
+  "AutoTrack失敗：エラーが発生しました（{e}）。": "AutoTrack Failed: an error occurred ({e})."
 }
