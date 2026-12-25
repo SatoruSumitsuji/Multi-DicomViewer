@@ -1682,7 +1682,6 @@
   "Source info above each image (series name)": "Source Info Above Each Image (Series Name)",
   "Frame info left below each image": "Frame Info Left Below Each Image",
   "Angle info right below each image": "Angle Info Right Below Each Image",
-  "Epi の点を自動で延ばします（CPR の AutoTrack と同じ考え方）。Epi 線のない断面で、心筋の開始点と次の点を手でクリックしてから押すと、最後の 2 点の向きに心外膜のエッジを追って点を加えます（既定 10 mm 間隔。右クリックで 5 mm に変更）。CT 値の差が小さくなった所（中隔・下壁など）、前方の円内に開始点・心尖部点・MV-AoV 点・置いた点がある所、断面の端で止まります。続きは手で点を置くか、新しい 2 点からもう一度押し、いつもどおり線を確定するとスプライン補正されます。Ctrl+Z で 1 回分をまとめて戻せます。": "Extends the Epi points automatically (the same idea as the CPR AutoTrack). On a plane with no Epi line, click the myocardium start and the next point by hand, then press it: points are added along the epicardial edge in the direction of the last two points (every 10 mm by default; right-click for 5 mm). It stops where the CT difference becomes small (septum, inferior wall …), where the start point, the apex point, the MV-AoV point or a point already set lies within the circle ahead, and at the plane's ends. Go on by placing points by hand, or press it again from two new points, and finish the line as usual — it is spline-corrected. Ctrl+Z takes back one run at once.",
   "CT 値の差が小さくなったため停止": "stopped: the CT difference became small",
   "前方に開始点・心尖部点・MV-AoV 点・置いた点があるため停止": "stopped: the start point, the apex point, the MV-AoV point or a point already set lies ahead",
   "断面の端で停止": "stopped at the plane's end",
@@ -1690,9 +1689,13 @@
   "線が戻るため停止": "stopped: the line turns back",
   "長さの上限で停止": "stopped at the length limit",
   "編集点の間隔：{mm} mm": "Edit-Point Spacing: {mm} mm",
-  "AutoTrack：Epi の長軸トレース中に使います（SAX 表示・テンプレート中は使えません）。": "AutoTrack: use it while tracing Epi on the long axis (not in SAX or with the template).",
-  "AutoTrack：先にこの断面の Epi の点を 2 つ以上クリックしてください（最後の 2 点の向きに延ばします）。": "AutoTrack: first click two or more Epi points on this plane (it extends in the direction of the last two).",
-  "AutoTrack：最後の 2 点の間は CT 値の差が小さいため、自動では延ばせません。手で点を置いてください。": "AutoTrack: the CT difference between the last two points is small, so it cannot extend automatically. Place the points by hand.",
-  "AutoTrack：延ばせる点が見つかりませんでした（{why}）。": "AutoTrack: no point to extend to was found ({why}).",
-  "AutoTrack：{n} 点を追加しました（{why}）。続きは手で点を置くか、新しい 2 点からもう一度 AutoTrack を押してください。": "AutoTrack: added {n} point(s) ({why}). Go on by placing points by hand, or press AutoTrack again from two new points."
+  "AutoTrack：{n} 点を追加しました（{why}）。続きは手で点を置くか、新しい 2 点からもう一度 AutoTrack を押してください。": "AutoTrack: added {n} point(s) ({why}). Go on by placing points by hand, or press AutoTrack again from two new points.",
+  "Epi の点を自動で延ばします（CPR の AutoTrack と同じ考え方）。Epi 線のない断面で、心筋の開始点と次の点を手でクリックしてから押すと、最後の 2 点の向きに心外膜のエッジを追って点を加えます（既定 10 mm 間隔。右クリックで 5 mm に変更）。CT 値の差が小さくなった所（中隔・下壁など）、前方の円内に開始点・心尖部点・MV-AoV 点・置いた点がある所、断面の端で止まります。続きは手で点を置くか、新しい 2 点からもう一度押し、いつもどおり線を確定するとスプライン補正されます。Ctrl+Z で 1 回分をまとめて戻せます。確定前の点は、右ドラッグ（Mac は Ctrl+ドラッグ）で移動、右クリックでメニュー（AutoTrack〔端点のみ〕・この点を含め先の点を削除・この点を削除・Epi線確定）。点の上以外の右クリックは確定です。": "Extends the Epi points automatically (the same idea as the CPR AutoTrack). On a plane with no Epi line, click the myocardium start and the next point by hand, then press it: points are added along the epicardial edge in the direction of the last two points (every 10 mm by default; right-click for 5 mm). It stops where the CT difference becomes small (septum, inferior wall …), where the start point, the apex point, the MV-AoV point or a point already set lies within the circle ahead, and at the plane's ends. Go on by placing points by hand, or press it again from two new points, and finish the line as usual — it is spline-corrected. Ctrl+Z takes back one run at once. Before the line is finished, a right-drag on a point moves it (Mac: Ctrl+drag); a right-click on a point opens its menu (AutoTrack [end points only], Delete This and the Following Points, Delete This Point, Confirm Epi Line). A right-click off the points finishes the line.",
+  "AutoTrack失敗：Epi の長軸トレース中に使います（SAX 表示・テンプレート中は使えません）。": "AutoTrack Failed: use it while tracing Epi on the long axis (not in SAX or with the template).",
+  "AutoTrack失敗：先にこの断面の Epi の点を 2 つ以上クリックしてください（最後の 2 点の向きに延ばします）。": "AutoTrack Failed: first click two or more Epi points on this plane (it extends in the direction of the last two).",
+  "AutoTrack失敗：長軸を決められません。": "AutoTrack Failed: the long axis cannot be determined.",
+  "AutoTrack失敗：端の 2 点の間は CT 値の差が小さいため、自動では延ばせません。手で点を置いてください。": "AutoTrack Failed: the CT difference between the two end points is small, so it cannot extend automatically. Place the points by hand.",
+  "AutoTrack失敗：延ばせる点が見つかりませんでした（{why}）。": "AutoTrack Failed: no point to extend to was found ({why}).",
+  "この点を含め先の点を削除": "Delete This and the Following Points",
+  "Epi線確定": "Confirm Epi Line"
 }

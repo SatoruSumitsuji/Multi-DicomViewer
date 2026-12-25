@@ -1412,6 +1412,16 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
             self._cross = False
             self._meas_drag = False
             return
+        # the Epi trace being drawn (user 2026-12-25): a right-press on one
+        # of its points — a drag moves it, a click → its menu (off the
+        # points the right-click still finishes the line)
+        if (e.button() == Qt.MouseButton.RightButton
+                and o._lv_at_rpress(self._which, e.position().x(),
+                                    e.position().y())):
+            self._last = None
+            self._cross = False
+            self._meas_drag = False
+            return
         # LMend (its circle or text) / Graft / the AoRoute + : a right-click
         # on the mark → its menu (削除 / 非表示)
         if (e.button() == Qt.MouseButton.RightButton
@@ -1889,6 +1899,14 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
 
     def mouseMoveEvent(self, e):
         _o = self._owner
+        if _o._lv_at_dragging():                 # an Epi trace point held
+            if e.buttons():
+                _o._lv_at_rmove(self._which, e.position().x(),
+                                e.position().y())
+            else:
+                _o._lv_at_rrelease(self._which, e.position().x(),
+                                   e.position().y())
+            return
         if _o._seed_dragging():                  # Draw Point: a point dragged
             # (「この点を移動」: it follows the cursor, no button held)
             if e.buttons() or _o._seed_picking():
@@ -2062,6 +2080,11 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
 
     def mouseReleaseEvent(self, e):
         _o = self._owner
+        if _o._lv_at_dragging():                 # an Epi trace point: moved
+            _o._lv_at_rrelease(self._which, e.position().x(),  # or its menu
+                               e.position().y())
+            self._last = None
+            return
         if _o._seed_dragging():                  # Draw Point: drag ended
             if not _o._seed_picking():           # (「この点を移動」: a click
                 _o._seed_release()               # sets it, not a release)

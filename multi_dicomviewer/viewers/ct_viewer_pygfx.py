@@ -3954,6 +3954,12 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, CPRMixin, ValveAutoMixin,
                 and self._coro_ao_pick_click(key, x, y)):
             self._reset_pointer_state()
             return
+        # the Epi trace being drawn (user 2026-12-25): a right-press on one
+        # of its points — a drag moves it, a click → its menu (off the
+        # points the right-click still finishes the line). Mac: Ctrl+click
+        # / Ctrl+drag arrive as the right button.
+        if self._drag_btn == 2 and self._lv_at_rpress(key, x, y):
+            return
         # LMend (its circle or text) / Graft / the AoRoute + : a right-click
         # on the mark → its menu (削除 / 非表示)
         if (self._drag_btn == 2 and "Alt" not in (ev.get("modifiers") or ())
@@ -4402,6 +4408,13 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, CPRMixin, ValveAutoMixin,
 
     def _on_move(self, key, ev):
         x, y = ev["x"], ev["y"]
+        if self._lv_at_dragging():               # an Epi trace point held
+            if ev.get("buttons"):
+                self._lv_at_rmove(key, x, y)
+            else:
+                self._lv_at_rrelease(key, x, y)
+                self._reset_pointer_state()
+            return
         if self._seed_dragging():                # Draw Point: a point dragged
             # (「この点を移動」: it follows the cursor, no button held)
             if ev.get("buttons") or self._seed_picking():
@@ -4599,6 +4612,10 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, CPRMixin, ValveAutoMixin,
         self._drag(key, dx, dy, shift, x, y, ctrl=ctrl)
 
     def _on_up(self, key, ev):
+        if self._lv_at_dragging():               # an Epi trace point: moved
+            self._reset_pointer_state()          # or its menu (deferred)
+            self._lv_at_rrelease(key, ev["x"], ev["y"])
+            return
         if self._seed_dragging():                # Draw Point: drag ended
             if not self._seed_picking():         # (「この点を移動」: a click
                 self._seed_release()             # sets it, not a release)

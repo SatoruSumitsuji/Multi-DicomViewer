@@ -158,8 +158,26 @@ for _n in ("question", "information", "warning", "critical"):
         lambda *a, **k: QMessageBox.StandardButton.Ok))
 QMessageBox.exec = lambda self: 0
 MENUS = []
-QMenu.exec = lambda self, *a, **k: MENUS.append(
-    [x.text() for x in self.actions()])
+CHOOSE = []
+
+
+def _menu_exec(self, *a, **k):
+    acts = [x for x in self.actions()]
+    if any(x.isCheckable() for x in acts):          # the spacing menu
+        MENUS.append([x.text() for x in acts])
+        return None
+    MENUS.append([(x.text(), x.isEnabled()) for x in acts])
+    for x in acts:
+        if CHOOSE and x.text() == CHOOSE[0] and x.isEnabled():
+            return x
+    return None
+
+
+QMenu.exec = _menu_exec
+from PyQt6.QtWidgets import QToolTip  # noqa: E402
+
+TIPS = []
+QToolTip.showText = staticmethod(lambda _p, text, *a, **k: TIPS.append(text))
 
 try:
     from multi_dicomviewer.viewers.ct_viewer import CTViewer as VtkViewer
@@ -260,6 +278,160 @@ def run(cls, tag):
     v._lv_tpl_state()["on"] = False
     v._lv_sync_buttons()
     check(f"{tag}: back on without it", b.isEnabled())
+    # ---- (user 2026-12-25) the trace's points before it is finished ----
+    proj = getattr(v, "_world_to_qt", None) or v._world_to_screen
+
+    def scr(i):
+        p = v._draft["pts"][i]
+        return proj(pane, float(p[0]), float(p[1]))
+
+    canvas = v.pane[pane].canvas
+
+    def rbtn(kind, x, y, held=True):
+        """A right-button press / move / release, as the viewer gets it."""
+        if hasattr(v, "_on_down"):                       # pygfx
+            ev = {"x": x, "y": y, "button": 2,
+                  "buttons": (2,) if held else (), "modifiers": ()}
+            {"press": v._on_down, "move": v._on_move,
+             "release": v._on_up}[kind](pane, ev)
+        else:                                            # VTK
+            from PyQt6.QtCore import QEvent, QPointF, Qt
+            ty = {"press": QEvent.Type.MouseButtonPress,
+                  "move": QEvent.Type.MouseMove,
+                  "release": QEvent.Type.MouseButtonRelease}[kind]
+            btn = (Qt.MouseButton.NoButton if kind == "move"
+                   else Qt.MouseButton.RightButton)
+            bs = (Qt.MouseButton.RightButton if held
+                  else Qt.MouseButton.NoButton)
+            from PyQt6.QtGui import QMouseEvent
+            e = QMouseEvent(ty, QPointF(x, y), canvas.mapToGlobal(
+                QPointF(x, y)), btn, bs, Qt.KeyboardModifier.NoModifier)
+            {"press": canvas.mousePressEvent,
+             "move": canvas.mouseMoveEvent,
+             "release": canvas.mouseReleaseEvent}[kind](e)
+        app.processEvents()
+
+    def right_click(i, choose=None):
+        CHOOSE[:] = [choose] if choose else []
+        MENUS.clear()
+        x, y = scr(i)
+        rbtn("press", x, y)
+        rbtn("release", x, y, held=False)
+        app.processEvents()
+
+    settings.save_ui_state("lv_epi_track_spacing_mm", 10.0)
+    v._draft = {"type": "polyline", "pane": pane,
+                "pts": [v._world3d_to_out(pane, P) for P in pts3],
+                "pts3d": [P.copy() for P in pts3]}
+    v._draft_redo = []
+    v._lv_epi_autotrack()
+    d = v._draft
+    n = len(d["pts3d"])
+    check(f"{tag}: (again) AutoTrack from the two points", n >= 6, n)
+    # right-drag a point → it moves; one Ctrl+Z step
+    i = 3
+    x0, y0 = scr(i)
+    old3 = d["pts3d"][i].copy()
+    MENUS.clear()
+    rbtn("press", x0, y0)
+    rbtn("move", x0 + 3, y0 + 4)
+    rbtn("move", x0 + 9, y0 + 14)
+    rbtn("release", x0 + 9, y0 + 14, held=False)
+    wx, wy = v._disp_to_world(pane, x0 + 9, y0 + 14)
+    want = np.asarray(v._out_to_world3d(pane, wx, wy), float)
+    check(f"{tag}: right-drag on a point → it moves there, no menu",
+          np.linalg.norm(d["pts3d"][i] - want) < 0.6 and not MENUS
+          and v._draft is d and len(d["pts3d"]) == n,
+          (np.round(d["pts3d"][i], 1), np.round(want, 1), MENUS))
+    v._undo_last()
+    check(f"{tag}: Ctrl+Z → the point back", np.allclose(d["pts3d"][i], old3)
+          and len(d["pts3d"]) == n)
+    v._redo_last()
+    check(f"{tag}: Ctrl+Y → moved again",
+          np.linalg.norm(d["pts3d"][i] - want) < 0.6)
+    v._undo_last()
+    # right-click (no drag) on a middle point → the menu, AutoTrack off
+    right_click(2)
+    check(f"{tag}: right-click on a point → its menu (4 items)",
+          MENUS and [a for a, _e in MENUS[-1] if a] == [
+              "AutoTrack", "Delete This and the Following Points",
+              "Delete This Point", "Confirm Epi Line"], MENUS)
+    check(f"{tag}: AutoTrack only on an end point",
+          MENUS and dict(MENUS[-1])["AutoTrack"] is False)
+    right_click(n - 1)
+    check(f"{tag}: …on the last point it is on",
+          MENUS and dict(MENUS[-1])["AutoTrack"] is True)
+    right_click(0)
+    check(f"{tag}: …and on the first", MENUS
+          and dict(MENUS[-1])["AutoTrack"] is True)
+    check(f"{tag}: a right-click on a point does not finish the line",
+          v._draft is d and len(d["pts3d"]) == n)
+    keep = [q.copy() for q in d["pts3d"]]
+    right_click(2, "Delete This Point")
+    check(f"{tag}: この点を削除", len(d["pts3d"]) == n - 1
+          and np.allclose(d["pts3d"][2], keep[3]))
+    v._undo_last()
+    check(f"{tag}: Ctrl+Z → it is back", len(d["pts3d"]) == n
+          and all(np.allclose(a, b) for a, b in zip(d["pts3d"], keep)))
+    right_click(2, "Delete This and the Following Points")
+    check(f"{tag}: この点を含め先の点を削除", len(d["pts3d"]) == 2)
+    v._undo_last()
+    check(f"{tag}: Ctrl+Z → all back", len(d["pts3d"]) == n)
+    v._redo_last()
+    check(f"{tag}: Ctrl+Y → deleted again", len(d["pts3d"]) == 2)
+    # the menu's AutoTrack on the last point = the button
+    right_click(1, "AutoTrack")
+    check(f"{tag}: menu AutoTrack on the last point extends it",
+          len(d["pts3d"]) == n, len(d["pts3d"]))
+    # on the first point: the other way, the points go in front
+    up2 = [epi_pt(1, 40.0), epi_pt(1, 50.0)]
+    v._draft = {"type": "polyline", "pane": pane,
+                "pts": [v._world3d_to_out(pane, P) for P in up2],
+                "pts3d": [P.copy() for P in up2]}
+    v._draft_redo = []
+    d = v._draft
+    right_click(0, "AutoTrack")
+    al = [float((P - APEX) @ AX) for P in d["pts3d"]]
+    check(f"{tag}: menu AutoTrack on the first point → backward, in front",
+          len(al) >= 4 and np.allclose(al[-2:], [40.0, 50.0])
+          and all(a > b for a, b in zip(al[1:], al[:-1]))
+          and max(epi_err(P) for P in d["pts3d"][1:]) <= 1.5
+          and epi_err(d["pts3d"][0]) <= 2.5, np.round(al, 1))
+    v._undo_last()
+    check(f"{tag}: Ctrl+Z → the backward run out", len(d["pts3d"]) == 2
+          and np.allclose(d["pts3d"][0], up2[0]))
+    # 失敗: a bubble at the button + the status line
+    NOTES = []
+    v._lv_at_note = NOTES.append          # (no main window → no status bar)
+    TIPS.clear()
+    v._draft = {"type": "polyline", "pane": pane,
+                "pts": [v._world3d_to_out(pane, up2[0])],
+                "pts3d": [up2[0].copy()]}
+    v._lv_epi_autotrack()
+    msg = NOTES[-1] if NOTES else ""
+    check(f"{tag}: AutoTrack failed → 「AutoTrack Failed: …」 + a bubble",
+          msg.startswith("AutoTrack Failed:") and TIPS and TIPS[-1] == msg,
+          (msg, TIPS))
+    sep_d = [epi_pt(-1, 70.0), epi_pt(-1, 60.0)]
+    TIPS.clear()
+    v._draft = {"type": "polyline", "pane": pane,
+                "pts": [v._world3d_to_out(pane, P) for P in sep_d],
+                "pts3d": [P.copy() for P in sep_d]}
+    v._lv_epi_autotrack()
+    check(f"{tag}: …also where the CT difference is small (the septum)",
+          TIPS and TIPS[-1].startswith("AutoTrack Failed:")
+          and len(v._draft["pts3d"]) == 2, TIPS)
+    # off the points the right-click still finishes the line
+    v._draft = {"type": "polyline", "pane": pane,
+                "pts": [v._world3d_to_out(pane, P) for P in pts3],
+                "pts3d": [P.copy() for P in pts3]}
+    v._lv_epi_autotrack()
+    xs, ys = scr(0)
+    MENUS.clear()
+    rbtn("press", xs + 60, ys - 60)
+    rbtn("release", xs + 60, ys - 60, held=False)
+    check(f"{tag}: a right-click off the points finishes the line",
+          v._draft is None and not MENUS, (v._draft is None, MENUS))
     v.close()
 
 
@@ -278,7 +450,9 @@ for f in ("ct_viewer.py", "ct_viewer_pygfx.py"):
           and "self._lv_at_btn = self._lv_at_make_btn()" in s
           and "self._lv_tpl_btn, self._lv_at_btn," in s
           and "if self._lv_at_pop_run(d):" in s
-          and "if self._lv_at_push_run(d):" in s)
+          and "if self._lv_at_push_run(d):" in s
+          and s.count("_lv_at_dragging()") == 2
+          and "_lv_at_rpress(" in s)
 
 print("ALL PASS" if not fails else f"FAILED: {fails}")
 sys.stdout.flush()
