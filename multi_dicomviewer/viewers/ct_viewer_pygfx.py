@@ -196,7 +196,8 @@ _TOOL_KEYS = {
 def _internal_marker(m) -> bool:
     """A point the app places itself (LV apex, MV-AoV point, auto-valve pick)
     — drawn as a "+" but its "#id" means nothing to the user, so no label."""
-    return bool(m.get("_lvv") or m.get("_lv_valve") or m.get("_lv_pick"))
+    return bool(m.get("_lvv") or m.get("_lv_valve") or m.get("_lv_pick")
+                or m.get("_lv_at_ref"))
 
 
 # --------------------------------------------------------------------- math
@@ -21951,6 +21952,11 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, CPRMixin, ValveAutoMixin,
             head = (t("tracing Endo (red) — double-click to finish")
                     if pas == "endo"
                     else t("tracing Epi (green) — double-click to finish"))
+            if pas == "epi":
+                # the start of the plane's trace: base ends, Epi範囲極限
+                step = self._lv_at_ref_step_text()
+                if step:
+                    head = step
             lines.append(
                 t("LV EF [{p} pass] — {head}\ncaptured: endo {ne} / epi {nep} "
                   "meridians", p=name, head=head,

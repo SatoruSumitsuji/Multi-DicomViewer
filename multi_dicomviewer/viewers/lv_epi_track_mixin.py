@@ -19,6 +19,20 @@ a point moves it (Mac: Ctrl+drag); a right-click on a point → AutoTrack
 right-click still finishes the line. Each edit is one Ctrl+Z step.
 
 Not with the Epi テンプレート or in SAX.
+
+The start of a plane's trace (MV-AoV method, user 2026-12-25), on a plane
+with no Epi line, guided on the pane's result lines:
+1. 「心筋の心基部端を2点設定してください」 — a click per wall (the side of
+   the long axis it is on; a click on a side that has its point moves it);
+2. 「…Epi範囲極限を2点設定してください」 — the point of each wall farthest
+   from the long axis;
+3. 「…いずれかの心基部端からEpi線候補位置をクリック…」 — the click starts
+   the trace from the base end on its side: the base end + the clicked point,
+   so AutoTrack can run at once (a click on a base end starts it there).
+The four points show as markers (base ends cyan, the limits orange) and drag
+while the trace has not begun. AutoTrack then never places a point outside
+the plane's limit on its side (core: s_limit), stops at the other base end
+and puts it as the trace's end.
 """
 from __future__ import annotations
 
@@ -32,15 +46,17 @@ _SPACING_KEY = "lv_epi_track_spacing_mm"
 _OP = "__lv_epi_track_op__"
 
 _TIP = ("Epi の点を自動で延ばします（CPR の AutoTrack と同じ考え方）。"
-        "Epi 線のない断面で、心筋の開始点と次の点を手でクリックしてから押すと、"
+        "Epi 線のない断面で、心筋の心基部端 2 点、Epi範囲極限（中心線から最も"
+        "離れた点）2 点を置き、心基部端から Epi 線候補位置をクリックしてから押すと、"
         "最後の 2 点の向きに心外膜のエッジを追って点を加えます（既定 10 mm 間隔。"
-        "右クリックで 5 mm に変更）。CT 値の差が小さくなった所（中隔・下壁など）、"
-        "前方の円内に開始点・心尖部点・MV-AoV 点・置いた点がある所、断面の端で"
-        "止まります。続きは手で点を置くか、新しい 2 点からもう一度押し、いつもどおり"
-        "線を確定するとスプライン補正されます。Ctrl+Z で 1 回分をまとめて戻せます。"
-        "確定前の点は、右ドラッグ（Mac は Ctrl+ドラッグ）で移動、右クリックで"
-        "メニュー（AutoTrack〔端点のみ〕・この点を含め先の点を削除・この点を削除・"
-        "Epi線確定）。点の上以外の右クリックは確定です。")
+        "右クリックで 5 mm に変更）。点は Epi範囲極限より外側には置かれません。"
+        "CT 値の差が小さくなった所（中隔・下壁など）、前方の円内に開始点・"
+        "心尖部点・MV-AoV 点・置いた点がある所、断面の端で止まり、もう一方の"
+        "心基部端に着くとそこが終点になります。続きは手で点を置くか、新しい 2 点から"
+        "もう一度押し、いつもどおり線を確定するとスプライン補正されます。Ctrl+Z で "
+        "1 回分をまとめて戻せます。確定前の点は、右ドラッグ（Mac は Ctrl+ドラッグ）"
+        "で移動、右クリックでメニュー（AutoTrack〔端点のみ〕・この点を含め先の点を"
+        "削除・この点を削除・Epi線確定）。点の上以外の右クリックは確定です。")
 
 _WHY = {
     "weak": "CT 値の差が小さくなったため停止",
@@ -49,6 +65,16 @@ _WHY = {
     "axis": "中心線の手前で停止",
     "loop": "線が戻るため停止",
     "length": "長さの上限で停止",
+    "limit": "Epi範囲極限の外側に出るため停止",
+}
+
+#: the start of a plane's trace — the guidance of each step
+_STEP_TEXT = {
+    "base": "心筋の心基部端を2点設定してください",
+    "ext": ("左右のEpiが最も左室長軸 (MV-AoV点とApex点の交線) から離れた点 "
+            "=Epi範囲極限を2点設定してください"),
+    "trace": ("2点指定した心基部端のいずれかの心基部端からEpi線候補位置を"
+              "クリックして設定してください"),
 }
 
 
@@ -113,6 +139,10 @@ class LVEpiTrackMixin:
         b = getattr(self, "_lv_at_btn", None)
         if b is not None:
             b.setEnabled(self._lv_at_ready())
+        try:
+            self._lv_at_ref_markers()
+        except Exception:                                # noqa: BLE001
+            pass
 
     # ------------------------------------------------------------ run
     def _lv_at_frame(self):
@@ -174,10 +204,24 @@ class LVEpiTrackMixin:
                 stops.append(np.asarray(ca, float))
         except Exception:                                # noqa: BLE001
             pass
+        # the plane's base ends (stops; the other one becomes the end) and
+        # its Epi範囲極限 (no point outside them)
+        ends, s_limit = {}, {}
+        if self._lv_at_ref_frame() is not None:
+            idx = self._lv_at_ref_idx()
+            r = self._lv_at_refs().get(idx, {})
+            for side in (1, -1):
+                B = self._lv_at_ref_p3(idx, "base", side)
+                if B is not None:
+                    ends[len(stops)] = np.asarray(B, float)
+                    stops.append(np.asarray(B, float))
+                if ("ext", side) in r:
+                    s_limit[side] = float(r[("ext", side)][1])
         prm = et.EpiTrackParams(spacing_mm=self._lv_at_spacing())
         try:
             res = et.track_epi(self._vol, self._dims, apex, ax.axis, e_s, L,
-                               seeds, stops=stops, prm=prm)
+                               seeds, stops=stops, prm=prm,
+                               s_limit=s_limit or None)
         except Exception as ex:                          # noqa: BLE001
             import traceback
             traceback.print_exc()
@@ -191,7 +235,17 @@ class LVEpiTrackMixin:
                 t("端の 2 点の間の CT 値の差が小さい"))
             return
         why = t(_WHY.get(res.reason, "長さの上限で停止"))
-        if not res.points:
+        pts_new = [np.asarray(P, float) for P in res.points]
+        B = ends.get(res.stop_idx) if res.reason == "landmark" else None
+        if B is not None and all(float(np.linalg.norm(B - np.asarray(
+                Q, float))) > 1.0 for Q in d["pts3d"]):
+            # at the other base end: it is the trace's end
+            if pts_new and float(np.linalg.norm(pts_new[-1] - B)) \
+                    < 0.4 * prm.spacing_mm:
+                pts_new.pop()
+            pts_new.append(B.copy())
+            why = t("心基部端に到達")
+        if not pts_new:
             self._lv_at_fail(t(
                 "AutoTrack失敗：延ばせる点が見つかりませんでした（{why}）。",
                 why=why), t("延ばせる点が見つかりません"))
@@ -202,7 +256,7 @@ class LVEpiTrackMixin:
         except Exception:                                # noqa: BLE001
             Pa, rng = None, 0.0
         items = []
-        for P in res.points:
+        for P in pts_new:
             P = self._lv_at_apex_snap(np.asarray(P, float), Pa, rng)
             items.append((self._world3d_to_out(pane, P), P))
         if backward:
@@ -217,7 +271,7 @@ class LVEpiTrackMixin:
         self._lv_at_note(t(
             "AutoTrack：{n} 点を追加しました（{why}）。続きは手で点を置くか、"
             "新しい 2 点からもう一度 AutoTrack を押してください。",
-            n=len(res.points), why=why))
+            n=len(pts_new), why=why))
 
     @staticmethod
     def _lv_at_apex_snap(P, Pa, rng):
@@ -401,6 +455,301 @@ class LVEpiTrackMixin:
         d.setdefault("_at_ops", []).append(op)
         self._redraw_meas(d["pane"])
         return True
+
+    # ------------- the start of a plane's trace: base ends, Epi範囲極限
+    _LV_AT_REF_HIT_PX = 12.0
+    _LV_AT_REF_COLOR = {"base": "#00d0ff", "ext": "#ffa500"}
+
+    def _lv_at_refs(self) -> dict:
+        """{plane index: {("base" | "ext", side): (along, radial)}} of the
+        Epi pass (side = +1 / -1: the side of the long axis on the plane);
+        a new Epi axis starts empty."""
+        lv = getattr(self, "_lv", None) or {}
+        m = lv.get("model")
+        key = (id(m), id(getattr(m, "epi_axis", None)))
+        st = getattr(self, "_lv_at_ref_st", None)
+        if st is None or st["key"] != key:
+            st = {"key": key, "refs": {}, "shown": None}
+            self._lv_at_ref_st = st
+        return st["refs"]
+
+    def _lv_at_ref_frame(self):
+        """The MV-AoV frame (apex, axis, point, L) the steps need, or None
+        (not the Epi long-axis trace of the MV-AoV method)."""
+        if not self._lv_at_ready():
+            return None
+        try:
+            return self._lv_tpl_frame()
+        except Exception:                                # noqa: BLE001
+            return None
+
+    def _lv_at_ref_idx(self) -> int:
+        return self._lv_tpl_cur()
+
+    def _lv_at_ref_p3(self, idx, kind, side):
+        r = self._lv_at_refs().get(idx, {}).get((kind, side))
+        if r is None:
+            return None
+        return self._lv_tpl_point3d(idx, side, r[0], r[1])
+
+    def _lv_at_ref_step(self, which=None):
+        """The current plane's step: "base" / "ext" / "trace", "draw" (its
+        trace has begun) or None (no line to start here: not the MV-AoV Epi
+        long-axis trace, or the plane has its Epi line)."""
+        lv = getattr(self, "_lv", None)
+        if lv is None or self._lv_at_ref_frame() is None:
+            return None
+        pane = lv.get("pane")
+        if which is not None and which != pane:
+            return None
+        try:
+            if self._lv_has_border(pane, "epi"):
+                return None
+        except Exception:                                # noqa: BLE001
+            return None
+        d = getattr(self, "_draft", None)
+        if d is not None and d.get("pane") == pane and d.get("pts"):
+            return "draw"
+        r = self._lv_at_refs().get(self._lv_at_ref_idx(), {})
+        if ("base", 1) not in r or ("base", -1) not in r:
+            return "base"
+        if ("ext", 1) not in r or ("ext", -1) not in r:
+            return "ext"
+        return "trace"
+
+    def _lv_at_ref_step_text(self):
+        """The guidance of the current step (the pane's LV line), or None."""
+        try:
+            st = self._lv_at_ref_step()
+        except Exception:                                # noqa: BLE001
+            return None
+        return t(_STEP_TEXT[st]) if st in _STEP_TEXT else None
+
+    def _lv_at_ref_markers(self, redraw: bool = True) -> None:
+        """This plane's base ends / limits as markers on the trace pane while
+        its line is to be started or drawn (none otherwise)."""
+        lv = getattr(self, "_lv", None)
+        if lv is None:
+            return
+        pane = lv.get("pane")
+        ms = getattr(self, "_measures", {}).get(pane)
+        if ms is None:
+            return
+        want = []
+        if self._lv_at_ref_step() is not None:
+            idx = self._lv_at_ref_idx()
+            for kind, side in sorted(self._lv_at_refs().get(idx, {})):
+                P = self._lv_at_ref_p3(idx, kind, side)
+                if P is not None:
+                    want.append(((idx, kind, side), np.asarray(P, float)))
+        have = [(mm["_lv_at_ref"], np.asarray(mm["pts3d"][0], float))
+                for mm in ms if mm.get("_lv_at_ref") is not None]
+        if len(have) == len(want) and all(
+                a[0] == b[0] and float(np.linalg.norm(a[1] - b[1])) < 1e-6
+                for a, b in zip(have, want)):
+            self._lv_at_ref_prompt()
+            return
+        self._measures[pane] = [mm for mm in ms
+                                if mm.get("_lv_at_ref") is None]
+        for tag, P in want:
+            self._meas_seq = getattr(self, "_meas_seq", 0) + 1
+            self._measures[pane].append({
+                "id": self._meas_seq, "type": "point",
+                "pts": [self._world3d_to_out(pane, P)],
+                "pts3d": [tuple(map(float, P))],
+                "color": self._LV_AT_REF_COLOR[tag[1]], "_lv_at_ref": tag})
+        if redraw:
+            self._redraw_meas(pane)
+        self._lv_at_ref_prompt()
+
+    def _lv_at_ref_prompt(self) -> None:
+        """The step's guidance on the status line when it changes."""
+        st = getattr(self, "_lv_at_ref_st", None)
+        if st is None:
+            return
+        try:
+            step = self._lv_at_ref_step()
+            cur = (self._lv_at_ref_idx(), step) if step else None
+        except Exception:                                # noqa: BLE001
+            return
+        if cur == st.get("shown"):
+            return
+        st["shown"] = cur
+        if step in _STEP_TEXT:
+            n = len(self._lv["model"].plane_angles())
+            self._lv_at_note(t("Epi：断面 {i}/{n} — {msg}", i=cur[0] + 1,
+                               n=n, msg=t(_STEP_TEXT[step])))
+
+    def _lv_at_ref_hit(self, which, sx, sy):
+        """(kind, side) of this plane's marker under the screen point."""
+        idx = self._lv_at_ref_idx()
+        proj = getattr(self, "_world_to_qt", None) or getattr(
+            self, "_world_to_screen", None)
+        best, hit = self._LV_AT_REF_HIT_PX, None
+        for key in self._lv_at_refs().get(idx, {}):
+            P = self._lv_at_ref_p3(idx, *key)
+            if P is None:
+                continue
+            try:
+                ox, oy = self._world3d_to_out(which, P)
+                qx, qy = proj(which, float(ox), float(oy))
+            except Exception:                            # noqa: BLE001
+                continue
+            dist = float(np.hypot(qx - sx, qy - sy))
+            if dist <= best:
+                best, hit = dist, key
+        return hit
+
+    def _lv_at_ref_set(self, idx, key, along, s) -> bool:
+        """Place / move marker *key* at (along, signed radial *s*): kept on
+        its side, between the apex and the MV-AoV level (a base end apical
+        of it). False = out of that range (nothing set)."""
+        fr = self._lv_at_ref_frame()
+        if fr is None:
+            return False
+        L = fr[3]
+        kind, side = key
+        top = L - 1.0 if kind == "base" else L
+        if not 0.05 * L < along < top:
+            return False
+        self._lv_at_refs().setdefault(idx, {})[key] = (
+            float(along), max(float(s) * side, 0.5))
+        return True
+
+    def _lv_at_ref_press(self, which, sx, sy) -> bool:
+        """A left press on the trace pane while its line is to be started:
+        on a marker → held (a drag moves it, a click acts as anywhere
+        else); elsewhere → the step's click. True = taken."""
+        step = self._lv_at_ref_step(which)
+        if step not in ("base", "ext", "trace"):
+            return False
+        if not getattr(self, "_meas_on", False) \
+                or getattr(self, "_meas_type", None) != "polyline":
+            return False
+        hit = self._lv_at_ref_hit(which, sx, sy)
+        if hit is not None:
+            self._lv_at_ref_drag = {"which": which, "key": hit,
+                                    "sx": float(sx), "sy": float(sy),
+                                    "moved": False, "click": True}
+            return True
+        self._lv_at_ref_click(which, sx, sy, step)
+        return True
+
+    def _lv_at_ref_click(self, which, sx, sy, step, on=None) -> None:
+        """The step's click at (sx, sy): a base end / limit placed on the
+        click's side (one there moves), or the trace begun from the base end
+        on that side (*on* = a base end clicked: the trace starts there)."""
+        idx = self._lv_at_ref_idx()
+        if step == "trace" and on is not None and on[0] == "base":
+            self._lv_at_start_trace(which, [self._lv_at_ref_p3(idx, *on)])
+            return
+        try:
+            P = self._lv_tpl_world(which, sx, sy)
+            along, s = self._lv_tpl_measure(which, P, idx)
+        except Exception:                                # noqa: BLE001
+            return
+        side = 1 if s >= 0 else -1
+        if step == "trace":
+            B = self._lv_at_ref_p3(idx, "base", side)
+            try:
+                P = self._lv_at_apex_snap(
+                    P, self._lv_active_apex(),
+                    float(self._lv_apex_range_mm(which)))
+            except Exception:                            # noqa: BLE001
+                pass
+            self._lv_at_start_trace(which, [B, P])
+            return
+        key = (step, side)
+        if not self._lv_at_ref_set(idx, key, along, s):
+            self._lv_at_note(t(
+                "Apex と MV-AoV 点の間をクリックしてください（心基部端は "
+                "MV-AoV 点より心尖部側）。"))
+            return
+        if on is None:
+            # placed: it can be dragged on at once
+            self._lv_at_ref_drag = {"which": which, "key": key,
+                                    "sx": float(sx), "sy": float(sy),
+                                    "moved": True}
+        self._lv_at_ref_markers()
+
+    def _lv_at_start_trace(self, which, pts3d) -> None:
+        """Begin the plane's Epi trace with *pts3d* (a base end, the
+        clicked point); then the clicks go on as usual."""
+        pts3d = [np.asarray(P, float) for P in pts3d if P is not None]
+        if not pts3d:
+            return
+        self._draft = {"type": "polyline", "pane": which,
+                       "pts": [self._world3d_to_out(which, P) for P in pts3d],
+                       "pts3d": pts3d}
+        self._draft_redo = []
+        self._lv_at_ref_markers(redraw=False)
+        self._redraw_meas(which)
+        try:
+            self._lv_apex_clear_glow()
+        except Exception:                                # noqa: BLE001
+            pass
+
+    # the Draw Point hooks (LVEpiTemplateMixin hands them on to here)
+    def _seed_press(self, which, sx, sy) -> bool:
+        try:
+            if self._lv_at_ref_press(which, sx, sy):
+                return True
+        except Exception:                                # noqa: BLE001
+            import traceback
+            traceback.print_exc()
+        return super()._seed_press(which, sx, sy)
+
+    def _seed_dragging(self) -> bool:
+        if getattr(self, "_lv_at_ref_drag", None) is not None:
+            return True
+        return super()._seed_dragging()
+
+    def _seed_picking(self) -> bool:
+        if getattr(self, "_lv_at_ref_drag", None) is not None:
+            return False
+        return super()._seed_picking()
+
+    def _seed_move(self, which, sx, sy) -> None:
+        dr = getattr(self, "_lv_at_ref_drag", None)
+        if dr is None:
+            return super()._seed_move(which, sx, sy)
+        if which != dr["which"]:
+            return None
+        if not dr["moved"] and (abs(sx - dr["sx"]) + abs(sy - dr["sy"])
+                                <= self._LV_AT_DRAG_PX):
+            return None
+        dr["moved"] = True
+        idx = self._lv_at_ref_idx()
+        try:
+            P = self._lv_tpl_world(which, sx, sy)
+            along, s = self._lv_tpl_measure(which, P, idx)
+        except Exception:                                # noqa: BLE001
+            return None
+        fr = self._lv_at_ref_frame()
+        if fr is None:
+            return None
+        L = fr[3]
+        kind, side = dr["key"]
+        top = L - 1.0 if kind == "base" else L
+        along = min(max(along, 0.05 * L + 0.1), top - 0.1)
+        self._lv_at_ref_set(idx, dr["key"], along, s)
+        self._lv_at_ref_markers()
+        return None
+
+    def _seed_release(self, *a) -> None:
+        dr = getattr(self, "_lv_at_ref_drag", None)
+        if dr is None:
+            return super()._seed_release(*a)
+        self._lv_at_ref_drag = None
+        step = self._lv_at_ref_step(dr["which"])
+        if not dr["moved"] and dr.get("click") \
+                and step in ("base", "ext", "trace"):
+            # a click (no drag) on a marker: the step's click there
+            self._lv_at_ref_click(dr["which"], dr["sx"], dr["sy"], step,
+                                  on=dr["key"])
+            return None
+        self._lv_at_ref_markers()
+        return None
 
     # ------------------------------------------------------------ notes
     def _lv_at_note(self, text) -> None:

@@ -22,6 +22,11 @@ on along the edge in the plane:
    already set) lies ahead within the circle of ``stop_r`` round the current
    point, at the plane's ends (past the apex / the MV plane), before
    crossing the long axis, or when the line turns back on itself.
+4. Epi範囲極限 (user 2026-12-25): with the plane's two points farthest from
+   the long axis given (*s_limit*: per side, their distance), the track
+   stops where its next step would lie farther out than its side's limit
+   (+ ``limit_tol_mm``) — no point lands outside them, and the track does
+   not creep along the limit either ("limit").
 
 The edge is followed in fine steps (``step_mm``) but edit points are placed
 only every ``spacing_mm`` along it (user 2026-12-25: 10 mm by default, few
@@ -60,6 +65,7 @@ class EpiTrackParams:
     outer_tol_hu: float = 80.0    # outside ≤ learned + max(this, 0.5 × learned)
     turn_w: float = 0.6           # score penalty for turning (at arc_deg)
     stop_r_mm: float | None = None  # stop circle (None = spacing_mm, ≥ 8)
+    limit_tol_mm: float = 1.5     # Epi範囲極限: allowed past the limit
     max_len_mm: float = 260.0
 
 
@@ -68,7 +74,8 @@ class EpiTrackResult:
     points: list = field(default_factory=list)   # new edit points (3-D)
     path: np.ndarray | None = None               # the fine path (3-D)
     reason: str = ""      # weak / landmark / edge / axis / loop / length /
-    #                       seed_weak / seeds
+    #                       limit / seed_weak / seeds
+    stop_idx: int = -1    # landmark: the index in *stops* run into
     hu_in: float = float("nan")
     hu_out: float = float("nan")
     contrast: float = float("nan")
@@ -144,12 +151,15 @@ class _Plane:
 
 
 def track_epi(vol, dims, apex, axis_dir, e_s, length_mm, seeds, stops=(),
-              prm: EpiTrackParams | None = None) -> EpiTrackResult:
+              prm: EpiTrackParams | None = None,
+              s_limit=None) -> EpiTrackResult:
     """Extend the Epi trace *seeds* (its points in order, ≥ 2; world mm) on
     the plane through the long axis (*apex*, *axis_dir*) and its meridian
     direction *e_s*, *length_mm* = apex → MV-AoV point along the axis.
     *stops*: points the track must not run into (within the stop circle,
-    ahead). → EpiTrackResult (its points exclude the seeds)."""
+    ahead). *s_limit*: {+1 / -1: mm} — the farthest a point may lie from the
+    axis on that side of the plane (s > 0 / s < 0; Epi範囲極限); a side not
+    given has none. → EpiTrackResult (its points exclude the seeds)."""
     prm = prm or EpiTrackParams()
     res = EpiTrackResult()
     seeds = [np.asarray(s, float).reshape(3) for s in seeds]
@@ -194,6 +204,10 @@ def track_epi(vol, dims, apex, axis_dir, e_s, length_mm, seeds, stops=(),
     stop_r = (prm.stop_r_mm if prm.stop_r_mm
               else max(prm.spacing_mm, 8.0))
     st2 = [pl.to2(s) for s in stops]
+    lim = {}
+    for k, v in (s_limit or {}).items():
+        if v is not None and np.isfinite(float(v)):
+            lim[1 if float(k) > 0 else -1] = float(v) + prm.limit_tol_mm
     side0 = np.sign(q2[1]) or np.sign(q1[1]) or 1.0
 
     # start on the edge at the last point
@@ -204,15 +218,16 @@ def track_epi(vol, dims, apex, axis_dir, e_s, length_mm, seeds, stops=(),
     reason = "length"
     while total < prm.max_len_mm:
         # a stop point ahead within the circle → no further this way
-        hit = False
-        for S in st2:
+        hit = -1
+        for si, S in enumerate(st2):
             v = S - P
             dv = float(np.linalg.norm(v))
             if dv <= stop_r and dv > 1e-6 and float(v @ t) > 0.2 * dv:
-                hit = True
+                hit = si
                 break
-        if hit:
+        if hit >= 0:
             reason = "landmark"
+            res.stop_idx = hit
             break
         best, best_sc = None, -np.inf
         for th in np.linspace(-prm.arc_deg, prm.arc_deg, prm.arc_n):
@@ -234,6 +249,10 @@ def track_epi(vol, dims, apex, axis_dir, e_s, length_mm, seeds, stops=(),
                 best, best_sc = X, sc
         if best is None:
             reason = "weak"
+            break
+        sd = 1 if best[1] >= 0 else -1
+        if sd in lim and abs(float(best[1])) > lim[sd]:
+            reason = "limit"             # outside the Epi範囲極限
             break
         if not (0.0 < best[0] < L):
             reason = "edge"

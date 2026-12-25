@@ -1,0 +1,389 @@
+"""Epi trace start (user 2026-12-25): on a plane with no Epi line (MV-AoV
+method) the user sets 1. the two base ends of the myocardium, 2. the two
+points farthest from the long axis (Epi範囲極限), 3. a click from a base end
+starts the trace (the base end + the clicked point → AutoTrack can run).
+AutoTrack never places a point outside the limit of its side, stops at the
+other base end and puts it as the trace's end.
+
+Core on a synthetic LV (as test_lv_epi_track); the viewer part on both
+viewers when they import. Synthetic data, fake HOME, no dialogs.
+"""
+import os
+import sys
+import tempfile
+
+# VTK needs a real window on Windows (offscreen → no pixel format, crash)
+os.environ["QT_QPA_PLATFORM"] = ("windows" if sys.platform == "win32"
+                                 else os.environ.get("QT_QPA_PLATFORM",
+                                                     "offscreen"))
+HOME = tempfile.mkdtemp(prefix="mdv_epirefs_")
+os.environ["HOME"] = HOME
+os.environ["USERPROFILE"] = HOME
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import numpy as np  # noqa: E402
+
+from multi_dicomviewer.core import lv_epi_track as et  # noqa: E402
+
+fails = []
+
+
+def check(name, ok, info=""):
+    print(("PASS " if ok else "FAIL ") + name, "" if ok else info)
+    if not ok:
+        fails.append(name)
+
+
+# ---- a synthetic LV: apex (60, 60, 20), axis +z, MV-AoV point 80 mm up ----
+R, L, WALL = 30.0, 80.0, 8.0
+APEX = np.array([60.0, 60.0, 20.0])
+AX = np.array([0.0, 0.0, 1.0])
+ES = np.array([1.0, 0.0, 0.0])         # the plane y = 60: +x = lateral wall
+MVP = APEX + L * AX
+
+
+def r_epi(a):
+    a = np.clip(a, 0.0, L)
+    return R * np.sqrt(np.clip(1.0 - ((L - a) / L) ** 2, 0.0, 1.0))
+
+
+zz, yy, xx = np.mgrid[0:120, 0:120, 0:120].astype(np.float32)
+a = zz - APEX[2]
+rr = np.hypot(xx - 60.0, yy - 60.0)
+re = r_epi(a)
+inside = (a >= 0) & (a <= L)
+vol = np.full(zz.shape, -100.0, np.float32)            # pericardial fat
+vol[inside & (rr <= re)] = 110.0                        # myocardium
+vol[inside & (rr <= re - WALL)] = 320.0                 # LV blood
+vol[(xx > 60 + re + 6) & inside] = -800.0               # lung, lateral
+rv = (xx < 60 - re) & (xx > 60 - re - 14) & inside & (a > 25)
+vol[rv] = 300.0                                         # bright RV, septal
+DIMS = (1.0, 1.0, 1.0)
+rng = np.random.default_rng(3)
+vol += rng.normal(0, 12, vol.shape).astype(np.float32)  # noise
+
+
+def epi_pt(side, along):
+    return APEX + along * AX + side * float(r_epi(along)) * ES
+
+
+def rad(P):
+    return float((np.asarray(P, float) - APEX) @ ES)
+
+
+# ---------------------------------------------------------------- core
+up = [epi_pt(1, 30.0), epi_pt(1, 40.0)]
+free = et.track_epi(vol, DIMS, APEX, AX, ES, L, up, stops=[APEX, MVP] + up)
+top_free = max(rad(P) for P in free.points)
+check("core: without a limit the lateral wall is followed out to r > 28.5",
+      top_free > 28.5, top_free)
+lim = et.track_epi(vol, DIMS, APEX, AX, ES, L, up, stops=[APEX, MVP] + up,
+                   s_limit={1: 27.0})
+check("core: with the limit no point lies outside it (+ 1.5 mm)",
+      lim.points and max(rad(P) for P in lim.points) <= 28.5 + 1e-6,
+      [round(rad(P), 1) for P in lim.points])
+check("core: … stopped there (limit)", lim.reason == "limit", lim.reason)
+other = et.track_epi(vol, DIMS, APEX, AX, ES, L, up, stops=[APEX, MVP] + up,
+                     s_limit={-1: 5.0})
+check("core: the other side's limit does not bind this side",
+      len(other.points) == len(free.points), (len(other.points),
+                                              len(free.points)))
+B = epi_pt(1, 70.0)
+st = [APEX, MVP] + up + [B]
+rb = et.track_epi(vol, DIMS, APEX, AX, ES, L, up, stops=st)
+check("core: a stop point ahead → landmark with its index",
+      rb.reason == "landmark" and rb.stop_idx == len(st) - 1,
+      (rb.reason, rb.stop_idx))
+
+# ---------------------------------------------------------------- viewers
+from PyQt6.QtWidgets import QApplication, QMessageBox  # noqa: E402
+
+app = QApplication.instance() or QApplication([])
+from multi_dicomviewer.core import settings  # noqa: E402
+
+assert str(settings.SETTINGS_DIR).startswith(HOME), settings.SETTINGS_DIR
+from multi_dicomviewer.core.dicom_io import LoadedSeries  # noqa: E402
+from multi_dicomviewer.core.lv_measure import LVModel  # noqa: E402
+from multi_dicomviewer.core.study_model import Modality  # noqa: E402
+from multi_dicomviewer.i18n import t  # noqa: E402
+from multi_dicomviewer.viewers import lv_epi_track_mixin as mx  # noqa: E402
+
+for _n in ("question", "information", "warning", "critical"):
+    setattr(QMessageBox, _n, staticmethod(
+        lambda *a, **k: QMessageBox.StandardButton.Ok))
+QMessageBox.exec = lambda self: 0
+from multi_dicomviewer.ui import pane_toast  # noqa: E402
+
+pane_toast.show_pane_toast = lambda *a, **k: None
+
+VIEWERS = []
+try:
+    from multi_dicomviewer.viewers.ct_viewer import CTViewer as VtkViewer
+    VIEWERS.append((VtkViewer, "VTK"))
+except Exception as ex:                                  # noqa: BLE001
+    print("SKIP VTK viewer:", ex)
+try:
+    import pygfx  # noqa: F401
+    from multi_dicomviewer.viewers.ct_viewer_pygfx import CTViewer as GfxV
+    VIEWERS.append((GfxV, "pygfx"))
+except Exception as ex:                                  # noqa: BLE001
+    print("SKIP pygfx viewer:", ex)
+
+
+def mk(cls):
+    s = LoadedSeries(modality=Modality.CT, volume=vol.copy(),
+                     spacing_mm=(1.0, 1.0), cine_fps=None, window=800.0,
+                     level=200.0, slice_mm=1.0, patient_basis=None,
+                     series_uid="1.2.3.refs")
+    v = cls()
+    v.resize(1200, 700)
+    v.show()
+    v.load_series(s, "1.2.3.refs")
+    app.processEvents()
+    v._set_mode("3D")
+    app.processEvents()
+    return v
+
+
+def run(cls, tag):
+    v = mk(cls)
+    v._lv_set_mvaov(MVP.copy(), apex=APEX.copy(), extra={"manual": True})
+    ax_dir, r0 = v._lv_long_axis_from_apex(APEX)
+    m0 = LVModel(n_planes=6)
+    m0.set_axis_from_frame(APEX, ax_dir, r0, which="epi")
+    m0.set_apex_point("epi", APEX)
+    v._lvv_prompt = lambda *_a, **_k: None
+    v._lv_apply_model(m0, sax=False)
+    del v._lvv_prompt
+    app.processEvents()
+    v._lv_sync_buttons()
+    NOTES = []
+    v._lv_at_note = NOTES.append
+    lv = v._lv
+    pane = lv["pane"]
+    m = lv["model"]
+    es = np.asarray(m.epi_axis.meridian_dir(
+        m.plane_angles()[lv["plane_idx"]]), float)
+    sgn = 1 if float(es @ ES) > 0 else -1      # plane side of the lateral wall
+    check(f"{tag}: measure armed for the Epi trace (polyline)",
+          v._meas_on and v._meas_type == "polyline",
+          (v._meas_on, v._meas_type))
+    proj = getattr(v, "_world_to_qt", None) or v._world_to_screen
+
+    def scr(P):
+        o = v._world3d_to_out(pane, np.asarray(P, float))
+        return proj(pane, float(o[0]), float(o[1]))
+
+    def click(P, real=False):
+        x, y = scr(P)
+        if real:
+            left_event("press", x, y)
+            left_event("release", x, y, held=False)
+        else:
+            v._seed_press(pane, x, y)
+            v._seed_release()
+        app.processEvents()
+
+    canvas = v.pane[pane].canvas
+
+    def left_event(kind, x, y, held=True):
+        if hasattr(v, "_on_down"):                       # pygfx
+            ev = {"x": x, "y": y, "button": 1,
+                  "buttons": (1,) if held else (), "modifiers": ()}
+            {"press": v._on_down, "move": v._on_move,
+             "release": v._on_up}[kind](pane, ev)
+        else:                                            # VTK
+            from PyQt6.QtCore import QEvent, QPointF, Qt
+            from PyQt6.QtGui import QMouseEvent
+            ty = {"press": QEvent.Type.MouseButtonPress,
+                  "move": QEvent.Type.MouseMove,
+                  "release": QEvent.Type.MouseButtonRelease}[kind]
+            btn = (Qt.MouseButton.NoButton if kind == "move"
+                   else Qt.MouseButton.LeftButton)
+            bs = (Qt.MouseButton.LeftButton if held
+                  else Qt.MouseButton.NoButton)
+            e = QMouseEvent(ty, QPointF(x, y), canvas.mapToGlobal(
+                QPointF(x, y)), btn, bs, Qt.KeyboardModifier.NoModifier)
+            {"press": canvas.mousePressEvent,
+             "move": canvas.mouseMoveEvent,
+             "release": canvas.mouseReleaseEvent}[kind](e)
+        app.processEvents()
+
+    def markers():
+        return sorted(mm["_lv_at_ref"][1:] for mm in v._measures[pane]
+                      if mm.get("_lv_at_ref") is not None)
+
+    def head_has(key):
+        return any(t(mx._STEP_TEXT[key]) in ln for ln in v._lv_status_lines())
+
+    v._draft = None
+    check(f"{tag}: step 1 — 「心筋の心基部端を2点設定してください」",
+          v._lv_at_ref_step() == "base" and head_has("base"),
+          (v._lv_at_ref_step(), v._lv_status_lines()))
+    check(f"{tag}: … on the status line too",
+          any(t(mx._STEP_TEXT["base"]) in n for n in NOTES)
+          or v._lv_at_ref_st.get("shown") is not None, NOTES)
+    # base end of the lateral wall by a REAL left click on the pane
+    BL, BS = epi_pt(1, 74.0), epi_pt(-1, 74.0)
+    click(BL, real=True)
+    check(f"{tag}: a real left click sets the lateral base end (marker)",
+          markers() == [("base", sgn)] and v._draft is None,
+          (markers(), v._draft))
+    check(f"{tag}: the marker has no 「#id」 label",
+          all(mm.get("_lv_at_ref") is None or v._lv_at_ref_hit
+              for mm in v._measures[pane]))
+    click(BS)
+    check(f"{tag}: both base ends → step 2 (Epi範囲極限)",
+          v._lv_at_ref_step() == "ext" and head_has("ext")
+          and len(markers()) == 2, (v._lv_at_ref_step(), markers()))
+    # out of range (above the MV-AoV level) → nothing set
+    click(APEX + 90.0 * AX + 25.0 * ES)
+    check(f"{tag}: a click past the MV-AoV level sets nothing",
+          len(markers()) == 2 and v._lv_at_ref_step() == "ext", markers())
+    EL, ESp = epi_pt(1, 76.0), epi_pt(-1, 76.0)
+    click(EL)
+    click(ESp)
+    check(f"{tag}: both limits → step 3 (click from a base end)",
+          v._lv_at_ref_step() == "trace" and head_has("trace")
+          and len(markers()) == 4, (v._lv_at_ref_step(), markers()))
+    # a click on the side that has its point moves it? (step 3: no — it
+    # starts the trace) → the trace from the base end on the click's side
+    P1 = epi_pt(1, 64.0)
+    click(P1)
+    d = v._draft
+    check(f"{tag}: step 3 click → the trace = the base end + the point",
+          d is not None and len(d["pts3d"]) == 2
+          and np.linalg.norm(np.asarray(d["pts3d"][0]) - BL) < 1.0
+          and np.linalg.norm(np.asarray(d["pts3d"][1]) - P1) < 1.0
+          and len(d["pts"]) == 2,
+          None if d is None else np.round(d["pts3d"], 1))
+    check(f"{tag}: markers stay while the trace is drawn",
+          len(markers()) == 4 and v._lv_at_ref_step() == "draw")
+    v._lv_epi_autotrack()
+    n1 = len(d["pts3d"])
+    check(f"{tag}: AutoTrack runs at once from those two",
+          n1 >= 5 and len(d["pts"]) == n1, n1)
+    # the next click goes on as usual (the measure path), not a marker
+    nm = len(markers())
+    v._undo_last()
+    check(f"{tag}: Ctrl+Z takes the run back", len(d["pts3d"]) == 2)
+    v._undo_last()
+    v._undo_last()
+    check(f"{tag}: Ctrl+Z ×2 more → no trace, step 3 again",
+          v._draft is None or not v._draft.get("pts"),
+          None if v._draft is None else len(v._draft["pts"]))
+    v._draft = None
+    check(f"{tag}: … markers kept", len(markers()) == nm
+          and v._lv_at_ref_step() == "trace")
+    # a click ON a base end → the trace starts there (that point only)
+    click(BS)
+    d = v._draft
+    check(f"{tag}: a click on a base end starts the trace from it",
+          d is not None and len(d["pts3d"]) == 1
+          and np.linalg.norm(np.asarray(d["pts3d"][0]) - BS) < 1.0,
+          None if d is None else np.round(d["pts3d"], 1))
+    v._draft = None
+    v._redraw_meas(pane)
+    # the other base end: a trace come round the apex up the lateral wall
+    pts = [BS, APEX, epi_pt(1, 30.0), epi_pt(1, 40.0)]
+    v._draft = {"type": "polyline", "pane": pane,
+                "pts": [v._world3d_to_out(pane, P) for P in pts],
+                "pts3d": [np.asarray(P, float).copy() for P in pts]}
+    v._draft_redo = []
+    v._lv_epi_autotrack()
+    d = v._draft
+    check(f"{tag}: AutoTrack reaching the other base end ends on it",
+          np.linalg.norm(np.asarray(d["pts3d"][-1]) - BL) < 0.5
+          and len(d["pts3d"]) > 5,
+          np.round(d["pts3d"][-3:], 1))
+    check(f"{tag}: … no point outside the lateral limit",
+          max(rad(P) for P in d["pts3d"][4:]) <= rad(EL) + 1.5 + 1e-6)
+    # a tighter limit (dragged in) → the track stops there, no base end
+    xe, ye = scr(EL)
+    v._seed_press(pane, xe, ye)                 # (with no trace: draggable)
+    check(f"{tag}: (no grab while a trace is drawn)",
+          getattr(v, "_lv_at_ref_drag", None) is None)
+    v._draft = None
+    v._seed_press(pane, xe, ye)
+    tight = APEX + 50.0 * AX + 27.0 * ES
+    x2, y2 = scr(tight)
+    v._seed_move(pane, (xe + x2) / 2, (ye + y2) / 2)
+    v._seed_move(pane, x2, y2)
+    v._seed_release()
+    r = v._lv_at_refs()[v._lv_at_ref_idx()][("ext", sgn)]
+    check(f"{tag}: a limit marker drags (now ≈ 27 mm out)",
+          abs(r[1] - 27.0) < 1.0 and abs(r[0] - 50.0) < 1.0, r)
+    pts = [BS, APEX, epi_pt(1, 30.0), epi_pt(1, 40.0)]
+    v._draft = {"type": "polyline", "pane": pane,
+                "pts": [v._world3d_to_out(pane, P) for P in pts],
+                "pts3d": [np.asarray(P, float).copy() for P in pts]}
+    v._draft_redo = []
+    NOTES.clear()
+    v._lv_epi_autotrack()
+    d = v._draft
+    check(f"{tag}: with the tighter limit: no point outside it",
+          len(d["pts3d"]) > 4
+          and max(rad(P) for P in d["pts3d"][4:]) <= 27.0 + 1.5 + 1e-6
+          and np.linalg.norm(np.asarray(d["pts3d"][-1]) - BL) > 3.0,
+          [round(rad(P), 1) for P in d["pts3d"][4:]])
+    check(f"{tag}: … the note says why",
+          any(t("Epi範囲極限の外側に出るため停止") in n for n in NOTES), NOTES)
+    v._draft = None
+    # another plane: its own steps; back: this plane's markers again
+    v._lv["plane_idx"] = 1
+    v._lv_show_plane()
+    app.processEvents()
+    check(f"{tag}: the next plane starts at step 1, no markers",
+          v._lv_at_ref_step() == "base" and markers() == [], markers())
+    v._lv["plane_idx"] = 0
+    v._lv_show_plane()
+    app.processEvents()
+    check(f"{tag}: back: this plane's four markers",
+          len(markers()) == 4 and v._lv_at_ref_step() == "trace", markers())
+    # the template on → no steps, no markers
+    v._lv_tpl_state()["on"] = True
+    v._lv_sync_buttons()
+    check(f"{tag}: not with the template",
+          v._lv_at_ref_step() is None and markers() == [])
+    v._lv_tpl_state()["on"] = False
+    v._lv_sync_buttons()
+    check(f"{tag}: back without it", len(markers()) == 4)
+    # the plane gets its line → the steps / markers go
+    pts = ([epi_pt(-1, a) for a in (74, 60, 45, 30, 15)] + [APEX]
+           + [epi_pt(1, a) for a in (15, 30, 45, 60, 74)])
+    v._draft = {"type": "polyline", "pane": pane,
+                "pts": [v._world3d_to_out(pane, P) for P in pts],
+                "pts3d": [np.asarray(P, float).copy() for P in pts]}
+    v._draft_redo = []
+    v._measure_finish_draft()
+    app.processEvents()
+    check(f"{tag}: the plane's line finished → no steps, no markers",
+          v._lv_has_border(pane, "epi") and v._lv_at_ref_step() is None
+          and markers() == [], (v._lv_at_ref_step(), markers()))
+    # not the MV-AoV method → the trace starts as before (no steps)
+    v._lv["plane_idx"] = 2
+    v._lv_show_plane()
+    orig = v._lv_tpl_frame
+    v._lv_tpl_frame = lambda: None
+    check(f"{tag}: without the MV-AoV frame: no steps",
+          v._lv_at_ref_step() is None)
+    v._lv_tpl_frame = orig
+    v.close()
+
+
+for cls, tag in VIEWERS:
+    run(cls, tag)
+
+# i18n: the guidance in every language
+from multi_dicomviewer import i18n  # noqa: E402
+
+for lang in ("en", "es", "zh"):
+    i18n.set_language(lang)
+    for k, s in mx._STEP_TEXT.items():
+        check(f"i18n {lang}: step {k} translated", t(s) != s, t(s))
+    check(f"i18n {lang}: the limit stop translated",
+          t(mx._WHY["limit"]) != mx._WHY["limit"])
+i18n.set_language("en")
+
+print("ALL PASS" if not fails else f"{len(fails)} FAIL: {fails}")
+sys.exit(1 if fails else 0)

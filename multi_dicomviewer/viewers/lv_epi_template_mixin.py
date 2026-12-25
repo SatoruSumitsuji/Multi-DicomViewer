@@ -508,6 +508,12 @@ class LVEpiTemplateMixin:
     def _lv_tpl_plane_changed(self) -> None:
         """Called at the end of the viewers' _lv_show_plane (◀ ▶ / A F): this
         plane's markers, on the new plane frame, and its guidance."""
+        at = getattr(self, "_lv_at_ref_markers", None)  # Epi 基部端 / 極限
+        if at is not None:
+            try:
+                at()
+            except Exception:                            # noqa: BLE001
+                pass
         st = getattr(self, "_lv_tpl", None)
         if st is None:
             return
