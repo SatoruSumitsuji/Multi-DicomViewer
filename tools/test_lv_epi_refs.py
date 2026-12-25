@@ -124,6 +124,43 @@ check("core: a weak stop tells its candidates (each counted once)",
 check("core: no diag when it stopped otherwise",
       lim.diag is None and rb.diag is None)
 
+# lung just outside a thin fat layer (user 2026-12-26): the track kept to the
+# lung's edge (learned outside ≈ −850 HU) and ran off past the apex
+def lung_case(fat, prm):
+    R_, L_, W_ = 30.0, 80.0, 8.0
+    A_ = np.array([60.0, 60.0, 20.0]); X_ = np.array([0., 0., 1.])
+    E_ = np.array([1., 0., 0.])
+    def re_(al):
+        al = np.clip(al, 0.0, L_)
+        return R_ * np.sqrt(np.clip(1.0 - ((L_ - al) / L_) ** 2, 0.0, 1.0))
+    zz, yy, xx = np.mgrid[0:120, 0:120, 0:120].astype(np.float32)
+    al = zz - A_[2]; rr = np.hypot(xx - 60.0, yy - 60.0); rv = re_(al)
+    ins = (al >= 0) & (al <= L_)
+    v = np.full(zz.shape, -90.0, np.float32)
+    v[ins & (rr <= rv)] = 120.0
+    v[ins & (rr <= rv - W_)] = 420.0
+    v[(xx > 60 + rv + fat) & (al > 15)] = -850.0
+    v[(xx > 60 + 18 + fat) & (al <= 15)] = -850.0
+    v += np.random.default_rng(3).normal(0, 15, v.shape).astype(np.float32)
+    sd = [A_ + 74 * X_ + re_(74) * E_, A_ + 64 * X_ + re_(64) * E_]
+    r = et.track_epi(v, (1, 1, 1), A_, X_, E_, L_, sd,
+                     stops=[A_, A_ + L_ * X_] + sd, prm=prm)
+    err = [abs(float(np.hypot(*(P - A_)[:2]) - re_(float((P - A_) @ X_))))
+           for P in r.points]
+    return r, err
+check("core: lung outside is read as fat by default (floor −100 HU)",
+      et.EpiTrackParams().floor_hu == -100.0)
+for fat in (1.0, 2.0, 6.0):
+    r, err = lung_case(fat, et.EpiTrackParams(inward_mm=0.0))
+    check(f"core: lung {fat:.0f} mm outside the epicardium → the epicardium "
+          "tracked (learned outside ≈ fat, within 1 mm, to the apex)",
+          r.hu_out > -200 and r.hu_in > 80 and len(err) >= 5
+          and max(err) < 1.0 and r.reason == "landmark",
+          (r.reason, r.hu_in, r.hu_out, err))
+r, err = lung_case(2.0, et.EpiTrackParams(inward_mm=0.0, floor_hu=None))
+check("core: … without the floor it followed the lung (the reported fault)",
+      r.hu_out < -500 and max(err) > 5.0, (r.reason, r.hu_out, err))
+
 # ---------------------------------------------------------------- viewers
 from PyQt6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 

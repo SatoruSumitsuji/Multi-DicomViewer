@@ -73,6 +73,11 @@ class EpiTrackParams:
     stop_r_mm: float | None = None  # stop circle (None = spacing_mm, ≥ 8)
     limit_tol_mm: float = 1.5     # Epi範囲極限: allowed past the limit
     inward_mm: float = INWARD_DEFAULT  # edit points moved this far inside
+    #: CT values below this read as this (None = off): lung / air outside a
+    #: thin epicardial fat layer reads as fat, so the fat→lung step (~800 HU)
+    #: no longer outshines the myocardium→fat edge (~200 HU) — the track
+    #: followed the lung's edge instead of the epicardium (user 2026-12-26)
+    floor_hu: float | None = -100.0
     max_len_mm: float = 260.0
 
 
@@ -134,6 +139,8 @@ class _Plane:
              + pts2[None, :, 1:2] * self.es[None, None, :]
              + self.th[:, None, None] * self.pn[None, None, :])
         hu = sample_hu(self.vol, self.dims, P.reshape(-1, 3))
+        if self.prm.floor_hu is not None:
+            hu = np.maximum(hu, self.prm.floor_hu)      # NaN stays NaN
         return hu.reshape(len(self.th), len(self.offs)).mean(axis=0)
 
     def sides(self, prof, o0=0.0):
