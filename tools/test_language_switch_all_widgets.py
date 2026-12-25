@@ -63,14 +63,14 @@ def check(name, ok, info=""):
 i18n.set_language("en")
 check("retranslate_text: Japanese LV labels → English",
       [i18n.retranslate_text(s) for s in ("LVモード", "心外膜", "血流")]
-      == ["LV mode", "Epi", "Blood"])
+      == ["LV Mode", "Epi", "Blood"])        # (Title Case, user 2026-12-25)
 check("retranslate_text: already English / unknown → None",
-      i18n.retranslate_text("LV mode") is None
+      i18n.retranslate_text("LV Mode") is None
       and i18n.retranslate_text("Se031-40%.FullLv.json") is None
       and i18n.retranslate_text("") is None)
 i18n.set_language("ja")
 check("retranslate_text: English → Japanese",
-      i18n.retranslate_text("LV mode") == "LVモード")
+      i18n.retranslate_text("LV Mode") == "LVモード")
 
 from multi_dicomviewer.ui.main_window import MainWindow  # noqa: E402
 
