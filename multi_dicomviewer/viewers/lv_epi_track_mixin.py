@@ -318,9 +318,10 @@ class LVEpiTrackMixin:
         dg = res.diag
         if dg:
             s += t("／止まった所の候補 {n}：差が小さい {k1}・内側の値が違う {k2}"
-                   "・外側が明るい {k3}・範囲外 {k4}（候補の内側 {a} HU・"
-                   "外側 {b} HU）", n=dg["n"], k1=dg["contrast"],
+                   "・外側が明るい {k3}・範囲外 {k4}・心臓の外 {k5}（候補の"
+                   "内側 {a} HU・外側 {b} HU）", n=dg["n"], k1=dg["contrast"],
                    k2=dg["inside"], k3=dg["outside"], k4=dg["nan"],
+                   k5=dg.get("heart", 0),
                    a=hu(dg.get("hu_in")), b=hu(dg.get("hu_out")))
         s += t("／間隔 {sp} mm・内側補正 {iw} mm〕",
                sp=f"{prm.spacing_mm:.0f}",

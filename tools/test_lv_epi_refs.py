@@ -119,7 +119,8 @@ rw = et.track_epi(vol, DIMS, APEX, AX, ES, L, sep2, stops=[APEX, MVP] + sep2)
 dg = rw.diag or {}
 check("core: a weak stop tells its candidates (each counted once)",
       rw.reason == "weak" and dg.get("n") == et.EpiTrackParams().arc_n
-      and sum(dg.get(k, 0) for k in ("nan", "contrast", "inside", "outside"))
+      and sum(dg.get(k, 0) for k in ("nan", "heart", "contrast", "inside",
+                                     "outside"))
       == dg.get("n") and "hu_in" in dg and "hu_out" in dg, dg)
 check("core: no diag when it stopped otherwise",
       lim.diag is None and rb.diag is None)
@@ -157,9 +158,14 @@ for fat in (1.0, 2.0, 6.0):
           r.hu_out > -200 and r.hu_in > 80 and len(err) >= 5
           and max(err) < 1.0 and r.reason == "landmark",
           (r.reason, r.hu_in, r.hu_out, err))
-r, err = lung_case(2.0, et.EpiTrackParams(inward_mm=0.0, floor_hu=None))
-check("core: … without the floor it followed the lung (the reported fault)",
+r, err = lung_case(2.0, et.EpiTrackParams(inward_mm=0.0, floor_hu=None,
+                                          heart_hu=None))
+check("core: … without the floor (and the heart region) it followed the lung "
+      "(the reported fault)",
       r.hu_out < -500 and max(err) > 5.0, (r.reason, r.hu_out, err))
+r, err = lung_case(2.0, et.EpiTrackParams(inward_mm=0.0, floor_hu=None))
+check("core: … the heart region alone keeps it off the lung's far run "
+      "(user 2026-12-26)", max(err) < 5.0, (r.reason, err))
 
 # ---------------------------------------------------------------- viewers
 from PyQt6.QtWidgets import QApplication, QMessageBox  # noqa: E402

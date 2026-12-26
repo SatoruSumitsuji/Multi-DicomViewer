@@ -2804,7 +2804,7 @@
   "内側への補正：{mm} mm": "Corrección hacia dentro: {mm} mm",
   "AutoTrack の点を、エッジから内側（CT 値の高い側）へこの距離だけ寄せて置きます": "AutoTrack coloca sus puntos esta distancia hacia dentro del borde (hacia los valores de TC más altos)",
   "〔学習：内側 {a} HU・外側 {b} HU（差 {c}）": "[aprendido: dentro {a} HU, fuera {b} HU (diferencia {c})",
-  "／止まった所の候補 {n}：差が小さい {k1}・内側の値が違う {k2}・外側が明るい {k3}・範囲外 {k4}（候補の内側 {a} HU・外側 {b} HU）": " / candidatos donde se detuvo {n}: diferencia pequeña {k1}, valor interior distinto {k2}, exterior más claro {k3}, fuera de rango {k4} (candidatos: dentro {a} HU, fuera {b} HU)",
+  "／止まった所の候補 {n}：差が小さい {k1}・内側の値が違う {k2}・外側が明るい {k3}・範囲外 {k4}・心臓の外 {k5}（候補の内側 {a} HU・外側 {b} HU）": " / candidatos donde se detuvo {n}: diferencia pequeña {k1}, valor interior distinto {k2}, exterior más claro {k3}, fuera de rango {k4}, fuera del corazón {k5} (candidatos: dentro {a} HU, fuera {b} HU)",
   "／間隔 {sp} mm・内側補正 {iw} mm〕": " / separación {sp} mm, corrección hacia dentro {iw} mm]",
   "Spline:": "Spline:",
   "Lt {n}": "Lt {n}",

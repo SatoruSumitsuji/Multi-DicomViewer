@@ -27,6 +27,16 @@ on along the edge in the plane:
    stops where its next step would lie farther out than its side's limit
    (+ ``limit_tol_mm``) — no point lands outside them, and the track does
    not creep along the limit either ("limit").
+5. 心臓の連続領域 (user 2026-12-26): the plane's CT values (as the long-axis
+   pane shows it, at the CT's own voxel size) above ``heart_hu`` (0 HU: fat
+   and lung below) are split into connected regions after everything past
+   the MV-AoV point's line across the long axis (the side away from the
+   apex: the LA, the great vessels, the pulmonary veins) and outside the
+   apex … MV-AoV / Epi範囲極限 (+ margin) box is cleared; the one holding the
+   seed edge's inside is the heart. A candidate counts only while its
+   inside lies in the heart — a lung vessel (PA / PV branch) apart from the
+   heart is never followed. What touches the heart (the LAA, the RVOT, the
+   liver below) is the same region: no help there, no harm.
 
 The edge is followed in fine steps (``step_mm``) but edit points are placed
 only every ``spacing_mm`` along it, each ``inward_mm`` (0.5 mm) to the
@@ -78,6 +88,12 @@ class EpiTrackParams:
     #: no longer outshines the myocardium→fat edge (~200 HU) — the track
     #: followed the lung's edge instead of the epicardium (user 2026-12-26)
     floor_hu: float | None = -100.0
+    #: 心臓の連続領域 (user 2026-12-26): tissue above this CT value, joined
+    #: to the seed edge's inside, is the heart (None = no check)
+    heart_hu: float | None = 0.0
+    heart_margin_mm: float = 5.0  # the box round apex … MV / the limits
+    heart_half_mm: float = 90.0   # the box's half-width with no limit given
+    heart_frac: float = 0.5       # a candidate's inside in the heart: ≥ this
     max_len_mm: float = 260.0
 
 
@@ -89,9 +105,12 @@ class EpiTrackResult:
     #                       limit / seed_weak / seeds
     stop_idx: int = -1    # landmark: the index in *stops* run into
     #: why the last step found nothing (weak): the candidates, how many
-    #: failed each test (first failed: nan / contrast / inside / outside)
+    #: failed each test (first failed: nan / heart / contrast / inside /
+    #: outside)
     #: and their inside / outside CT values (median) — user 2026-12-26
     diag: dict | None = None
+    #: the heart region's check was on (the seed edge's inside found in it)
+    heart: bool = False
     hu_in: float = float("nan")
     hu_out: float = float("nan")
     contrast: float = float("nan")
@@ -168,6 +187,64 @@ class _Plane:
         return bo
 
 
+class _Heart:
+    """心臓の連続領域 (user 2026-12-26) on one long-axis plane: the plane's CT
+    values above ``heart_hu`` (fat / lung below), past the MV-AoV point's
+    line (along > L) and outside the box cleared, split into connected
+    regions; the heart = the region holding the seed edge's inside."""
+
+    def __init__(self, pl, dims, L, lim, prm):
+        p = prm
+        self.h = h = float(np.clip(min(float(d) for d in dims), 0.25, 1.0))
+        m = p.heart_margin_mm
+        w_pos = lim.get(1, p.heart_half_mm) + m
+        w_neg = lim.get(-1, p.heart_half_mm) + m
+        self.a0, self.s0 = -m, -w_neg
+        aa = np.arange(-m, L + 1e-9, h)            # nothing past the MV line
+        ss = np.arange(-w_neg, w_pos + 1e-9, h)
+        A, S = np.meshgrid(aa, ss, indexing="ij")
+        P = (pl.apex[None, None, :] + A.reshape(1, -1, 1) * pl.ax[None, None]
+             + S.reshape(1, -1, 1) * pl.es[None, None]
+             + pl.th[:, None, None] * pl.pn[None, None, :])
+        hu = sample_hu(pl.vol, dims, P.reshape(-1, 3))
+        hu = hu.reshape(len(pl.th), -1).mean(axis=0).reshape(A.shape)
+        from scipy import ndimage
+        self.lab, _n = ndimage.label(hu > p.heart_hu)
+        self.mask = None
+
+    def labels(self, Q):
+        """The region label at plane points Q ((N, 2)); 0 = none / outside."""
+        Q = np.asarray(Q, float).reshape(-1, 2)
+        i = np.rint((Q[:, 0] - self.a0) / self.h).astype(int)
+        j = np.rint((Q[:, 1] - self.s0) / self.h).astype(int)
+        ok = ((i >= 0) & (i < self.lab.shape[0])
+              & (j >= 0) & (j < self.lab.shape[1]))
+        out = np.zeros(len(Q), int)
+        out[ok] = self.lab[i[ok], j[ok]]
+        return out
+
+    def choose(self, Q):
+        """The heart = the most frequent region at the seed edge's inside
+        points Q. False when none of them lies in a region (check off)."""
+        lb = self.labels(Q)
+        lb = lb[lb > 0]
+        if not len(lb):
+            return False
+        self.mask = self.lab == int(np.bincount(lb).argmax())
+        return True
+
+    def frac(self, Q):
+        """The share of plane points Q in the heart."""
+        Q = np.asarray(Q, float).reshape(-1, 2)
+        i = np.rint((Q[:, 0] - self.a0) / self.h).astype(int)
+        j = np.rint((Q[:, 1] - self.s0) / self.h).astype(int)
+        ok = ((i >= 0) & (i < self.mask.shape[0])
+              & (j >= 0) & (j < self.mask.shape[1]))
+        if not len(Q):
+            return 0.0
+        return float(self.mask[i[ok], j[ok]].sum()) / len(Q)
+
+
 def track_epi(vol, dims, apex, axis_dir, e_s, length_mm, seeds, stops=(),
               prm: EpiTrackParams | None = None,
               s_limit=None) -> EpiTrackResult:
@@ -198,8 +275,9 @@ def track_epi(vol, dims, apex, axis_dir, e_s, length_mm, seeds, stops=(),
         return sig * _rot(d, 90.0)
 
     # learn: the CT values across the edge between the last two points
-    ins, outs = [], []
+    ins, outs, seed_in = [], [], []
     n0 = nrm(t)
+    o_in = pl.offs[(pl.offs >= prm.side_lo) & (pl.offs <= prm.side_hi)]
     for f in np.linspace(0.15, 0.85, 7):
         q = q1 + f * (q2 - q1)
         pr = pl.profile(q, n0)
@@ -208,6 +286,7 @@ def track_epi(vol, dims, apex, axis_dir, e_s, length_mm, seeds, stops=(),
         if np.isfinite(a) and np.isfinite(b):
             ins.append(a)
             outs.append(b)
+            seed_in.extend(q + (o0 + o) * n0 for o in o_in)
     if not ins:
         res.reason = "seed_weak"
         return res
@@ -227,6 +306,12 @@ def track_epi(vol, dims, apex, axis_dir, e_s, length_mm, seeds, stops=(),
         if v is not None and np.isfinite(float(v)):
             lim[1 if float(k) > 0 else -1] = float(v) + prm.limit_tol_mm
     side0 = np.sign(q2[1]) or np.sign(q1[1]) or 1.0
+    heart = None
+    if prm.heart_hu is not None and L > 0:
+        heart = _Heart(pl, dims, L, lim, prm)
+        if not heart.choose(seed_in):
+            heart = None                 # the seed edge not in tissue: off
+    res.heart = heart is not None
 
     # start on the edge at the last point
     pr = pl.profile(q2, nrm(t))
@@ -248,7 +333,8 @@ def track_epi(vol, dims, apex, axis_dir, e_s, length_mm, seeds, stops=(),
             res.stop_idx = hit
             break
         best, best_sc = None, -np.inf
-        dg = {"n": 0, "nan": 0, "contrast": 0, "inside": 0, "outside": 0}
+        dg = {"n": 0, "nan": 0, "heart": 0, "contrast": 0, "inside": 0,
+              "outside": 0}
         av, bv = [], []
         for th in np.linspace(-prm.arc_deg, prm.arc_deg, prm.arc_n):
             d = _rot(t, th)
@@ -263,6 +349,10 @@ def track_epi(vol, dims, apex, axis_dir, e_s, length_mm, seeds, stops=(),
                 continue
             av.append(a)
             bv.append(b)
+            if heart is not None and heart.frac(
+                    X[None, :] + o_in[:, None] * n[None, :]) < prm.heart_frac:
+                dg["heart"] += 1         # its inside is not the heart
+                continue
             if (a - b) < prm.keep_ratio * con:
                 dg["contrast"] += 1
                 continue
