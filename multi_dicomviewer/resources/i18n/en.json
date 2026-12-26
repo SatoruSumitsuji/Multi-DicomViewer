@@ -1721,12 +1721,8 @@
   "／止まった所の候補 {n}：差が小さい {k1}・内側の値が違う {k2}・外側が明るい {k3}・範囲外 {k4}・心臓の外 {k5}（候補の内側 {a} HU・外側 {b} HU）": " / candidates where it stopped {n}: small difference {k1}, inside value differs {k2}, outside brighter {k3}, out of range {k4}, outside the heart {k5} (candidates: inside {a} HU, outside {b} HU)",
   "／間隔 {sp} mm・内側補正 {iw} mm〕": " / spacing {sp} mm, inward correction {iw} mm]",
   "Spline:": "Spline:",
-  "Lt {n}": "Lt {n}",
-  "Rt {n}": "Rt {n}",
-  "スプライン補正の滑らかさ（SAX 表示中）。Lt＝短軸（左の画像）、Rt＝長軸（右の画像）。＋でより滑らかに、−で元の線に近づけます。数字は段階（0＝補正なし … 5＝最も滑らか）": "Smoothness of the spline correction (in SAX). Lt = short axis (the left image), Rt = long axis (the right image). + smoother, − closer to the original line. The number is the step (0 = no correction … 5 = smoothest)",
+  "スプライン補正の丸さ（SAX 表示中・左の短軸の Epi 線）。＋でより円に近く、−で元の線に近づけます。数字は段階（0＝補正なし・1・2・2.5・3＝最も丸い）": "Roundness of the spline correction (in SAX, the Epi line on the short axis, left image). + makes it closer to a circle, − brings it back toward the original line. The number is the step (0 = no correction, 1, 2, 2.5, 3 = roundest)",
+  "スプライン：{n}（0＝補正なし … 3＝最も丸い）": "Spline: {n} (0 = no correction … 3 = roundest)",
   "短軸（左の画像）の Epi 線をより滑らかに、円に近くします": "Make the Epi line on the short axis (the left image) smoother, closer to a circle",
-  "短軸（左の画像）の Epi 線を元の線に近づけます": "Bring the Epi line on the short axis (the left image) back towards the original line",
-  "長軸（右の画像）の Epi 線を上下方向により滑らかにします（点は白点線の上のまま）": "Make the Epi line on the long axis (the right image) smoother from base to apex (the points stay on the white dotted lines)",
-  "長軸（右の画像）の Epi 線を元の線に近づけます": "Bring the Epi line on the long axis (the right image) back towards the original line",
-  "スプライン：Lt {lt}・Rt {rt}（0＝補正なし … 5＝最も滑らか）": "Spline: Lt {lt}, Rt {rt} (0 = no correction … 5 = smoothest)"
+  "短軸（左の画像）の Epi 線を元の線に近づけます": "Bring the Epi line on the short axis (the left image) back towards the original line"
 }

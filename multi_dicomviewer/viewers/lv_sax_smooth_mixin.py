@@ -1,15 +1,14 @@
-"""LV Epi SAX stage — the spline's smoothing, short axis and long axis apart
-(user 2026-12-26): 「Spline: Lt ＋ − ｜ Rt ＋ −」 on the Epi row.
+"""LV Epi SAX stage — the spline's roundness (user 2026-12-26):
+「Spline: 2 ＋ −」 on the Epi row.
 
-- Lt (the short axis, the left image): ＋ rounder (towards a circle),
-  − back towards the border as it was;
-- Rt (the long axis, the right image): ＋ smoother along the wall (the
-  points stay on the white dotted lines), − back.
-
-Steps 0 (no smoothing) … 5; Lt 2 is the one fixed smoothing of before. The
-spline always works from the ORIGINAL rings (core
-``lv_epi_autocontour.refine_epi_short_axis`` / ``model.epi_sax_raw``), so
-− really goes back. Each press is one Ctrl+Z step.
+The number is the short-axis (the left image) step: ＋ rounder (towards a
+circle), − back towards the border as it was — 0 (no smoothing) / 1 / 2 /
+2.5 / 3 (the roundest; rounder was too round). 2 is the one fixed
+smoothing of before. The long-axis smoothing (Rt) has no button any more
+(user 2026-12-26: none was right) and stays 0. The spline always works
+from the ORIGINAL rings (core ``lv_epi_autocontour.refine_epi_short_axis``
+/ ``model.epi_sax_raw``), so − really goes back. Each press is one Ctrl+Z
+step.
 
 Also: entering SAX rebuilds the Epi on the default rings (the white dotted
 lines) — the trace's extra points (AutoTrack's every 5 / 10 mm) are not
@@ -25,14 +24,14 @@ from multi_dicomviewer.i18n import t
 
 
 class LVSaxSmoothMixin:
-    """The Lt / Rt ＋ − buttons and the SAX-entry rebuild."""
+    """The roundness ＋ − buttons and the SAX-entry rebuild."""
 
-    _LV_SM_KEYS = {"lt": "epi_sax_lt", "rt": "epi_sax_rt"}
+    _LV_SM_KEYS = {"lt": "epi_sax_lt"}
 
     # ------------------------------------------------------------------ UI
     def _lv_sm_make(self, lay, after) -> None:
-        """The 「Spline: Lt ＋ − ｜ Rt ＋ −」 group, put into *lay* right
-        after the widget *after* (the スプライン補正 button)."""
+        """The 「Spline: n ＋ −」 group, put into *lay* right after the
+        widget *after* (the スプライン補正 button)."""
         from PyQt6.QtWidgets import QHBoxLayout, QLabel, QWidget
         from multi_dicomviewer.ui.study_browser import FitButton
         box = QWidget()
@@ -40,32 +39,27 @@ class LVSaxSmoothMixin:
         h.setContentsMargins(4, 0, 4, 0)
         h.setSpacing(2)
         cap = QLabel(t("Spline:"))
-        cap.setToolTip(t("スプライン補正の滑らかさ（SAX 表示中）。Lt＝短軸（左の画像）、"
-                         "Rt＝長軸（右の画像）。＋でより滑らかに、−で元の線に近づけます。"
-                         "数字は段階（0＝補正なし … 5＝最も滑らか）"))
+        cap.setToolTip(t("スプライン補正の丸さ（SAX 表示中・左の短軸の Epi 線）。＋でより"
+                         "円に近く、−で元の線に近づけます。数字は段階（0＝補正なし・1・2・"
+                         "2.5・3＝最も丸い）"))
         h.addWidget(cap)
         self._lv_sm_lbl = {}
         self._lv_sm_btn = {}
         tips = {
-            ("lt", 1): t("短軸（左の画像）の Epi 線をより滑らかに、円に近くします"),
-            ("lt", -1): t("短軸（左の画像）の Epi 線を元の線に近づけます"),
-            ("rt", 1): t("長軸（右の画像）の Epi 線を上下方向により滑らかにします"
-                         "（点は白点線の上のまま）"),
-            ("rt", -1): t("長軸（右の画像）の Epi 線を元の線に近づけます"),
+            1: t("短軸（左の画像）の Epi 線をより滑らかに、円に近くします"),
+            -1: t("短軸（左の画像）の Epi 線を元の線に近づけます"),
         }
-        for which in ("lt", "rt"):
-            lb = QLabel()
-            lb.setToolTip(cap.toolTip())
-            h.addWidget(lb)
-            self._lv_sm_lbl[which] = lb
-            for d, txt in ((1, "+"), (-1, "−")):
-                b = FitButton(txt)
-                b.setHelpToolTip(tips[(which, d)])
-                b.clicked.connect(
-                    lambda _=False, w=which, dd=d: self._lv_sm_step(w, dd))
-                b.setStyleSheet(getattr(self, "_BTN_DIS", ""))
-                h.addWidget(b)
-                self._lv_sm_btn[(which, d)] = b
+        lb = QLabel()
+        lb.setToolTip(cap.toolTip())
+        h.addWidget(lb)
+        self._lv_sm_lbl["lt"] = lb
+        for d, txt in ((1, "+"), (-1, "−")):
+            b = FitButton(txt)
+            b.setHelpToolTip(tips[d])
+            b.clicked.connect(lambda _=False, dd=d: self._lv_sm_step("lt", dd))
+            b.setStyleSheet(getattr(self, "_BTN_DIS", ""))
+            h.addWidget(b)
+            self._lv_sm_btn[("lt", d)] = b
         self._lv_sm_box = box
         i = lay.indexOf(after)
         lay.insertWidget(i + 1 if i >= 0 else lay.count(), box)
@@ -75,16 +69,8 @@ class LVSaxSmoothMixin:
         from multi_dicomviewer.core import lv_epi_autocontour as ea
         lv = getattr(self, "_lv", None)
         model = lv.get("model") if lv else None
-        out = {}
-        for which, attr in self._LV_SM_KEYS.items():
-            dflt = ea.LT_DEFAULT if which == "lt" else ea.RT_DEFAULT
-            try:
-                v = int(getattr(model, attr, dflt)) if model is not None \
-                    else dflt
-            except (TypeError, ValueError):
-                v = dflt
-            out[which] = min(ea.SMOOTH_MAX, max(0, v))
-        return out
+        return {"lt": ea.lt_step(model) if model is not None
+                else ea.LT_DEFAULT}
 
     def _lv_sm_ready(self) -> bool:
         """SAX is up with an Epi the spline has run on."""
@@ -96,47 +82,46 @@ class LVSaxSmoothMixin:
         return bool(ok and getattr(model, "epi_sax_levels", None) is not None)
 
     def _lv_sm_sync(self) -> None:
-        """Labels (the steps) and which ＋ / − can be pressed."""
+        """The label (the step) and which ＋ / − can be pressed."""
         if not getattr(self, "_lv_sm_lbl", None):
             return
         from multi_dicomviewer.core import lv_epi_autocontour as ea
-        st = self._lv_sm_steps()
+        v = self._lv_sm_steps()["lt"]
         ready = self._lv_sm_ready()
-        for which, lb in self._lv_sm_lbl.items():
-            lb.setText(t("Lt {n}", n=st[which]) if which == "lt"
-                       else t("Rt {n}", n=st[which]))
-            self._lv_sm_btn[(which, 1)].setEnabled(
-                ready and st[which] < ea.SMOOTH_MAX)
-            self._lv_sm_btn[(which, -1)].setEnabled(ready and st[which] > 0)
+        self._lv_sm_lbl["lt"].setText(ea.lt_text(v))
+        self._lv_sm_btn[("lt", 1)].setEnabled(ready and v < ea.LT_STEPS[-1])
+        self._lv_sm_btn[("lt", -1)].setEnabled(ready and v > ea.LT_STEPS[0])
 
     # -------------------------------------------------------------- actions
     def _lv_sm_step(self, which: str, d: int) -> bool:
-        """＋ (d = 1) / − (d = −1) on Lt or Rt: the spline again at the new
+        """＋ (d = 1) / − (d = −1): the spline again at the next / previous
         step, from the original rings — one Ctrl+Z step. True = applied."""
         from multi_dicomviewer.core import lv_epi_autocontour as ea
-        if not self._lv_sm_ready():
+        if which != "lt" or not self._lv_sm_ready():
             return False
         model = self._lv["model"]
-        attr = self._LV_SM_KEYS[which]
-        old = self._lv_sm_steps()[which]
-        new = min(ea.SMOOTH_MAX, max(0, old + int(d)))
-        if new == old:
+        old = self._lv_sm_steps()["lt"]
+        steps = list(ea.LT_STEPS)
+        i = steps.index(old) + (1 if d > 0 else -1)
+        if not 0 <= i < len(steps):
             return False
+        new = steps[i]
         self._lv_capture_current()
         undo = self._lv_section_snap(model)
-        setattr(model, attr, new)
+        old_rt = getattr(model, "epi_sax_rt", 0)
+        model.epi_sax_lt = new
+        model.epi_sax_rt = 0                 # no long-axis smoothing any more
         if not self._lv_auto_spline_run(model):
-            setattr(model, attr, old)
+            model.epi_sax_lt, model.epi_sax_rt = old, old_rt
             self._lv_sm_sync()
             return False
         redo = self._lv_section_snap(model)
         self._undo_record(lambda s=undo: self._lv_section_restore(s),
                           lambda s=redo: self._lv_section_restore(s))
         self._lv_sm_sync()
-        st = self._lv_sm_steps()
         try:
-            self._lvv_prompt(t("スプライン：Lt {lt}・Rt {rt}（0＝補正なし … 5＝最も滑らか）",
-                               lt=st["lt"], rt=st["rt"]))
+            self._lvv_prompt(t("スプライン：{n}（0＝補正なし … 3＝最も丸い）",
+                               n=ea.lt_text(new)))
         except Exception:                                # noqa: BLE001
             pass
         return True
@@ -154,6 +139,7 @@ class LVSaxSmoothMixin:
                 or len(getattr(model, "epi_contours", {})) < 3):
             return False
         from multi_dicomviewer.core import lv_epi_autocontour as ea
+        model.epi_sax_rt = 0                 # no long-axis smoothing any more
         try:
             st = ea.refine_epi_short_axis(
                 self._vol, self._dims, model, keep_edits=True, entry=True,
@@ -182,5 +168,5 @@ class LVSaxSmoothMixin:
             return
         model.epi_sax_raw = copy.deepcopy(snap.get("raw"))
         model.epi_sax_lt = snap["lt"]
-        model.epi_sax_rt = snap["rt"]
+        model.epi_sax_rt = snap.get("rt", 0)
         self._lv_sm_sync()

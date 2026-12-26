@@ -321,14 +321,19 @@ def _fill_nan_periodic(r):
 def _smooth_ring(theta_deg, r, harmonics):
     """Periodic circumferential low-pass of a UNIFORMLY-sampled ring r(θ): keep
     harmonics 0..*harmonics* (drops high-frequency noise, keeps the D-shape).
-    Returns the smoothed radii at the same angles."""
+    A fractional *harmonics* (3.5) keeps the next harmonic in part (half:
+    between 4 and 3 — user 2026-12-26). Returns the smoothed radii at the
+    same angles."""
     rr = np.asarray(r, float)
     n = len(rr)
     if n < 4:
         return rr
     F = np.fft.rfft(rr)
-    if harmonics + 1 < len(F):
-        F[harmonics + 1:] = 0.0
+    k = int(np.floor(float(harmonics)))
+    frac = float(harmonics) - k
+    if k + 1 < len(F):
+        F[k + 1] *= frac
+        F[k + 2:] = 0.0
     return np.fft.irfft(F, n)
 
 
@@ -378,10 +383,12 @@ def _edited_levels(model, amax, prev_levels):
     return _merge_levels(hits, tol)
 
 
-#: Lt (short-axis) smoothing steps 0 … 5 → the harmonics kept round the ring
-#: (None = all: no smoothing; 1 = an off-centre circle). Step 2 (4) is the
-#: one fixed smoothing of before (user 2026-12-26: rounder on demand).
-LT_HARMONICS = (None, 5, 4, 3, 2, 1)
+#: Lt (short-axis) smoothing steps → the harmonics kept round the ring
+#: (None = all: no smoothing). Step 2 (4) is the one fixed smoothing of
+#: before (user 2026-12-26: rounder on demand); 2.5 lies between 2 and 3 and
+#: nothing rounder than 3 (user 2026-12-26: too round, not needed).
+LT_STEPS = (0, 1, 2, 2.5, 3)
+LT_HARMONICS = {0: None, 1: 5, 2: 4, 2.5: 3.5, 3: 3}
 LT_DEFAULT = 2
 #: Rt (long-axis) smoothing steps 0 … 5 → passes of the along smoothing.
 RT_PASSES = (0, 1, 2, 4, 7, 12)
@@ -397,6 +404,23 @@ def _step(model, name, default):
     except (TypeError, ValueError):
         v = default
     return min(SMOOTH_MAX, max(0, v))
+
+
+def lt_step(model):
+    """The model's Lt step, on ``LT_STEPS`` (the nearest; an older file's
+    4 / 5 → 3, the roundest kept)."""
+    try:
+        v = float(getattr(model, "epi_sax_lt", LT_DEFAULT))
+    except (TypeError, ValueError):
+        v = float(LT_DEFAULT)
+    if not np.isfinite(v):
+        v = float(LT_DEFAULT)
+    return min(LT_STEPS, key=lambda s: abs(s - v))
+
+
+def lt_text(v):
+    """An Lt step as shown: 0 / 1 / 2 / 2.5 / 3."""
+    return f"{v:g}"
 
 
 def _smooth_along(levels, col, passes):
@@ -547,7 +571,7 @@ def refine_epi_short_axis(vol, dims, model, prm=None, harmonics=None,
         if np.isfinite(r).all():
             cur[li] = r
     raw = _merge_raw(model, levels, thetas, cur)
-    lt = _step(model, "epi_sax_lt", LT_DEFAULT)
+    lt = lt_step(model)
     rt = _step(model, "epi_sax_rt", RT_DEFAULT)
     harm = LT_HARMONICS[lt] if harmonics is None else harmonics
     ring = np.full((len(levels), nth), np.nan)

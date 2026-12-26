@@ -1830,7 +1830,5 @@
   "Drag the two ▼ to set the part the MP4 export writes (both ends = every frame).": "2つの▼をドラッグして MP4 書き出しの範囲を決めます（両端＝全フレーム）。",
   "LV/Coronary/Territory Tab": "LV/Coronary/Territory Tab",
   "Show the LV/Coronary/Territory tab (the active pane's CT analysis) — e.g. after it was closed": "LV/Coronary/Territory タブ（アクティブな画面の CT の解析）を表示します。閉じてしまったときなどに使います",
-  "Spline:": "Spline:",
-  "Lt {n}": "Lt {n}",
-  "Rt {n}": "Rt {n}"
+  "Spline:": "Spline:"
 }

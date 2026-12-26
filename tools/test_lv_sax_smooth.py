@@ -3,11 +3,13 @@
 
 (1) entering SAX puts the Epi on the default rings (the white dotted lines)
     only — a dense trace (AutoTrack's every 5 mm) gets no rings of its own;
-(2)+(3) 「Spline: Lt ＋ − ｜ Rt ＋ −」: Lt rounds the short axis (5 = a
-    circle), Rt smooths along the wall without pulling the apical dome in;
-    both always from the ORIGINAL rings, so − goes back exactly; a hand
-    edit takes its place in the original; saved with the model; one
-    Ctrl+Z step a press.
+(2)+(3) 「Spline: 2 ＋ −」: the number (Lt) rounds the short axis — steps
+    0 / 1 / 2 / 2.5 / 3 (user 2026-12-26: 2.5 between 2 and 3, nothing
+    rounder than 3; no Lt / Rt words, no Rt buttons — the long axis stays
+    unsmoothed); the core's Rt still smooths along the wall without pulling
+    the apical dome in; always from the ORIGINAL rings, so − goes back
+    exactly; a hand edit takes its place in the original; saved with the
+    model; one Ctrl+Z step a press.
 
 Core on a synthetic LV (no patient data); both viewers (whichever import
 here): the buttons on the Epi row and the press / undo on a fake host.
@@ -123,15 +125,23 @@ check("core: a re-run with nothing changed changes nothing (no compounding)",
 
 devs, dent = [], []
 j = m.meridian_angles().index(DENT_TH)
-for lt in range(6):
+check("core: the steps 0 / 1 / 2 / 2.5 / 3 (nothing rounder than 3)",
+      tuple(ea.LT_STEPS) == (0, 1, 2, 2.5, 3), ea.LT_STEPS)
+for lt in ea.LT_STEPS:
     m.epi_sax_lt = lt
     ea.refine_epi_short_axis(None, None, m, keep_edits=True)
     devs.append(circ_dev(m))
     dent.append(ring(m, 4)[j])
 check("core: Lt ＋ → rounder step by step (the dent filled in)",
-      all(devs[i + 1] < devs[i] for i in range(5))
-      and all(dent[i + 1] > dent[i] for i in range(5)), (devs, dent))
-check("core: Lt 5 = a circle (off-centre allowed)", devs[5] < 0.05, devs)
+      all(devs[i + 1] < devs[i] for i in range(4))
+      and all(dent[i + 1] > dent[i] for i in range(4)), (devs, dent))
+check("core: 2.5 lies between 2 and 3 (not near either)",
+      devs[2] > devs[3] > devs[4]
+      and 0.2 < (devs[2] - devs[3]) / (devs[2] - devs[4]) < 0.8, devs)
+m.epi_sax_lt = 5                                  # an older file's step
+check("core: an older 4 / 5 → 3 (the roundest kept)",
+      ea.lt_step(m) == 3 and ea.lt_text(2.5) == "2.5"
+      and ea.lt_text(2) == "2")
 raw = np.asarray(m.epi_sax_raw["r"], float)
 m.epi_sax_lt = 0
 ea.refine_epi_short_axis(None, None, m, keep_edits=True)
@@ -183,7 +193,7 @@ check("core: a hand edit → the original at that point = where it was put",
 check("core: … the rest of the original unchanged",
       np.allclose(raw_a[mask], raw_b[mask], atol=1e-6))
 shown = ea._prior_radius(m, th_e, lv4)
-m.epi_sax_lt = 4
+m.epi_sax_lt = 3
 ea.refine_epi_short_axis(None, None, m, keep_edits=True)
 m.epi_sax_lt = 2
 ea.refine_epi_short_axis(None, None, m, keep_edits=True)
@@ -220,14 +230,18 @@ check("core: … the other planes' original kept",
       np.allclose(raw1[:, others], raw0[:, others], atol=1e-6))
 
 # saved with the model; a reset (levels None) drops the stale original
-m.epi_sax_lt, m.epi_sax_rt = 4, 3
+m.epi_sax_lt, m.epi_sax_rt = 2.5, 3
 d = m.to_dict()
 m2 = LVModel.from_dict(d)
-check("core: saved and loaded (original rings, Lt, Rt)",
+check("core: saved and loaded (original rings, Lt 2.5, Rt)",
       m2.epi_sax_raw is not None and np.allclose(
           np.asarray(m2.epi_sax_raw["r"], float),
           np.asarray(m.epi_sax_raw["r"], float), equal_nan=True)
-      and m2.epi_sax_lt == 4 and m2.epi_sax_rt == 3)
+      and m2.epi_sax_lt == 2.5 and m2.epi_sax_rt == 3)
+m.epi_sax_lt = 2
+check("core: a whole step is saved as an integer",
+      m.to_dict()["epi_sax_lt"] == 2
+      and isinstance(m.to_dict()["epi_sax_lt"], int))
 m3 = model()
 ea.refine_epi_short_axis(None, None, m3)
 for phi in m3.plane_angles():
@@ -267,14 +281,17 @@ for mod, C in classes:
     v = C()
     v.resize(1400, 800)
     lay = v._lv_saxspl_btn.parentWidget().layout()
-    check(f"{mod}: 「Spline: Lt ＋ − ｜ Rt ＋ −」 right after スプライン補正",
+    check(f"{mod}: 「Spline: 2 ＋ −」 right after スプライン補正",
           lay.indexOf(v._lv_sm_box) == lay.indexOf(v._lv_saxspl_btn) + 1,
           (lay.indexOf(v._lv_sm_box), lay.indexOf(v._lv_saxspl_btn)))
-    check(f"{mod}: labels Lt 2 / Rt 0, buttons + / −",
-          v._lv_sm_lbl["lt"].text() == t("Lt {n}", n=2)
-          and v._lv_sm_lbl["rt"].text() == t("Rt {n}", n=0)
+    from PyQt6.QtWidgets import QLabel  # noqa: E402
+    texts = [w.text() for w in v._lv_sm_box.findChildren(QLabel)]
+    check(f"{mod}: the number only (no Lt / Rt), one ＋ / −",
+          v._lv_sm_lbl["lt"].text() == "2" and list(v._lv_sm_lbl) == ["lt"]
+          and set(v._lv_sm_btn) == {("lt", 1), ("lt", -1)}
           and v._lv_sm_btn[("lt", 1)].text() == "+"
-          and v._lv_sm_btn[("rt", -1)].text() == "−")
+          and v._lv_sm_btn[("lt", -1)].text() == "−"
+          and not any("Lt" in x or "Rt" in x for x in texts), texts)
     check(f"{mod}: not in SAX → disabled",
           not any(b.isEnabled() for b in v._lv_sm_btn.values()))
 
@@ -310,39 +327,39 @@ for mod, C in classes:
           h._lv_sax_entry_spline() and on_rings(mdl)
           and all(len(p) <= 17 for p in mdl.epi_planes.values()))
     h._lv_sm_sync()
-    check(f"{mod}: in SAX → Lt ＋ − / Rt ＋ usable, Rt − not (at 0)",
+    check(f"{mod}: in SAX → ＋ − usable",
           v._lv_sm_btn[("lt", 1)].isEnabled()
-          and v._lv_sm_btn[("lt", -1)].isEnabled()
-          and v._lv_sm_btn[("rt", 1)].isEnabled()
-          and not v._lv_sm_btn[("rt", -1)].isEnabled())
+          and v._lv_sm_btn[("lt", -1)].isEnabled())
     A0 = planes(mdl)
     d0 = circ_dev(mdl)
+    mdl.epi_sax_rt = 2                     # e.g. from a file of before
     ok = h._lv_sm_step("lt", 1)
-    check(f"{mod}: Lt ＋ → step 3, rounder, the label, one undo step",
-          ok and mdl.epi_sax_lt == 3 and circ_dev(mdl) < d0
-          and v._lv_sm_lbl["lt"].text() == t("Lt {n}", n=3)
+    check(f"{mod}: ＋ → 2.5, rounder, the label, one undo step",
+          ok and mdl.epi_sax_lt == 2.5 and circ_dev(mdl) < d0
+          and v._lv_sm_lbl["lt"].text() == "2.5"
           and len(h.undos) == 1, (ok, mdl.epi_sax_lt, len(h.undos)))
-    check(f"{mod}: … the status line tells the steps",
-          bool(NOTES) and "Lt 3" in NOTES[-1] and "Rt 0" in NOTES[-1], NOTES)
+    check(f"{mod}: … the long axis is not smoothed (Rt back to 0)",
+          mdl.epi_sax_rt == 0)
+    check(f"{mod}: … the status line tells the step (no Lt / Rt)",
+          bool(NOTES) and "2.5" in NOTES[-1] and "Lt" not in NOTES[-1]
+          and "Rt" not in NOTES[-1], NOTES)
     h.undos[-1][0]()
-    check(f"{mod}: Ctrl+Z → Lt 2 and the Epi as before",
+    check(f"{mod}: Ctrl+Z → 2 and the Epi as before",
           mdl.epi_sax_lt == 2 and same(A0, planes(mdl))
-          and v._lv_sm_lbl["lt"].text() == t("Lt {n}", n=2))
+          and v._lv_sm_lbl["lt"].text() == "2")
     h.undos[-1][1]()
-    check(f"{mod}: Ctrl+Y → Lt 3 again", mdl.epi_sax_lt == 3)
-    h._lv_sm_step("lt", -1)
-    check(f"{mod}: Lt − → back exactly", mdl.epi_sax_lt == 2
-          and same(A0, planes(mdl)))
-    h._lv_sm_step("rt", 1)
-    h._lv_sm_step("rt", 1)
-    check(f"{mod}: Rt ＋ ＋ → Rt 2, the Epi changed",
-          mdl.epi_sax_rt == 2 and not same(A0, planes(mdl)))
-    h._lv_sm_step("rt", -1)
-    h._lv_sm_step("rt", -1)
+    check(f"{mod}: Ctrl+Y → 2.5 again", mdl.epi_sax_lt == 2.5)
+    ok3 = h._lv_sm_step("lt", 1)
     n = len(h.undos)
-    check(f"{mod}: Rt − − → back exactly; at 0 another − does nothing",
-          mdl.epi_sax_rt == 0 and same(A0, planes(mdl))
-          and not h._lv_sm_step("rt", -1) and len(h.undos) == n)
+    check(f"{mod}: ＋ → 3, the roundest: ＋ disabled, another ＋ does nothing",
+          ok3 and mdl.epi_sax_lt == 3
+          and not v._lv_sm_btn[("lt", 1)].isEnabled()
+          and not h._lv_sm_step("lt", 1) and len(h.undos) == n)
+    h._lv_sm_step("lt", -1)
+    h._lv_sm_step("lt", -1)
+    check(f"{mod}: − − → 2, back exactly", mdl.epi_sax_lt == 2
+          and same(A0, planes(mdl)))
+    check(f"{mod}: no Rt press any more", not h._lv_sm_step("rt", 1))
     h._lv_sax_active = lambda: False
     check(f"{mod}: outside SAX a press does nothing",
           not h._lv_sm_step("lt", 1) and mdl.epi_sax_lt == 2)

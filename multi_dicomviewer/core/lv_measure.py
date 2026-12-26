@@ -224,9 +224,10 @@ class LVModel:
         # epi_sax_levels is set (every reset clears that).
         self.epi_sax_raw: dict | None = None
         # Lt (short-axis, round the ring) / Rt (long-axis, along the wall)
-        # smoothing steps 0 (none) … 5 — lv_epi_autocontour.LT_HARMONICS /
-        # RT_PASSES; Lt 2 = the fixed smoothing before.
-        self.epi_sax_lt: int = 2
+        # smoothing steps — Lt 0 (none) / 1 / 2 / 2.5 / 3
+        # (lv_epi_autocontour.LT_STEPS), Rt 0 … 5 (RT_PASSES; no button since
+        # 2026-12-26, kept 0); Lt 2 = the fixed smoothing before.
+        self.epi_sax_lt: float = 2
         self.epi_sax_rt: int = 0
         # HU＋スプライン補正 has run on this Epi (button colour + re-run warning).
         self.epi_hu_done: bool = False
@@ -533,7 +534,9 @@ class LVModel:
                     "levels": [float(x) for x in raw["levels"]],
                     "thetas": [float(x) for x in raw["thetas"]],
                     "r": _g(raw["r"]), "disp": _g(raw["disp"])}
-        d["epi_sax_lt"] = int(self.epi_sax_lt)
+        d["epi_sax_lt"] = (int(self.epi_sax_lt)
+                           if float(self.epi_sax_lt).is_integer()
+                           else float(self.epi_sax_lt))
         d["epi_sax_rt"] = int(self.epi_sax_rt)
         if self.epi_hu_done:
             d["epi_hu_done"] = True
@@ -593,7 +596,7 @@ class LVModel:
                 except Exception:                        # noqa: BLE001
                     m.epi_sax_raw = None
         try:
-            m.epi_sax_lt = int(d.get("epi_sax_lt", 2))
+            m.epi_sax_lt = float(d.get("epi_sax_lt", 2))
             m.epi_sax_rt = int(d.get("epi_sax_rt", 0))
         except (TypeError, ValueError):
             pass
