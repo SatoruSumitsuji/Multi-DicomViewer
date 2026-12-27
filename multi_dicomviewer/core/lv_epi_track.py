@@ -37,6 +37,11 @@ on along the edge in the plane:
    inside lies in the heart — a lung vessel (PA / PV branch) apart from the
    heart is never followed. What touches the heart (the LAA, the RVOT, the
    liver below) is the same region: no help there, no harm.
+6. Apex通過 (user 2026-12-27): a stop point given in *through* (the apex)
+   that comes within the stop circle ahead is not a stop — the track goes
+   straight to it (it becomes an edit point as it is, whatever the CT
+   values there) and carries on round onto the other wall towards the base
+   (the learned values kept), so one run can trace both walls.
 
 The edge is followed in fine steps (``step_mm``) but edit points are placed
 only every ``spacing_mm`` along it, each ``inward_mm`` (0.5 mm) to the
@@ -104,6 +109,7 @@ class EpiTrackResult:
     reason: str = ""      # weak / landmark / edge / axis / loop / length /
     #                       limit / seed_weak / seeds
     stop_idx: int = -1    # landmark: the index in *stops* run into
+    passed: int = -1      # the index in *stops* passed through (the apex)
     #: why the last step found nothing (weak): the candidates, how many
     #: failed each test (first failed: nan / heart / contrast / inside /
     #: outside)
@@ -247,14 +253,17 @@ class _Heart:
 
 def track_epi(vol, dims, apex, axis_dir, e_s, length_mm, seeds, stops=(),
               prm: EpiTrackParams | None = None,
-              s_limit=None) -> EpiTrackResult:
+              s_limit=None, through=()) -> EpiTrackResult:
     """Extend the Epi trace *seeds* (its points in order, ≥ 2; world mm) on
     the plane through the long axis (*apex*, *axis_dir*) and its meridian
     direction *e_s*, *length_mm* = apex → MV-AoV point along the axis.
     *stops*: points the track must not run into (within the stop circle,
     ahead). *s_limit*: {+1 / -1: mm} — the farthest a point may lie from the
     axis on that side of the plane (s > 0 / s < 0; Epi範囲極限); a side not
-    given has none. → EpiTrackResult (its points exclude the seeds)."""
+    given has none. *through*: indices in *stops* passed through instead
+    of stopped at (the apex: once; it becomes an edit point and the track
+    carries on onto the other wall). → EpiTrackResult (its points exclude
+    the seeds)."""
     prm = prm or EpiTrackParams()
     res = EpiTrackResult()
     seeds = [np.asarray(s, float).reshape(3) for s in seeds]
@@ -319,15 +328,32 @@ def track_epi(vol, dims, apex, axis_dir, e_s, length_mm, seeds, stops=(),
     path = [q2.copy(), P.copy()] if np.linalg.norm(P - q2) > 1e-6 else [P]
     total = 0.0
     reason = "length"
+    thr = {int(i) for i in (through or ()) if 0 <= int(i) < len(st2)}
+    gone, mark, A_ = set(), None, None
     while total < prm.max_len_mm:
         # a stop point ahead within the circle → no further this way
         hit = -1
         for si, S in enumerate(st2):
+            if si in gone:
+                continue
             v = S - P
             dv = float(np.linalg.norm(v))
             if dv <= stop_r and dv > 1e-6 and float(v @ t) > 0.2 * dv:
                 hit = si
                 break
+        if hit >= 0 and hit in thr and mark is None:
+            # Apex通過 (user 2026-12-27): straight to it, then on round
+            A_ = st2[hit].copy()
+            total += float(np.linalg.norm(A_ - P))
+            t = _unit(A_ - P)
+            path.append(A_.copy())
+            mark = len(path) - 1
+            gone = {i for i in thr
+                    if float(np.linalg.norm(st2[i] - A_)) <= stop_r}
+            res.passed = hit
+            side0 = -side0
+            P = A_
+            continue
         if hit >= 0:
             reason = "landmark"
             res.stop_idx = hit
@@ -379,10 +405,14 @@ def track_epi(vol, dims, apex, axis_dir, e_s, length_mm, seeds, stops=(),
         if sd in lim and abs(float(best[1])) > lim[sd]:
             reason = "limit"             # outside the Epi範囲極限
             break
-        if not (0.0 < best[0] < L):
+        # round the apex just passed: the axis is crossed there and the
+        # dome may lie a little apical of the apex point
+        near = A_ is not None and float(
+            np.linalg.norm(best - A_)) < stop_r + prm.step_mm
+        if not ((-3.0 if near else 0.0) < best[0] < L):
             reason = "edge"
             break
-        if best[1] * side0 <= 0.5:
+        if not near and best[1] * side0 <= 0.5:
             reason = "axis"
             break
         if len(path) > 4 and min(float(np.linalg.norm(best - q))
@@ -398,30 +428,51 @@ def track_epi(vol, dims, apex, axis_dir, e_s, length_mm, seeds, stops=(),
     res.reason = reason
     pa = np.asarray(path, float)
     res.path = np.array([pl.to3(q) for q in pa])
-    # edit points every spacing along the path (from the last seed)
-    if len(pa) >= 2:
-        seg = np.linalg.norm(np.diff(pa, axis=0), axis=1)
-        cum = np.concatenate([[0.0], np.cumsum(seg)])
-        out = []
-
-        def put(i, f):
-            # user 2026-12-25: the points sat on the dark side of the edge —
-            # each goes inward_mm to the inside (the higher CT values: the
-            # learned inside is the brighter side), across the path there
-            q = pa[i] + f * (pa[i + 1] - pa[i])
-            d = _unit(pa[i + 1] - pa[i])
-            if prm.inward_mm and float(np.linalg.norm(d)) > 0:
-                q = q + prm.inward_mm * nrm(d)
-            out.append(q)
-        k = 1
-        while k * prm.spacing_mm <= cum[-1] + 1e-9:
-            s = k * prm.spacing_mm
-            i = int(np.searchsorted(cum, s) - 1)
-            i = max(0, min(i, len(pa) - 2))
-            put(i, (s - cum[i]) / max(seg[i], 1e-9))
-            k += 1
-        last = (k - 1) * prm.spacing_mm
-        if cum[-1] - last >= 0.4 * prm.spacing_mm:
-            put(len(pa) - 2, 1.0)
-        res.points = [pl.to3(q) for q in out]
+    # edit points every spacing along the path (from the last seed); the
+    # apex passed is a point as it is, the spacing starts again from it
+    out = []
+    if mark is None:
+        out = _spaced(pa, prm, nrm, False)
+    else:
+        out = _spaced(pa[:mark + 1], prm, nrm, True)
+        if len(pa) - mark >= 2:
+            out += _spaced(pa[mark:], prm, nrm, False)
+    res.points = [pl.to3(q) for q in out]
     return res
+
+
+def _spaced(pa, prm, nrm, end_exact):
+    """Edit points every ``spacing_mm`` along the fine path *pa* (from its
+    first point, excluded), each ``inward_mm`` inside; the path's end as a
+    point when the rest is long enough — or, *end_exact*, the end itself
+    (the apex passed: no inward shift, none closer than 0.4 spacing)."""
+    out = []
+    if len(pa) < 2:
+        return out
+    seg = np.linalg.norm(np.diff(pa, axis=0), axis=1)
+    cum = np.concatenate([[0.0], np.cumsum(seg)])
+
+    def put(i, f):
+        # user 2026-12-25: the points sat on the dark side of the edge —
+        # each goes inward_mm to the inside (the higher CT values: the
+        # learned inside is the brighter side), across the path there
+        q = pa[i] + f * (pa[i + 1] - pa[i])
+        d = _unit(pa[i + 1] - pa[i])
+        if prm.inward_mm and float(np.linalg.norm(d)) > 0:
+            q = q + prm.inward_mm * nrm(d)
+        out.append(q)
+    k = 1
+    stop_at = cum[-1] - (0.4 * prm.spacing_mm if end_exact else 0.0)
+    while k * prm.spacing_mm <= stop_at + 1e-9:
+        s = k * prm.spacing_mm
+        i = int(np.searchsorted(cum, s) - 1)
+        i = max(0, min(i, len(pa) - 2))
+        put(i, (s - cum[i]) / max(seg[i], 1e-9))
+        k += 1
+    if end_exact:
+        out.append(np.asarray(pa[-1], float).copy())
+        return out
+    last = (k - 1) * prm.spacing_mm
+    if cum[-1] - last >= 0.4 * prm.spacing_mm:
+        put(len(pa) - 2, 1.0)
+    return out

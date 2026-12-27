@@ -1707,6 +1707,7 @@
   "Epi：断面 {i}/{n} — {msg}": "Epi: plane {i}/{n} — {msg}",
   "Apex と MV-AoV 点の間をクリックしてください（心基部端は MV-AoV 点より心尖部側）。": "Click between the Apex and the MV-AoV point (a basal end apical of the MV-AoV point).",
   "心基部端に到達": "reached the basal end",
+  "Apex を通過・": "passed the apex, ",
   "Epi範囲極限の外側に出るため停止": "stopped: it would go outside the Epi range limit",
   "心基部心筋点を設定してください": "Set the basal myocardial points",
   "左室長軸から最も離れている点を設定してください": "Set the points farthest from the LV long axis",

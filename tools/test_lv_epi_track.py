@@ -75,6 +75,23 @@ def epi_err(P):
     return abs(rad - float(r_epi(al)))
 
 
+_AL = np.linspace(0.0, L, 4001)
+_CURVE = np.concatenate([np.column_stack([_AL, r_epi(_AL)]),
+                         np.column_stack([_AL, -r_epi(_AL)])])
+
+
+def epi_dist(P):
+    """Distance from the Epi curve in the plane (round the apex the radial
+    error of epi_err overstates it: the dome is steep there)."""
+    d = np.asarray(P, float) - APEX
+    q = np.array([float(d @ AX), float(d @ ES)])
+    return float(np.min(np.linalg.norm(_CURVE - q, axis=1)))
+
+
+def at_apex(P, tol=0.5):
+    return float(np.linalg.norm(np.asarray(P, float) - APEX)) <= tol
+
+
 stops = [APEX, MVP]
 # lateral wall, base → apex
 seeds = [epi_pt(1, 74.0), epi_pt(1, 64.0)]
@@ -139,6 +156,41 @@ check("a point already set ahead stops it (before reaching it)",
 
 check("fewer than 2 seeds → nothing", et.track_epi(
     vol, DIMS, APEX, AX, ES, L, seeds[:1]).reason == "seeds")
+
+# Apex通過 (user 2026-12-27): the apex given in *through* is passed — it
+# becomes an edit point and the run goes on round onto the other wall
+st_t = stops + seeds                 # the apex = index 0
+rt = et.track_epi(vol, DIMS, APEX, AX, ES, L, seeds, stops=st_t, through=[0])
+ia = [i for i, P in enumerate(rt.points) if at_apex(P, 1e-6)]
+check("through: the apex passed (not a stop) and an edit point as it is",
+      rt.passed == 0 and len(ia) == 1, (rt.passed, ia))
+after = rt.points[ia[0] + 1:] if ia else []
+check("through: … on round onto the other wall (septal), along the Epi",
+      len(after) >= 2 and all(float((P - APEX) @ ES) < 0 for P in after)
+      and max(epi_dist(P) for P in rt.points) <= 1.5,
+      (len(after), [round(epi_dist(P), 2) for P in rt.points]))
+check("through: … stops where the bright RV begins (≈ 25 mm) on that wall",
+      rt.reason == "weak" and max(float((P - APEX) @ AX) for P in after)
+      <= 30.0, (rt.reason, [round(float((P - APEX) @ AX), 1) for P in after]))
+gaps_t = [float(np.linalg.norm(q - p)) for p, q in
+          zip([seeds[-1]] + rt.points[:-1], rt.points)]
+check("through: points every ~10 mm, none closer than 4 mm round the apex",
+      all(4.0 <= g <= 10.5 for g in gaps_t[:-1]), np.round(gaps_t, 1))
+# no RV: on up the other wall to its base end (a stop point there)
+vol_n = vol.copy()
+vol_n[rv] = -100.0 + rng.normal(0, 12, int(rv.sum())).astype(np.float32)
+Bse = epi_pt(-1, 70.0)
+rn = et.track_epi(vol_n, DIMS, APEX, AX, ES, L, seeds,
+                  stops=st_t + [Bse], through=[0])
+check("through: no RV → on up the other wall to its base end (landmark)",
+      rn.passed == 0 and rn.reason == "landmark"
+      and rn.stop_idx == len(st_t) and max(
+          float((P - APEX) @ AX) for P in rn.points if (P - APEX) @ ES < 0)
+      > 55.0, (rn.reason, rn.stop_idx))
+check("through: … passed once (no second apex point)",
+      sum(at_apex(P, 1e-6) for P in rn.points) == 1)
+check("through: without it the apex still stops the run (as before)",
+      res.reason == "landmark" and res.passed == -1)
 
 # ---------------------------------------------------------------- viewers
 from pathlib import Path  # noqa: E402
@@ -247,13 +299,17 @@ def run(cls, tag):
     v._lv_epi_autotrack()
     d = v._draft
     n_run = len(d["pts3d"]) - 2
-    errs = [epi_err(P) for P in d["pts3d"][2:]]
+    errs = [epi_dist(P) for P in d["pts3d"][2:]]
     check(f"{tag}: AutoTrack adds points along the Epi edge",
           n_run >= 4 and max(errs) <= 1.5 and len(d["pts"]) == len(d["pts3d"]),
           (n_run, np.round(errs, 2)))
-    check(f"{tag}: …every 10 mm", all(
-        6.0 <= float(np.linalg.norm(q - p)) <= 10.5
+    check(f"{tag}: …every 10 mm (≥ 4 mm round the apex)", all(
+        4.0 <= float(np.linalg.norm(q - p)) <= 10.5
         for p, q in zip(d["pts3d"][1:-2], d["pts3d"][2:-1])))
+    check(f"{tag}: … through the apex (a point there) onto the other wall",
+          sum(at_apex(P) for P in d["pts3d"]) == 1
+          and float((d["pts3d"][-1] - APEX) @ ES) < 0,
+          [np.round(P - APEX, 1) for P in d["pts3d"]])
     v._undo_last()
     check(f"{tag}: Ctrl+Z → the whole run back in one step",
           len(d["pts3d"]) == 2 and len(d["pts"]) == 2)
@@ -307,11 +363,13 @@ def run(cls, tag):
     v._undo_last()
     v._lv_epi_autotrack()
     p00 = [np.asarray(P, float) for P in d["pts3d"][2:]]
-    check(f"{tag}: inward 1.0 mm vs 0 mm → each point 1 mm to the inside",
+    check(f"{tag}: inward 1.0 mm vs 0 mm → each point 1 mm to the inside "
+          "(the apex passed stays the apex)",
           len(p10) == len(p00) >= 4 and all(
-              abs(float(np.linalg.norm(a - c)) - 1.0) < 1e-6
-              and float(np.hypot(*(c - APEX)[:2])) > float(np.hypot(
-                  *(a - APEX)[:2])) for a, c in zip(p10, p00)),
+              (at_apex(a, 1e-6) and at_apex(c, 1e-6)) or (
+                  abs(float(np.linalg.norm(a - c)) - 1.0) < 1e-6
+                  and float(np.hypot(*(c - APEX)[:2])) > float(np.hypot(
+                      *(a - APEX)[:2]))) for a, c in zip(p10, p00)),
           (len(p10), len(p00)))
     settings.save_ui_state("lv_epi_track_inward_mm", 0.5)
     v._undo_last()
@@ -443,11 +501,15 @@ def run(cls, tag):
     d = v._draft
     right_click(0, "AutoTrack")
     al = [float((P - APEX) @ AX) for P in d["pts3d"]]
-    check(f"{tag}: menu AutoTrack on the first point → backward, in front",
+    ss = [float((P - APEX) @ ES) for P in d["pts3d"]]
+    ia = [i for i, P in enumerate(d["pts3d"]) if at_apex(P)]
+    check(f"{tag}: menu AutoTrack on the first point → backward, in front, "
+          "through the apex onto the other wall",
           len(al) >= 4 and np.allclose(al[-2:], [40.0, 50.0])
-          and all(a > b for a, b in zip(al[1:], al[:-1]))
-          and max(epi_err(P) for P in d["pts3d"][1:]) <= 1.5
-          and epi_err(d["pts3d"][0]) <= 2.5, np.round(al, 1))
+          and len(ia) == 1 and all(s < 0 for s in ss[:ia[0]])
+          and all(a > b for a, b in zip(al[ia[0] + 1:], al[ia[0]:-1]))
+          and max(epi_dist(P) for P in d["pts3d"]) <= 1.5,
+          (np.round(al, 1), np.round(ss, 1)))
     v._undo_last()
     check(f"{tag}: Ctrl+Z → the backward run out", len(d["pts3d"]) == 2
           and np.allclose(d["pts3d"][0], up2[0]))

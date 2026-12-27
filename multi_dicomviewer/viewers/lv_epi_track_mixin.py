@@ -228,11 +228,15 @@ class LVEpiTrackMixin:
         e_s = np.asarray(ax.meridian_dir(phi), float)
         seeds = [np.asarray(q, float) for q in d["pts3d"]]
         stops = list(seeds) + [apex, np.asarray(point, float)]
+        # Apex通過 (user 2026-12-27): the apex is not a stop — the track goes
+        # to it and on round onto the other wall
+        through = [len(seeds)]
         if backward:
             seeds = seeds[::-1]
         try:
             ca = self._lv_active_apex()
             if ca is not None:
+                through.append(len(stops))
                 stops.append(np.asarray(ca, float))
         except Exception:                                # noqa: BLE001
             pass
@@ -254,7 +258,7 @@ class LVEpiTrackMixin:
         try:
             res = et.track_epi(self._vol, self._dims, apex, ax.axis, e_s, L,
                                seeds, stops=stops, prm=prm,
-                               s_limit=s_limit or None)
+                               s_limit=s_limit or None, through=through)
         except Exception as ex:                          # noqa: BLE001
             import traceback
             traceback.print_exc()
@@ -278,6 +282,8 @@ class LVEpiTrackMixin:
                 pts_new.pop()
             pts_new.append(B.copy())
             why = t("心基部端に到達")
+        if res.passed >= 0:
+            why = t("Apex を通過・") + why
         info = self._lv_at_diag_text(res, prm)
         if not pts_new:
             self._lv_at_fail(t(
@@ -292,6 +298,8 @@ class LVEpiTrackMixin:
         items = []
         for P in pts_new:
             P = self._lv_at_apex_snap(np.asarray(P, float), Pa, rng)
+            if items and float(np.linalg.norm(P - items[-1][1])) < 1e-6:
+                continue                 # two snapped onto the apex: one
             items.append((self._world3d_to_out(pane, P), P))
         if backward:
             items = items[::-1]
