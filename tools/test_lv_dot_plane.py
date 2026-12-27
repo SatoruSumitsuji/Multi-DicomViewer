@@ -175,6 +175,12 @@ def run(cls, tag):
           f"{npts(m)}")
     check(f"{tag}: the hit names the wall too (side)",
           v._lv_dot_planes(sp, *screen(v, sp, Q)) == (i, side))
+    xs = [x + dx for dx in (-14.0, 14.0)]
+    check(f"{tag}: Epi trace's left — still 10 px (14 px off: only when "
+          "another dot is that near)",
+          all(v._lv_dot_hit(sp, xx, y) is None
+              or float(np.hypot(*(np.asarray(screen(v, sp, v._lv_dot_hit(
+                  sp, xx, y)[3])) - (xx, y)))) <= 10.0 for xx in xs))
     # away from every dot (the pane corner) → not taken by it
     check(f"{tag}: a click away from the dots → not a dot",
           v._lv_dot_press(sp, 6.0, 6.0) is False
@@ -187,12 +193,42 @@ def run(cls, tag):
         v.close()
         return
     sa = lv["sax_pane"]
+    # (user 2026-12-27) the axis crossing on the left short axis: no apex
+    # dot (it read as the selected edit point) — the Apex / MV-AoV "+"
+    # (no "#id" label) marks it; the right keeps its apex dot
+    if hasattr(v.pane[sa], "lv_apex_mapper"):                # VTK
+        v._redraw_lv(sa)
+        v._redraw_lv(lv["pane"])
+        n_l = v.pane[sa].lv_apex_mapper.GetInput().GetNumberOfPoints()
+        n_r = v.pane[lv["pane"]].lv_apex_mapper.GetInput() \
+            .GetNumberOfPoints()
+        check(f"{tag}: SAX — no apex dot on the left (the right keeps it)",
+              n_l == 0 and n_r == 1, (n_l, n_r))
+    mod = sys.modules[type(v).__module__]
+    pm = [mm for mm in v._measures[sa] if mm.get("type") == "point"
+          and (mm.get("_lv_apex") or mm.get("_lv_valve") == "mitral")]
+    c = v._world3d_to_out(sa, m.axis.apex + float(lv["sax"]) * m.axis.axis)
+    # (pygfx draws the common apex as its own dot, not a point measure)
+    check(f"{tag}: SAX — the Apex / MV-AoV point's + at the axis crossing, "
+          "no #id label",
+          any(mm.get("_lv_valve") == "mitral" for mm in pm)
+          and len(pm) == (2 if hasattr(v.pane[sa], "lv_apex_mapper") else 1)
+          and all(not mm.get("hidden") and mod._internal_marker(mm)
+                  and np.hypot(mm["pts"][0][0] - c[0],
+                               mm["pts"][0][1] - c[1]) < 0.01 for mm in pm),
+          [(mm.get("color"), mm["pts"][0]) for mm in pm])
     hit = other_dot(v, sa, float(lv["sax"]), list(v._lv_sax_borders()))
     check(f"{tag}: SAX — a crossing dot of another plane", hit is not None)
     if hit is not None:
         x, y, i, side, Q = hit
         n0, cur0 = npts(m), lv["plane_idx"] % 6
         sax0 = float(lv["sax"])
+        # (user 2026-12-27) caught 1.5× as far in SAX: 15 px, not 10
+        check(f"{tag}: SAX — caught 14 px from the dot (1.5 × 10 px)",
+              v._lv_dot_planes(sa, x + 14.0, y) is not None
+              or v._lv_dot_planes(sa, x - 14.0, y) is not None)
+        check(f"{tag}: SAX — the catch radius 15 px (the Epi trace 10 px)",
+              v._LV_DOT_HIT_SAX_PX == 15.0 and v._LV_DOT_HIT_PX == 10.0)
         press(v, sa, x, y)
         check(f"{tag}: SAX — the click → that dot's plane on the right, the "
               "level stays, no point made",

@@ -132,7 +132,7 @@ def _internal_marker(m) -> bool:
     """A point the app places itself (LV apex, MV-AoV point, auto-valve pick)
     — drawn as a "+" but its "#id" means nothing to the user, so no label."""
     return bool(m.get("_lvv") or m.get("_lv_valve") or m.get("_lv_pick")
-                or m.get("_lv_at_ref"))
+                or m.get("_lv_at_ref") or m.get("_lv_apex"))
 
 def _vtk_font_px(pt) -> int:
     return max(1, round(int(pt) * _VTK_TAG_FONT_SCALE))
@@ -22442,6 +22442,13 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         if lv is None or lv["model"].axis is None:
             return
         if key not in (lv.get("pane"), lv.get("sax_pane")):
+            return
+        # SAX: not on the left short axis — the axis crossing there showed as
+        # this dot, read as the selected edit point (green); the Apex /
+        # MV-AoV point's "+" marks it instead, as on the Epi trace's left
+        # (both lie on the axis) (user 2026-12-27)
+        if key == lv.get("sax_pane") and lv.get("sax") is not None \
+                and key != lv.get("pane"):
             return
         tgt = lv.get("pass")
         if tgt == "endo":

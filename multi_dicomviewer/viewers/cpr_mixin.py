@@ -10602,6 +10602,8 @@ class CPRMixin:
 
     # ---- LV: a crossing dot on the short axis → its plane on the right ----
     _LV_DOT_HIT_PX = 10.0
+    #: in SAX the left's dots are caught 1.5× as far (user 2026-12-27)
+    _LV_DOT_HIT_SAX_PX = 15.0
 
     def _lv_dot_planes(self, which, sx, sy):
         """(plane index, side) of the crossing dot under (sx, sy) on the LEFT
@@ -10630,7 +10632,8 @@ class CPRMixin:
         along0 = float(lv["sax"] if sax else lv["tl"])
         kinds = list(self._lv_sax_borders()) if sax else ["epi"]
         to_scr = getattr(self, "_world_to_screen", None) or self._world_to_qt
-        best, best_d, best_k = None, self._LV_DOT_HIT_PX, None
+        best, best_d, best_k = None, (self._LV_DOT_HIT_SAX_PX if sax
+                                      else self._LV_DOT_HIT_PX), None
         for k in kinds:
             try:
                 pts = model.short_axis_border_pts(along0, k, all_walls=True)

@@ -198,7 +198,7 @@ def _internal_marker(m) -> bool:
     """A point the app places itself (LV apex, MV-AoV point, auto-valve pick)
     — drawn as a "+" but its "#id" means nothing to the user, so no label."""
     return bool(m.get("_lvv") or m.get("_lv_valve") or m.get("_lv_pick")
-                or m.get("_lv_at_ref"))
+                or m.get("_lv_at_ref") or m.get("_lv_apex"))
 
 
 # --------------------------------------------------------------------- math
@@ -2006,7 +2006,12 @@ class _Overlay(QWidget):
         # Apex markers stay visible in EVERY LV phase once an axis exists — but
         # ONLY the ACTIVE pass's marker is drawn (endo=red / epi=green), on the
         # long-axis (trace) pane and, in SAX, on the cross-section pane too.
-        if key in (lv.get("pane"), lv.get("sax_pane")):
+        # SAX: not on the left short axis (the axis crossing read as the
+        # selected edit point; the Apex / MV-AoV "+" marks it, as on the Epi
+        # trace's left — user 2026-12-27)
+        if key in (lv.get("pane"), lv.get("sax_pane")) and not (
+                key == lv.get("sax_pane") and lv.get("sax") is not None
+                and key != lv.get("pane")):
             tgt = lv.get("pass")
             if tgt == "endo":
                 Pa, argb = lv["model"].endo_apex, (255, 64, 64)
@@ -10761,7 +10766,9 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
             # polyline = vessel traces; polygon = LV valve rings (MV/AoV) — both
             # store ABSOLUTE 3-D points and must re-project each view change, or
             # the ring sits at stale 2-D coords (the MV/AoV "big offset" bug).
-            if (p3 and m["type"] in ("polyline", "polygon")
+            # point = the MV-AoV point's "+" (and any 3-D-anchored point), as
+            # the VTK viewer — it sat at stale coords in SAX (user 2026-12-27)
+            if (p3 and m["type"] in ("polyline", "polygon", "point")
                     and len(p3) == len(m["pts"])):
                 m["pts"] = [self._world3d_to_out(key, P) for P in p3]
         d = self._draft
