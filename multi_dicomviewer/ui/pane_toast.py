@@ -13,6 +13,7 @@ from PyQt6.QtWidgets import QLabel
 
 _toasts: list = []          # one label per pane shown at once (reused)
 _gen = 0
+_tag = None                 # the showing toast's tag (hide_pane_toast)
 
 #: CT tool id → caption word (the tool buttons' names without the key).
 _TOOL_WORDS = {"ZOOM": "Zoom", "MOVE": "Move", "ROTATE": "Rotate",
@@ -93,11 +94,31 @@ def _new_label() -> QLabel:
     return lab
 
 
-def show_pane_toast(widgets, text: str, ms: int, opacity=None) -> None:
+def hide_pane_toast(tag) -> bool:
+    """Hide the toast now when it is the one shown with *tag* (and still
+    showing). True = hidden."""
+    global _gen, _tag
+    if tag is None or _tag != tag:
+        return False
+    _tag = None
+    _gen += 1                                 # its timer no longer matters
+    hid = False
+    for lab in _toasts:
+        try:
+            hid = hid or lab.isVisible()
+            lab.hide()
+        except RuntimeError:
+            pass
+    return hid
+
+
+def show_pane_toast(widgets, text: str, ms: int, opacity=None,
+                    tag=None) -> None:
     """Show *text* centred over each visible widget in *widgets* (one widget
     or a list) for *ms* milliseconds (0 = nothing). A new toast replaces the
-    ones still showing. *opacity*: one value per widget (1.0 = solid)."""
-    global _gen
+    ones still showing. *opacity*: one value per widget (1.0 = solid).
+    *tag*: a name hide_pane_toast can take it away by before its time."""
+    global _gen, _tag
     if not isinstance(widgets, (list, tuple)):
         widgets = [widgets]
     if ms <= 0 or not text:
@@ -132,9 +153,12 @@ def show_pane_toast(widgets, text: str, ms: int, opacity=None) -> None:
             continue
     _gen += 1
     gen = _gen
+    _tag = tag
 
     def _hide():
+        global _tag
         if gen == _gen:
+            _tag = None
             for lab in _toasts:
                 try:
                     lab.hide()

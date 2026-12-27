@@ -16549,6 +16549,7 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
             self._draft = d
         d["pts"].append(w)
         self._draft_redo = []          # a new point forks the trace's redo history
+        self._lv_at_fail_hide()        # 「AutoTrack失敗」 goes once a point is set
         # Capture the absolute 3-D position of each polyline vertex (a vessel
         # trace may cross rotated / paged planes). Only polylines in 3-D MPR —
         # the plane doesn't move in 2-D native mode. Optionally snap the depth

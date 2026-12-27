@@ -11433,6 +11433,7 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
             self._draft = d
         d["pts"].append(w)
         self._draft_redo = []          # a new point forks the trace's redo history
+        self._lv_at_fail_hide()        # 「AutoTrack失敗」 goes once a point is set
         # Capture the ABSOLUTE 3-D position of each click on the plane active
         # when it was made (world mm), so a polyline traced across rotated /
         # paged planes lifts to a correct 3-D centreline (Short-axis / CPR) —

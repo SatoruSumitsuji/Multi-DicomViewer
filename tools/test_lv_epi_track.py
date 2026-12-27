@@ -539,11 +539,21 @@ def run(cls, tag):
           and TOASTS[-1][0] is v._frames[pane]
           and TOASTS[-1][1].startswith("AutoTrack Failed<br>")
           and "Place two points first" in TOASTS[-1][1]
-          and TOASTS[-1][2] >= 2000, (msg, TOASTS))
+          and TOASTS[-1][2] == 2250, (msg, TOASTS))
     from multi_dicomviewer.ui.pane_toast import _toasts
     check(f"{tag}: …the caption is shown (a top-level label, not hidden by "
           f"the cursor)", any(lab.isVisible() and "AutoTrack Failed"
                               in lab.text() for lab in _toasts))
+    # (user 2026-12-27) 75 % of 3 s; the next point placed takes it away
+    n0 = len(v._draft["pts"])
+    o2 = v._world3d_to_out(pane, up2[1])
+    v._measure_left(pane, *proj(pane, float(o2[0]), float(o2[1])))
+    app.processEvents()
+    check(f"{tag}: …the next point clicked takes the caption away at once",
+          len(v._draft["pts"]) == n0 + 1
+          and not any(lab.isVisible() for lab in _toasts),
+          (n0, len(v._draft["pts"]),
+           [lab.isVisible() for lab in _toasts]))
     sep_d = [epi_pt(-1, 70.0), epi_pt(-1, 60.0)]
     TOASTS.clear()
     v._draft = {"type": "polyline", "pane": pane,

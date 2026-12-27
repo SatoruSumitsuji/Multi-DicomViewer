@@ -871,6 +871,7 @@ class LVEpiTrackMixin:
                        "pts": [self._world3d_to_out(which, P) for P in pts3d],
                        "pts3d": pts3d}
         self._draft_redo = []
+        self._lv_at_fail_hide()
         self._lv_at_ref_markers(redraw=False)
         self._redraw_meas(which)
         self._lv_at_guide_sync()
@@ -1000,8 +1001,19 @@ class LVEpiTrackMixin:
         except Exception:                                # noqa: BLE001
             pass
 
-    #: how long 「AutoTrack失敗」 stays over the pane (ms)
-    _LV_AT_FAIL_MS = 3000
+    #: how long 「AutoTrack失敗」 stays over the pane (ms) — 75 % of the
+    #: former 3 s; the next point placed takes it away sooner (user
+    #: 2026-12-27)
+    _LV_AT_FAIL_MS = 2250
+    _LV_AT_FAIL_TAG = "lv_autotrack_failed"
+
+    def _lv_at_fail_hide(self) -> None:
+        """A point placed: 「AutoTrack失敗」 goes at once (when showing)."""
+        try:
+            from multi_dicomviewer.ui import pane_toast
+            pane_toast.hide_pane_toast(self._LV_AT_FAIL_TAG)
+        except Exception:                                # noqa: BLE001
+            pass
 
     def _lv_at_fail(self, text, short="") -> None:
         """AutoTrack failed: 「AutoTrack失敗」 + the short reason as a caption
@@ -1021,6 +1033,7 @@ class LVEpiTrackMixin:
             if short:
                 cap += ("<br><span style='font-size:16px;font-weight:normal;"
                         "color:#ffffff'>" + escape(short) + "</span>")
-            pane_toast.show_pane_toast(w, cap, self._LV_AT_FAIL_MS)
+            pane_toast.show_pane_toast(w, cap, self._LV_AT_FAIL_MS,
+                                       tag=self._LV_AT_FAIL_TAG)
         except Exception:                                # noqa: BLE001
             pass
