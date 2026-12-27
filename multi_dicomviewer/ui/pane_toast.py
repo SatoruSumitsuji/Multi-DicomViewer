@@ -113,11 +113,13 @@ def hide_pane_toast(tag) -> bool:
 
 
 def show_pane_toast(widgets, text: str, ms: int, opacity=None,
-                    tag=None) -> None:
+                    tag=None, at=None) -> None:
     """Show *text* centred over each visible widget in *widgets* (one widget
     or a list) for *ms* milliseconds (0 = nothing). A new toast replaces the
     ones still showing. *opacity*: one value per widget (1.0 = solid).
-    *tag*: a name hide_pane_toast can take it away by before its time."""
+    *tag*: a name hide_pane_toast can take it away by before its time.
+    *at*: a global QPoint — the (first) toast's TOP-CENTRE goes there instead
+    of the widget's centre (e.g. above the gap between the two panes)."""
     global _gen, _tag
     if not isinstance(widgets, (list, tuple)):
         widgets = [widgets]
@@ -145,8 +147,12 @@ def show_pane_toast(widgets, text: str, ms: int, opacity=None,
             lab.setWindowOpacity(op)
             lab.setText(text)
             lab.adjustSize()
-            c = w.mapToGlobal(QPoint(w.width() // 2, w.height() // 2))
-            lab.move(c.x() - lab.width() // 2, c.y() - lab.height() // 2)
+            if at is not None and lab is _toasts[0]:
+                lab.move(at.x() - lab.width() // 2, at.y())
+            else:
+                c = w.mapToGlobal(QPoint(w.width() // 2, w.height() // 2))
+                lab.move(c.x() - lab.width() // 2,
+                         c.y() - lab.height() // 2)
             lab.show()
             lab.raise_()
         except RuntimeError:

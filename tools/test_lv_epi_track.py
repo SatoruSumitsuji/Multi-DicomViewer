@@ -544,6 +544,19 @@ def run(cls, tag):
     check(f"{tag}: …the caption is shown (a top-level label, not hidden by "
           f"the cursor)", any(lab.isVisible() and "AutoTrack Failed"
                               in lab.text() for lab in _toasts))
+    # (user 2026-12-27) at the top centre of the two panes, off the trace
+    from PyQt6.QtCore import QPoint as _QP
+    lab = next((lb for lb in _toasts if lb.isVisible()), None)
+    fa, fb = v._frames["A"], v._frames["B"]
+    ga, gb = fa.mapToGlobal(_QP(0, 0)), fb.mapToGlobal(_QP(0, 0))
+    mid = (min(ga.x(), gb.x()) + max(ga.x() + fa.width(),
+                                     gb.x() + fb.width())) // 2
+    top = min(ga.y(), gb.y()) + v._LV_AT_FAIL_TOP_PX
+    check(f"{tag}: …at the top centre of the left + right panes (not over "
+          f"the trace pane's middle)", lab is not None
+          and abs(lab.x() + lab.width() // 2 - mid) <= 1
+          and abs(lab.y() - top) <= 1,
+          (lab and (lab.x(), lab.y(), lab.width()), mid, top))
     # (user 2026-12-27) 75 % of 3 s; the next point placed takes it away
     n0 = len(v._draft["pts"])
     o2 = v._world3d_to_out(pane, up2[1])

@@ -1007,6 +1007,34 @@ class LVEpiTrackMixin:
     _LV_AT_FAIL_MS = 2250
     _LV_AT_FAIL_TAG = "lv_autotrack_failed"
 
+    #: the 「AutoTrack失敗」 box's gap below the panes' top edge (px)
+    _LV_AT_FAIL_TOP_PX = 8
+
+    def _lv_at_fail_pos(self, frames, w):
+        """Global top-centre of 「AutoTrack失敗」: the middle of the two panes
+        (left + right) at their top edge, off the trace (user 2026-12-27:
+        over the pane's centre it hid the Epi line being set); one pane
+        shown → its top centre. None → the pane's centre (as before)."""
+        try:
+            from PyQt6.QtCore import QPoint
+            rs = []
+            for k in ("A", "B"):
+                f = frames.get(k)
+                if f is not None and f.isVisible():
+                    tl = f.mapToGlobal(QPoint(0, 0))
+                    rs.append((tl.x(), tl.y(), tl.x() + f.width()))
+            if not rs and w is not None:
+                tl = w.mapToGlobal(QPoint(0, 0))
+                rs.append((tl.x(), tl.y(), tl.x() + w.width()))
+            if not rs:
+                return None
+            x0 = min(r[0] for r in rs)
+            x1 = max(r[2] for r in rs)
+            y0 = min(r[1] for r in rs)
+            return QPoint((x0 + x1) // 2, y0 + self._LV_AT_FAIL_TOP_PX)
+        except Exception:                                # noqa: BLE001
+            return None
+
     def _lv_at_fail_hide(self) -> None:
         """A point placed: 「AutoTrack失敗」 goes at once (when showing)."""
         try:
@@ -1017,8 +1045,9 @@ class LVEpiTrackMixin:
 
     def _lv_at_fail(self, text, short="") -> None:
         """AutoTrack failed: 「AutoTrack失敗」 + the short reason as a caption
-        over the trace pane (the pane toast, as 「Zoom適応」), the full text
-        on the status line. (User 2026-12-25: the message did not show — a
+        (the pane toast, as 「Zoom適応」) at the top centre of the two panes
+        (_lv_at_fail_pos — not over the trace), the full text on the status
+        line. (User 2026-12-25: the message did not show — a
         bubble at the button was replaced at once by the button's own help
         tooltip while the cursor stayed on it.)"""
         self._lv_at_note(text)
@@ -1034,6 +1063,7 @@ class LVEpiTrackMixin:
                 cap += ("<br><span style='font-size:16px;font-weight:normal;"
                         "color:#ffffff'>" + escape(short) + "</span>")
             pane_toast.show_pane_toast(w, cap, self._LV_AT_FAIL_MS,
-                                       tag=self._LV_AT_FAIL_TAG)
+                                       tag=self._LV_AT_FAIL_TAG,
+                                       at=self._lv_at_fail_pos(frames, w))
         except Exception:                                # noqa: BLE001
             pass
