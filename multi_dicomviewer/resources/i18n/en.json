@@ -1708,6 +1708,8 @@
   "Apex と MV-AoV 点の間をクリックしてください（心基部端は MV-AoV 点より心尖部側）。": "Click between the Apex and the MV-AoV point (a basal end apical of the MV-AoV point).",
   "心基部端に到達": "reached the basal end",
   "Apex を通過・": "passed the apex, ",
+  "心基部心筋端の高さに達したため停止": "stopped: the level of the basal myocardial end reached",
+  "Epi 線の点は心基部心筋端より心基部側には置けません（もう一方の心基部心筋端は確定時に自動で加わります）。": "An Epi point cannot be placed basal of the basal myocardial end (the other basal end is added automatically when the line is finished).",
   "Epi範囲極限の外側に出るため停止": "stopped: it would go outside the Epi range limit",
   "心基部心筋点を設定してください": "Set the basal myocardial points",
   "左室長軸から最も離れている点を設定してください": "Set the points farthest from the LV long axis",

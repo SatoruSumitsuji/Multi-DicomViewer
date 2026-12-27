@@ -386,6 +386,27 @@ def run(cls, tag):
     n1 = len(d["pts3d"])
     check(f"{tag}: AutoTrack runs at once from those two",
           n1 >= 5 and len(d["pts"]) == n1, n1)
+    # no point basal of a base end (user 2026-12-27)
+    NOTES.clear()
+    click(APEX + 78.0 * AX - 20.0 * ES * sgn, real=True)
+    check(f"{tag}: a click basal of the base end places nothing (a note)",
+          len(d["pts3d"]) == n1 and any(t(
+              "Epi 線の点は心基部心筋端より心基部側には置けません（もう一方の"
+              "心基部心筋端は確定時に自動で加わります）。") in n
+              for n in NOTES), (len(d["pts3d"]), NOTES))
+    click(epi_pt(-sgn, 50.0), real=True)
+    check(f"{tag}: … a click apical of it does (as usual)",
+          len(d["pts3d"]) == n1 + 1, len(d["pts3d"]))
+    xq, yq = scr(d["pts3d"][-1])
+    v._lv_at_rpress(pane, xq, yq)
+    xb, yb = scr(APEX + 79.0 * AX - 25.0 * ES * sgn)
+    v._lv_at_rmove(pane, xb, yb)
+    v._lv_at_rrelease(pane, xb, yb)
+    al_d = float((np.asarray(d["pts3d"][-1]) - APEX) @ AX)
+    check(f"{tag}: … a point dragged past it stops at its level",
+          abs(al_d - 74.0) < 0.6, al_d)
+    v._undo_last()
+    v._undo_last()
     # the next click goes on as usual (the measure path), not a marker
     nm = len(markers())
     v._undo_last()
@@ -518,6 +539,57 @@ def run(cls, tag):
     v._lv["plane_idx"] = 2
     v._lv_show_plane()
     check(f"{tag}: (plane 3: the window again)", guide()[0])
+    # Epi線確定 (user 2026-12-27): the trace converges onto the OTHER base
+    # end, then onto the MV-AoV point
+    def finish_on(pi, sides_alongs, start_side):
+        v._lv["plane_idx"] = pi
+        v._lv_show_plane()
+        app.processEvents()
+        ii = v._lv_at_ref_idx()
+        for key, al_ in ((("base", 1), 74.0), (("base", -1), 74.0),
+                         (("ext", 1), 76.0), (("ext", -1), 76.0)):
+            v._lv_at_ref_set(ii, key, al_, key[1] * float(r_epi(al_)))
+        Bp = {s: np.asarray(v._lv_at_ref_p3(ii, "base", s), float)
+              for s in (1, -1)}
+        pts_ = [Bp[start_side]] + [
+            APEX.copy() if a_ == 0 else np.asarray(v._lv_tpl_point3d(
+                ii, s_, a_, float(r_epi(a_))), float)
+            for s_, a_ in sides_alongs]
+        v._draft = {"type": "polyline", "pane": pane,
+                    "pts": [v._world3d_to_out(pane, q) for q in pts_],
+                    "pts3d": [np.asarray(q, float).copy() for q in pts_]}
+        v._draft_redo = []
+        v._measure_finish_draft()
+        app.processEvents()
+        phi_ = float(m.plane_angles()[ii]) % 360.0
+        return Bp, np.asarray(m.epi_planes[phi_], float), pts_
+
+    def dist(a_, b_):
+        return float(np.linalg.norm(np.asarray(a_) - np.asarray(b_)))
+    Bp, Pl, src = finish_on(3, [(1, 60), (1, 45), (1, 30), (1, 15), (1, 0),
+                                (-1, 15), (-1, 30)], 1)
+    check(f"{tag}: Epi線確定 → on to the other base end, then the MV-AoV "
+          "point (the start: the MV-AoV point, the base end)",
+          len(Pl) == len(src) + 3 and dist(Pl[-2], Bp[-1]) < 1.0
+          and dist(Pl[-1], MVP) < 1.0 and dist(Pl[1], Bp[1]) < 1.0
+          and dist(Pl[0], MVP) < 1.0 and dist(Pl[-3], src[-1]) < 1.0,
+          (len(Pl), len(src), np.round(Pl[[0, 1, -3, -2, -1]] - APEX, 1)))
+    Bp, Pl, src = finish_on(4, [(-1, 60), (-1, 45), (-1, 30), (-1, 0),
+                                (1, 20), (1, 35)], -1)
+    check(f"{tag}: … begun at the other base end: on to the first one",
+          dist(Pl[-2], Bp[1]) < 1.0 and dist(Pl[-1], MVP) < 1.0
+          and dist(Pl[1], Bp[-1]) < 1.0,
+          np.round(Pl[[0, 1, -2, -1]] - APEX, 1))
+    Bp, Pl, src = finish_on(5, [(1, 45), (1, 0), (-1, 45), (-1, 78)], 1)
+    check(f"{tag}: … a point basal of the base end is dropped, the line "
+          "ends on the base end, then the MV-AoV point",
+          all(dist(q, src[-1]) > 1.0 for q in Pl)
+          and dist(Pl[-2], Bp[-1]) < 1.0 and dist(Pl[-1], MVP) < 1.0
+          and dist(Pl[-3], src[-2]) < 1.0, np.round(Pl[-4:] - APEX, 1))
+    n_be = [sum(dist(q, b_) < 1.0 for q in m.epi_planes[
+        float(m.plane_angles()[0]) % 360.0]) for b_ in (BL, BS)]
+    check(f"{tag}: … a trace with both base ends gets no second one",
+          n_be == [1, 1], n_be)
     v.hide()
     app.processEvents()
     check(f"{tag}: the viewer hidden → the window goes", not guide()[0])

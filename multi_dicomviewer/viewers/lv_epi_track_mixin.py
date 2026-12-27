@@ -35,6 +35,15 @@ The four points show as markers (base ends green, the limits orange) and drag
 while the trace has not begun. AutoTrack then never places a point outside
 the plane's limit on its side (core: s_limit), stops at the other base end
 and puts it as the trace's end.
+
+The end of a plane's trace (user 2026-12-27): finishing it (double / right
+click, Epi線確定) converges it onto the OTHER base end — appended (prepended
+when the trace was run the other way) unless it is on the trace already —
+and then, as every MV-AoV Epi line, onto the MV-AoV point
+(_lv_snap_base_to_mv), as the start begins at a base end. No Epi point lies
+basal of its side's base end: a click there places nothing (a note), a
+dragged point stops at its level, AutoTrack stops there (and ends on the
+base end), and a finished trace drops any such point.
 """
 from __future__ import annotations
 
@@ -72,6 +81,7 @@ _WHY = {
     "loop": "線が戻るため停止",
     "length": "長さの上限で停止",
     "limit": "Epi範囲極限の外側に出るため停止",
+    "base": "心基部心筋端の高さに達したため停止",
 }
 
 #: the start of a plane's trace — the guidance of each step
@@ -242,7 +252,7 @@ class LVEpiTrackMixin:
             pass
         # the plane's base ends (stops; the other one becomes the end) and
         # its Epi範囲極限 (no point outside them)
-        ends, s_limit = {}, {}
+        ends, s_limit, s_top, side_end = {}, {}, {}, {}
         if self._lv_at_ref_frame() is not None:
             idx = self._lv_at_ref_idx()
             r = self._lv_at_refs().get(idx, {})
@@ -250,7 +260,10 @@ class LVEpiTrackMixin:
                 B = self._lv_at_ref_p3(idx, "base", side)
                 if B is not None:
                     ends[len(stops)] = np.asarray(B, float)
+                    side_end[side] = np.asarray(B, float)
                     stops.append(np.asarray(B, float))
+                    # no point basal of the base end (user 2026-12-27)
+                    s_top[side] = float(r[("base", side)][0])
                 if ("ext", side) in r:
                     s_limit[side] = float(r[("ext", side)][1])
         prm = et.EpiTrackParams(spacing_mm=self._lv_at_spacing(),
@@ -258,7 +271,8 @@ class LVEpiTrackMixin:
         try:
             res = et.track_epi(self._vol, self._dims, apex, ax.axis, e_s, L,
                                seeds, stops=stops, prm=prm,
-                               s_limit=s_limit or None, through=through)
+                               s_limit=s_limit or None, through=through,
+                               s_top=s_top or None)
         except Exception as ex:                          # noqa: BLE001
             import traceback
             traceback.print_exc()
@@ -273,7 +287,9 @@ class LVEpiTrackMixin:
             return
         why = t(_WHY.get(res.reason, "長さの上限で停止"))
         pts_new = [np.asarray(P, float) for P in res.points]
-        B = ends.get(res.stop_idx) if res.reason == "landmark" else None
+        B = (ends.get(res.stop_idx) if res.reason == "landmark"
+             else side_end.get(res.stop_side) if res.reason == "base"
+             else None)
         if B is not None and all(float(np.linalg.norm(B - np.asarray(
                 Q, float))) > 1.0 for Q in d["pts3d"]):
             # at the other base end: it is the trace's end
@@ -411,6 +427,7 @@ class LVEpiTrackMixin:
                                       float(self._lv_apex_range_mm(which)))
         except Exception:                                # noqa: BLE001
             pass
+        P = self._lv_at_base_clamp(P)        # not basal of a base end
         d["pts"][g["i"]] = self._world3d_to_out(which, P)
         d["pts3d"][g["i"]] = P
         self._redraw_geom(which)
@@ -744,6 +761,19 @@ class LVEpiTrackMixin:
         on a marker → held (a drag moves it, a click acts as anywhere
         else); elsewhere → the step's click. True = taken."""
         step = self._lv_at_ref_step(which)
+        if step == "draw":
+            # a trace point basal of a base end → none (user 2026-12-27)
+            if not getattr(self, "_meas_on", False) \
+                    or getattr(self, "_meas_type", None) != "polyline":
+                return False
+            try:
+                P = self._lv_tpl_world(which, sx, sy)
+            except Exception:                            # noqa: BLE001
+                return False
+            if self._lv_at_base_over(P) is not None:
+                self._lv_at_base_refuse()
+                return True
+            return False
         if step not in ("base", "ext", "trace"):
             return False
         if not getattr(self, "_meas_on", False) \
@@ -773,6 +803,9 @@ class LVEpiTrackMixin:
             return
         side = 1 if s >= 0 else -1
         if step == "trace":
+            if self._lv_at_base_over(P) is not None:
+                self._lv_at_base_refuse()
+                return
             B = self._lv_at_ref_p3(idx, "base", side)
             try:
                 P = self._lv_at_apex_snap(
@@ -795,6 +828,39 @@ class LVEpiTrackMixin:
                                     "moved": True}
         self._lv_at_ref_markers()
 
+    def _lv_at_base_over(self, P):
+        """(side, along, the base end's along) when *P* lies basal of its
+        side's base end on the current plane (user 2026-12-27: no Epi point
+        there), else None."""
+        try:
+            if self._lv_at_ref_frame() is None:
+                return None
+            idx = self._lv_at_ref_idx()
+            along, s = self._lv_tpl_measure(self._lv["pane"],
+                                            np.asarray(P, float), idx)
+            side = 1 if s >= 0 else -1
+            r = self._lv_at_refs().get(idx, {}).get(("base", side))
+            if r is None or float(along) <= float(r[0]) + 0.5:
+                return None
+            return side, float(along), float(r[0])
+        except Exception:                                # noqa: BLE001
+            return None
+
+    def _lv_at_base_clamp(self, P):
+        """*P* moved apical along the long axis onto its side's base-end
+        level when it lies basal of it (a dragged point stops there)."""
+        o = self._lv_at_base_over(P)
+        if o is None:
+            return P
+        ax = np.asarray(self._lv_at_ref_frame()[1].axis, float)
+        ax = ax / (float(np.linalg.norm(ax)) or 1.0)
+        return np.asarray(P, float) - (o[1] - o[2]) * ax
+
+    def _lv_at_base_refuse(self) -> None:
+        self._lv_at_note(t(
+            "Epi 線の点は心基部心筋端より心基部側には置けません（もう一方の"
+            "心基部心筋端は確定時に自動で加わります）。"))
+
     def _lv_at_start_trace(self, which, pts3d) -> None:
         """Begin the plane's Epi trace with *pts3d* (a base end, the
         clicked point); then the clicks go on as usual."""
@@ -812,6 +878,58 @@ class LVEpiTrackMixin:
             self._lv_apex_clear_glow()
         except Exception:                                # noqa: BLE001
             pass
+
+    def _lv_at_commit_ends(self, d) -> bool:
+        """Epi線確定 of a plane begun at a base end (MV-AoV method, user
+        2026-12-27): points basal of their side's base end are dropped; the
+        trace *d* gets the OTHER base end at its far end, so it converges
+        there and then (on commit) onto the MV-AoV point. Nothing added when
+        that base end is on the trace already or the trace's ends are not at
+        the first base end. True = a point added."""
+        try:
+            lv = getattr(self, "_lv", None)
+            if (lv is None or lv.get("phase") != "contour"
+                    or lv.get("pass") != "epi" or lv.get("sax") is not None
+                    or d.get("type") != "polyline"
+                    or d.get("pane") != lv.get("pane")):
+                return False
+            p3, pts = d.get("pts3d") or [], d.get("pts") or []
+            if len(p3) < 2 or len(p3) != len(pts):
+                return False
+            if self._lv_at_ref_frame() is None:
+                return False
+            idx = self._lv_at_ref_idx()
+            B = {s: self._lv_at_ref_p3(idx, "base", s) for s in (1, -1)}
+            if any(b is None for b in B.values()):
+                return False
+            B = {s: np.asarray(b, float) for s, b in B.items()}
+            keep = [i for i, q in enumerate(p3)
+                    if self._lv_at_base_over(q) is None]
+            if len(keep) < len(p3) and len(keep) >= 2:
+                d["pts"][:] = [pts[i] for i in keep]
+                d["pts3d"][:] = [p3[i] for i in keep]
+                p3 = d["pts3d"]
+            P3 = [np.asarray(q, float) for q in p3]
+
+            def near(P, Q, tol=1.0):
+                return float(np.linalg.norm(P - Q)) <= tol
+            for s in (1, -1):
+                X, Y = B[s], B[-s]
+                if near(P3[0], X):
+                    at = len(P3)
+                elif near(P3[-1], X):
+                    at = 0
+                else:
+                    continue
+                if any(near(q, Y) for q in P3):
+                    return False             # it reached the other one
+                d["pts"].insert(at, self._world3d_to_out(d["pane"], Y))
+                d["pts3d"].insert(at, Y.copy())
+                return True
+        except Exception:                                # noqa: BLE001
+            import traceback
+            traceback.print_exc()
+        return False
 
     # the Draw Point hooks (LVEpiTemplateMixin hands them on to here)
     def _seed_press(self, which, sx, sy) -> bool:

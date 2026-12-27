@@ -42,6 +42,9 @@ on along the edge in the plane:
    straight to it (it becomes an edit point as it is, whatever the CT
    values there) and carries on round onto the other wall towards the base
    (the learned values kept), so one run can trace both walls.
+7. 心基部心筋端 (user 2026-12-27): with the plane's base ends given
+   (*s_top*: per side, their along), no point lies basal of its side's
+   base end — the track stops there ("base").
 
 The edge is followed in fine steps (``step_mm``) but edit points are placed
 only every ``spacing_mm`` along it, each ``inward_mm`` (0.5 mm) to the
@@ -110,6 +113,7 @@ class EpiTrackResult:
     #                       limit / seed_weak / seeds
     stop_idx: int = -1    # landmark: the index in *stops* run into
     passed: int = -1      # the index in *stops* passed through (the apex)
+    stop_side: int = 0    # base: the side (+1 / -1) whose base end it met
     #: why the last step found nothing (weak): the candidates, how many
     #: failed each test (first failed: nan / heart / contrast / inside /
     #: outside)
@@ -253,7 +257,7 @@ class _Heart:
 
 def track_epi(vol, dims, apex, axis_dir, e_s, length_mm, seeds, stops=(),
               prm: EpiTrackParams | None = None,
-              s_limit=None, through=()) -> EpiTrackResult:
+              s_limit=None, through=(), s_top=None) -> EpiTrackResult:
     """Extend the Epi trace *seeds* (its points in order, ≥ 2; world mm) on
     the plane through the long axis (*apex*, *axis_dir*) and its meridian
     direction *e_s*, *length_mm* = apex → MV-AoV point along the axis.
@@ -262,8 +266,9 @@ def track_epi(vol, dims, apex, axis_dir, e_s, length_mm, seeds, stops=(),
     axis on that side of the plane (s > 0 / s < 0; Epi範囲極限); a side not
     given has none. *through*: indices in *stops* passed through instead
     of stopped at (the apex: once; it becomes an edit point and the track
-    carries on onto the other wall). → EpiTrackResult (its points exclude
-    the seeds)."""
+    carries on onto the other wall). *s_top*: {+1 / -1: along} — the base
+    end's level on that side: no point basal of it ("base"). →
+    EpiTrackResult (its points exclude the seeds)."""
     prm = prm or EpiTrackParams()
     res = EpiTrackResult()
     seeds = [np.asarray(s, float).reshape(3) for s in seeds]
@@ -315,6 +320,10 @@ def track_epi(vol, dims, apex, axis_dir, e_s, length_mm, seeds, stops=(),
         if v is not None and np.isfinite(float(v)):
             lim[1 if float(k) > 0 else -1] = float(v) + prm.limit_tol_mm
     side0 = np.sign(q2[1]) or np.sign(q1[1]) or 1.0
+    top = {}
+    for k, v in (s_top or {}).items():
+        if v is not None and np.isfinite(float(v)):
+            top[1 if float(k) > 0 else -1] = float(v)
     heart = None
     if prm.heart_hu is not None and L > 0:
         heart = _Heart(pl, dims, L, lim, prm)
@@ -404,6 +413,10 @@ def track_epi(vol, dims, apex, axis_dir, e_s, length_mm, seeds, stops=(),
         sd = 1 if best[1] >= 0 else -1
         if sd in lim and abs(float(best[1])) > lim[sd]:
             reason = "limit"             # outside the Epi範囲極限
+            break
+        if sd in top and float(best[0]) > top[sd] + 0.5:
+            reason = "base"              # basal of its side's base end
+            res.stop_side = sd
             break
         # round the apex just passed: the axis is crossed there and the
         # dome may lie a little apical of the apex point

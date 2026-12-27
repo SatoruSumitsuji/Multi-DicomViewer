@@ -192,6 +192,17 @@ check("through: … passed once (no second apex point)",
 check("through: without it the apex still stops the run (as before)",
       res.reason == "landmark" and res.passed == -1)
 
+# 心基部心筋端 (user 2026-12-27): no point basal of its side's base end
+rb = et.track_epi(vol, DIMS, APEX, AX, ES, L, up, stops=stops + up,
+                  s_top={1: 60.0})
+check("s_top: no point basal of the base end's level; stopped there",
+      rb.reason == "base" and rb.stop_side == 1 and rb.points
+      and max(float((P - APEX) @ AX) for P in rb.points) <= 60.5,
+      (rb.reason, [round(float((P - APEX) @ AX), 1) for P in rb.points]))
+check("s_top: the other side's level does not bind this side",
+      et.track_epi(vol, DIMS, APEX, AX, ES, L, up, stops=stops + up,
+                   s_top={-1: 40.0}).reason == ru.reason)
+
 # ---------------------------------------------------------------- viewers
 from pathlib import Path  # noqa: E402
 

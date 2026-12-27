@@ -17504,6 +17504,9 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         self._draft = None
         if d is None or len(d["pts"]) < 2:
             return
+        # Epi線確定 (MV-AoV, begun at a base end): on to the other base end
+        # first, then the MV-AoV point (user 2026-12-27)
+        self._lv_at_commit_ends(d)
         self._band_resume_apply(d)       # トレース再開: the band's points
         self._end_add_commit(d)          # 端点の追加: first → last kept
         # Snapshot for a general-Measure undo step (skipped for LV borders, which
