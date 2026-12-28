@@ -8621,12 +8621,11 @@ class CPRMixin:
 
     # ---- Draw Point (user 2026-12-11) ------------------------------------
     # Points are clicked on the coronaries (the 5 mm slab MIP: the
-    # brightest point on the line of sight); Draw Point again → 「これらの
-    # Pointから内腔中心線を設定していいですか？」 Yes = each point grown into
-    # a centreline both ways (core.coronary_seedtrace, the point nearest the
-    # AoRoute点 first), No = back to setting points, Cancel = all points
-    # deleted (asked once more). A point can be dragged; Ctrl+Z / Ctrl+Y
-    # undo / redo the points.
+    # brightest point on the line of sight); Draw Point again → each point
+    # grown into a centreline both ways at once (core.coronary_seedtrace,
+    # the point nearest the AoRoute点 first; the question 「これらのPoint
+    # から内腔中心線を設定していいですか？」 dropped, user 2026-12-28).
+    # A point can be dragged; Ctrl+Z / Ctrl+Y undo / redo the points.
 
     _SEED_RGB = (255, 170, 0)
     _SEED_HIT_PX = 10.0
@@ -9129,7 +9128,6 @@ class CPRMixin:
         self._seed_redraw()
 
     def _seed_btn_clicked(self) -> None:
-        from PyQt6.QtWidgets import QMessageBox
         if self._end_add_picking():              # 「端点の追加」 by AutoTrack
             self._end_add_start("auto")
             self._seed_sync()
@@ -9182,33 +9180,9 @@ class CPRMixin:
             self._seed_hint("")
             self._seed_sync()
             return
-        self._seed_state = "confirm"             # green while asked
-        self._seed_sync()
-        ans = QMessageBox.question(
-            self.window(), t("AutoTrack"),
-            t("これらのPointから内腔中心線を設定していいですか？（{n} 点）",
-              n=len(pts)),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
-            | QMessageBox.StandardButton.Cancel,
-            QMessageBox.StandardButton.Yes)
-        if ans == QMessageBox.StandardButton.Yes:
-            self._seed_run()
-            return
-        if ans == QMessageBox.StandardButton.Cancel:
-            ok = QMessageBox.question(
-                self.window(), t("AutoTrack"),
-                t("Cancelを進めると全ての点が消去されますがいいですか？"),
-                QMessageBox.StandardButton.Yes
-                | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No)
-            if ok == QMessageBox.StandardButton.Yes:
-                self._seed_clear()
-                self._seed_state = None
-                self._seed_hint(t("AutoTrack の点をすべて消去しました。"))
-                self._seed_sync()
-                return
-        self._seed_state = "placing"             # No: go on setting points
-        self._seed_sync()
+        # No 「これらのPointから内腔中心線を設定していいですか？」 any more
+        # (user 2026-12-28: not needed) — the centrelines are grown at once.
+        self._seed_run()
 
     def _seed_run(self) -> None:
         """Yes: the centrelines are grown (MainWindow.coronary_seed_trace);

@@ -9,11 +9,9 @@
   「この点は内腔が選択されていません。再設定してください。」, no point; a
   point can be dragged; Ctrl+Z / Ctrl+Y undo / redo the points; the points
   are drawn numbered; Draw Line greyed meanwhile
-- Draw Point again → green + 「これらのPointから内腔中心線を設定していいです
-  か？」: No → red again (points kept); Cancel → 「Cancelを進めると全ての点が
-  消去されますがいいですか？」 No → points kept, Yes → all deleted; Yes →
-  the centrelines grown (MainWindow.coronary_seed_trace) and the points
-  cleared
+- Draw Point again → no question (「これらのPointから内腔中心線を設定して
+  いいですか？」 dropped, user 2026-12-28): the centrelines grown at once
+  (MainWindow.coronary_seed_trace) and the points cleared
 - MainWindow.coronary_seed_trace: the lines go into the Coronary Tree's
   vessel list (unconnected, a .cpr.json each)
 Synthetic CT (a vessel tree), fake HOME, no real dialogs. VTK, else pygfx.
@@ -304,57 +302,21 @@ v._seed_press("B", x3, y3)                       # a third point (on trunk 18)
 v._seed_release()
 n_now = len(v._seed_pts_get())
 
-# ---- Draw Point again: the question --------------------------------------------
+# ---- Draw Point again: no question, the lines grown at once ---------------------
 ASK["log"].clear()
-seen = {}
-_orig_sync = v._seed_sync
-
-
-def _spy_sync():
-    _orig_sync()
-    seen.setdefault("styles", []).append(v._cpr_pt_btn.styleSheet())
-
-
-v._seed_sync = _spy_sync
-ASK["answers"] = [N]
-v._cpr_pt_btn.click()
-app.processEvents()
-check("Draw Point again: green while asked",
-      any("2e8b57" in s for s in seen.get("styles", [])))
-check("… 「これらのPointから内腔中心線を設定していいですか？」",
-      ASK["log"] and "内腔中心線を設定していいですか" in ASK["log"][0]
-      or (ASK["log"] and "centreline" in ASK["log"][0].lower()),
-      ASK["log"])
-check("No: red again, the points kept",
-      v._seed_on() and v._cpr_pt_btn.styleSheet() == red
-      and len(v._seed_pts_get()) == n_now)
-ASK["answers"] = [C, N]
-v._cpr_pt_btn.click()
-app.processEvents()
-check("Cancel → asked again; No: back, the points kept",
-      v._seed_on() and len(v._seed_pts_get()) == n_now
-      and any("Cancelを進めると" in s or "cancel" in s.lower()
-              for s in ASK["log"]))
-ASK["answers"] = [Y]
+ASK["answers"] = []
 runs.clear()
 v._cpr_pt_btn.click()
 app.processEvents()
-check("Yes: the centrelines grown from the points (MainWindow), "
+check("Draw Point again: no 「これらのPointから内腔中心線を設定していいですか？」",
+      not any("内腔中心線" in s or "centreline" in s.lower()
+              for s in ASK["log"]), ASK["log"])
+check("… the centrelines grown from the points at once (MainWindow), "
       "the points cleared, Draw Point off",
       len(runs) == 1 and len(runs[0]) == n_now
       and v._seed_pts_get() == [] and not v._seed_on()
       and not v._cpr_pt_btn.isChecked())
 check("… Draw Line usable again", v._cpr_draw_btn.isEnabled())
-# Cancel → Yes: everything deleted
-v._cpr_pt_btn.click()
-v._seed_grp_btns["LAD"].click()
-v._seed_press("B", x, y)
-ASK["answers"] = [C, Y]
-v._cpr_pt_btn.click()
-app.processEvents()
-check("Cancel → Yes: all points deleted, back to Draw Line / Point",
-      v._seed_pts_get() == [] and getattr(v, "_seed_state", 1) is None
-      and v._cpr_pt_btn.isEnabled() and v._cpr_draw_btn.isEnabled())
 # a Draw Line still armed (a VR始点 trace) → Draw Line/Point turns it off
 v._coro_draw_vr_arm = True
 v._coronary_draw()
