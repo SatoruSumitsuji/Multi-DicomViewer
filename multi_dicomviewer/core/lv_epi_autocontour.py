@@ -387,9 +387,11 @@ def _edited_levels(model, amax, prev_levels):
 #: (None = all: no smoothing). Step 2 (4) is the one fixed smoothing of
 #: before (user 2026-12-26: rounder on demand); 2.5 lies between 2 and 3 and
 #: nothing rounder than 3 (user 2026-12-26: too round, not needed).
+#: A new Epi starts at 2.5 (user 2026-12-28); an older file with no step
+#: stays at 2, the fixed smoothing it was made with.
 LT_STEPS = (0, 1, 2, 2.5, 3)
 LT_HARMONICS = {0: None, 1: 5, 2: 4, 2.5: 3.5, 3: 3}
-LT_DEFAULT = 2
+LT_DEFAULT = 2.5
 #: Rt (long-axis) smoothing steps 0 … 5 → passes of the along smoothing.
 RT_PASSES = (0, 1, 2, 4, 7, 12)
 RT_DEFAULT = 0

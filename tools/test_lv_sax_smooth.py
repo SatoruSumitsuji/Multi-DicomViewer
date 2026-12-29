@@ -112,9 +112,13 @@ def on_rings(m):
 # ---------------------------------------------------------------- core
 m = model()
 st = ea.refine_epi_short_axis(None, None, m)
-check("core: defaults Lt 2 (the fixed smoothing of before) / Rt 0",
-      st.get("lt") == 2 and st.get("rt") == 0 and m.epi_sax_lt == 2
-      and m.epi_sax_rt == 0, st)
+check("core: defaults Lt 2.5 (user 2026-12-28; 2 was the fixed smoothing "
+      "of before) / Rt 0",
+      ea.LT_DEFAULT == 2.5 and st.get("lt") == 2.5 and st.get("rt") == 0
+      and m.epi_sax_lt == 2.5 and m.epi_sax_rt == 0, st)
+check("core: an older file with no step → 2 (as it was made)",
+      LVModel.from_dict({k: v for k, v in m.to_dict().items()
+                         if k != "epi_sax_lt"}).epi_sax_lt == 2)
 check("core: a dense trace → the rings only (≤ 8 a wall + apex)",
       all(len(p) <= 17 for p in m.epi_planes.values()) and on_rings(m),
       [len(p) for p in m.epi_planes.values()])
@@ -147,9 +151,9 @@ m.epi_sax_lt = 0
 ea.refine_epi_short_axis(None, None, m, keep_edits=True)
 check("core: Lt 0 = the original border at the rings",
       np.allclose(ring(m, 4), raw[4], atol=1e-6), (ring(m, 4), raw[4]))
-m.epi_sax_lt = 2
+m.epi_sax_lt = 2.5
 ea.refine_epi_short_axis(None, None, m, keep_edits=True)
-check("core: back to Lt 2 → exactly as at first (− goes back)",
+check("core: back to Lt 2.5 → exactly as at first (− goes back)",
       same(P0, planes(m)))
 
 err, first = [], []
@@ -195,7 +199,7 @@ check("core: … the rest of the original unchanged",
 shown = ea._prior_radius(m, th_e, lv4)
 m.epi_sax_lt = 3
 ea.refine_epi_short_axis(None, None, m, keep_edits=True)
-m.epi_sax_lt = 2
+m.epi_sax_lt = 2.5
 ea.refine_epi_short_axis(None, None, m, keep_edits=True)
 check("core: … and kept through Lt ＋ / −",
       abs(ea._prior_radius(m, th_e, lv4) - shown) < 1e-6)
@@ -281,13 +285,13 @@ for mod, C in classes:
     v = C()
     v.resize(1400, 800)
     lay = v._lv_saxspl_btn.parentWidget().layout()
-    check(f"{mod}: 「Spline: 2 ＋ −」 right after スプライン補正",
+    check(f"{mod}: 「Spline: 2.5 ＋ −」 right after スプライン補正",
           lay.indexOf(v._lv_sm_box) == lay.indexOf(v._lv_saxspl_btn) + 1,
           (lay.indexOf(v._lv_sm_box), lay.indexOf(v._lv_saxspl_btn)))
     from PyQt6.QtWidgets import QLabel  # noqa: E402
     texts = [w.text() for w in v._lv_sm_box.findChildren(QLabel)]
-    check(f"{mod}: the number only (no Lt / Rt), one ＋ / −",
-          v._lv_sm_lbl["lt"].text() == "2" and list(v._lv_sm_lbl) == ["lt"]
+    check(f"{mod}: the number only (no Lt / Rt; the default 2.5), one ＋ / −",
+          v._lv_sm_lbl["lt"].text() == "2.5" and list(v._lv_sm_lbl) == ["lt"]
           and set(v._lv_sm_btn) == {("lt", 1), ("lt", -1)}
           and v._lv_sm_btn[("lt", 1)].text() == "+"
           and v._lv_sm_btn[("lt", -1)].text() == "−"
@@ -327,42 +331,45 @@ for mod, C in classes:
           h._lv_sax_entry_spline() and on_rings(mdl)
           and all(len(p) <= 17 for p in mdl.epi_planes.values()))
     h._lv_sm_sync()
-    check(f"{mod}: in SAX → ＋ − usable",
+    check(f"{mod}: in SAX → ＋ − usable, the label the default 2.5",
           v._lv_sm_btn[("lt", 1)].isEnabled()
-          and v._lv_sm_btn[("lt", -1)].isEnabled())
+          and v._lv_sm_btn[("lt", -1)].isEnabled()
+          and mdl.epi_sax_lt == 2.5 and v._lv_sm_lbl["lt"].text() == "2.5",
+          v._lv_sm_lbl["lt"].text())
     A0 = planes(mdl)
     d0 = circ_dev(mdl)
     mdl.epi_sax_rt = 2                     # e.g. from a file of before
     ok = h._lv_sm_step("lt", 1)
-    check(f"{mod}: ＋ → 2.5, rounder, the label, one undo step",
-          ok and mdl.epi_sax_lt == 2.5 and circ_dev(mdl) < d0
-          and v._lv_sm_lbl["lt"].text() == "2.5"
+    check(f"{mod}: ＋ → 3, rounder, the label, one undo step",
+          ok and mdl.epi_sax_lt == 3 and circ_dev(mdl) < d0
+          and v._lv_sm_lbl["lt"].text() == "3"
           and len(h.undos) == 1, (ok, mdl.epi_sax_lt, len(h.undos)))
     check(f"{mod}: … the long axis is not smoothed (Rt back to 0)",
           mdl.epi_sax_rt == 0)
     check(f"{mod}: … the status line tells the step (no Lt / Rt)",
-          bool(NOTES) and "2.5" in NOTES[-1] and "Lt" not in NOTES[-1]
+          bool(NOTES) and "3" in NOTES[-1] and "Lt" not in NOTES[-1]
           and "Rt" not in NOTES[-1], NOTES)
+    check(f"{mod}: … 3, the roundest: ＋ disabled, another ＋ does nothing",
+          not v._lv_sm_btn[("lt", 1)].isEnabled()
+          and not h._lv_sm_step("lt", 1) and len(h.undos) == 1)
     h.undos[-1][0]()
-    check(f"{mod}: Ctrl+Z → 2 and the Epi as before",
-          mdl.epi_sax_lt == 2 and same(A0, planes(mdl))
-          and v._lv_sm_lbl["lt"].text() == "2")
+    check(f"{mod}: Ctrl+Z → 2.5 and the Epi as before",
+          mdl.epi_sax_lt == 2.5 and same(A0, planes(mdl))
+          and v._lv_sm_lbl["lt"].text() == "2.5")
     h.undos[-1][1]()
-    check(f"{mod}: Ctrl+Y → 2.5 again", mdl.epi_sax_lt == 2.5)
-    ok3 = h._lv_sm_step("lt", 1)
-    n = len(h.undos)
-    check(f"{mod}: ＋ → 3, the roundest: ＋ disabled, another ＋ does nothing",
-          ok3 and mdl.epi_sax_lt == 3
-          and not v._lv_sm_btn[("lt", 1)].isEnabled()
-          and not h._lv_sm_step("lt", 1) and len(h.undos) == n)
+    check(f"{mod}: Ctrl+Y → 3 again", mdl.epi_sax_lt == 3)
     h._lv_sm_step("lt", -1)
     h._lv_sm_step("lt", -1)
-    check(f"{mod}: − − → 2, back exactly", mdl.epi_sax_lt == 2
+    check(f"{mod}: − − → 2, less round than 2.5",
+          mdl.epi_sax_lt == 2 and circ_dev(mdl) > d0
+          and v._lv_sm_lbl["lt"].text() == "2")
+    h._lv_sm_step("lt", 1)
+    check(f"{mod}: ＋ → 2.5, back exactly", mdl.epi_sax_lt == 2.5
           and same(A0, planes(mdl)))
     check(f"{mod}: no Rt press any more", not h._lv_sm_step("rt", 1))
     h._lv_sax_active = lambda: False
     check(f"{mod}: outside SAX a press does nothing",
-          not h._lv_sm_step("lt", 1) and mdl.epi_sax_lt == 2)
+          not h._lv_sm_step("lt", 1) and mdl.epi_sax_lt == 2.5)
     v.close()
 
 print()

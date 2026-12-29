@@ -226,8 +226,9 @@ class LVModel:
         # Lt (short-axis, round the ring) / Rt (long-axis, along the wall)
         # smoothing steps — Lt 0 (none) / 1 / 2 / 2.5 / 3
         # (lv_epi_autocontour.LT_STEPS), Rt 0 … 5 (RT_PASSES; no button since
-        # 2026-12-26, kept 0); Lt 2 = the fixed smoothing before.
-        self.epi_sax_lt: float = 2
+        # 2026-12-26, kept 0); Lt 2 = the fixed smoothing before; a new
+        # Epi starts at 2.5 (user 2026-12-28; LT_DEFAULT).
+        self.epi_sax_lt: float = 2.5
         self.epi_sax_rt: int = 0
         # HU＋スプライン補正 has run on this Epi (button colour + re-run warning).
         self.epi_hu_done: bool = False
@@ -596,6 +597,8 @@ class LVModel:
                 except Exception:                        # noqa: BLE001
                     m.epi_sax_raw = None
         try:
+            # (no step in the file: an older one, made with the fixed
+            # smoothing 2 — kept so, not the new default 2.5)
             m.epi_sax_lt = float(d.get("epi_sax_lt", 2))
             m.epi_sax_rt = int(d.get("epi_sax_rt", 0))
         except (TypeError, ValueError):

@@ -4,7 +4,7 @@
 The number is the short-axis (the left image) step: ＋ rounder (towards a
 circle), − back towards the border as it was — 0 (no smoothing) / 1 / 2 /
 2.5 / 3 (the roundest; rounder was too round). 2 is the one fixed
-smoothing of before. The long-axis smoothing (Rt) has no button any more
+smoothing of before; a new Epi starts at 2.5 (user 2026-12-28). The long-axis smoothing (Rt) has no button any more
 (user 2026-12-26: none was right) and stays 0. The spline always works
 from the ORIGINAL rings (core ``lv_epi_autocontour.refine_epi_short_axis``
 / ``model.epi_sax_raw``), so − really goes back. Each press is one Ctrl+Z
@@ -160,7 +160,7 @@ class LVSaxSmoothMixin:
     def _lv_sm_snap(self, model) -> dict:
         """The smoothing part of an Epi-section snapshot."""
         return {"raw": copy.deepcopy(getattr(model, "epi_sax_raw", None)),
-                "lt": getattr(model, "epi_sax_lt", 2),
+                "lt": getattr(model, "epi_sax_lt", 2.5),
                 "rt": getattr(model, "epi_sax_rt", 0)}
 
     def _lv_sm_restore(self, model, snap: dict) -> None:
