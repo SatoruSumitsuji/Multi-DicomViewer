@@ -435,7 +435,7 @@ check("a point on a line already there: nothing new, told which line and "
       and any(t("AutoTrack：線を作れませんでした。") in s
               and t("点 {k}：既存の線「{n}」から {d} mm（{lim} mm 以内の"
                     "点は既存の線の上とみなし、計算しません）", k=1, n=nm0,
-                    d="§", lim=2.5).split("§")[0] in s
+                    d="§", lim=0.5).split("§")[0] in s
               for s in ASK["log"]),
       ASK["log"][-2:])
 import glob  # noqa: E402
@@ -449,7 +449,7 @@ sk = [e for e in lg.get("log", []) if e.get("skipped") == "on-line"]
 check("… that run logged too: on-line, the line, the distance, the "
       "AoRoute点",
       lg.get("lines") == [] and len(sk) == 1 and sk[0]["line"] == 0
-      and sk[0]["dist_mm"] <= 2.5 and lg.get("ao_root_mm") is not None
+      and sk[0]["dist_mm"] <= 0.5 and lg.get("ao_root_mm") is not None
       and lg.get("existing_lines") == [nm0], (logs[-1:], sk, lg.get(
           "ao_root_mm"), lg.get("existing_lines")))
 
@@ -472,7 +472,7 @@ app.processEvents()
 msg_on = t("この点は既存の線「{n}」の上です（{d} mm。{lim} mm 以内の点は"
            "計算されません）。点は設定しませんでした。この線を延長・修正"
            "する場合は、線を削除してから点を設定してください。",
-           n=nm0, d="§", lim="2.5").split("§")[0]
+           n=nm0, d="§", lim="0.5").split("§")[0]
 check("a click on a line already in the tree: not set, told which line",
       len(v._seed_pts_get()) == n_before and ASK["warn"]
       and msg_on in ASK["warn"][-1], (len(v._seed_pts_get()), ASK["warn"]))

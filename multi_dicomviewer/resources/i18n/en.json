@@ -1742,5 +1742,6 @@
   "編集中の CPR 線の始点と終点を入れ替えます（近位↔遠位）。接続済みの線では、接続を解除して入れ替えるか確認します": "Swaps the start and the end of the CPR line being edited (proximal ↔ distal). For a connected line, asks whether to disconnect it and swap",
   "このCPR線はすでに接続済みです。接続を解除して逆順にしますか？": "This CPR line is already connected. Disconnect it and reverse it?",
   "逆順：始点と終点を入れ替えました（接続を解除しました）": "Reverse: start and end swapped (disconnected)",
-  "逆順：始点と終点を入れ替えました": "Reverse: start and end swapped"
+  "逆順：始点と終点を入れ替えました": "Reverse: start and end swapped",
+  "点 {k}：既存の線「{n}」の内腔の中です（{d} mm）。枝を描く場合は、その線の外の枝の上に点を置いてください": "Point {k}: inside the lumen of the existing line \"{n}\" ({d} mm). To draw a branch, set the point on the branch outside that line"
 }

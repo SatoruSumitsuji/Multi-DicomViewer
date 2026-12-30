@@ -2828,5 +2828,6 @@
   "編集中の CPR 線の始点と終点を入れ替えます（近位↔遠位）。接続済みの線では、接続を解除して入れ替えるか確認します": "Intercambia el inicio y el final de la línea CPR en edición (proximal ↔ distal). En una línea conectada, pregunta si desconectarla e intercambiarlos",
   "このCPR線はすでに接続済みです。接続を解除して逆順にしますか？": "Esta línea CPR ya está conectada. ¿Desconectarla e invertirla?",
   "逆順：始点と終点を入れ替えました（接続を解除しました）": "Invertir: inicio y final intercambiados (desconectada)",
-  "逆順：始点と終点を入れ替えました": "Invertir: inicio y final intercambiados"
+  "逆順：始点と終点を入れ替えました": "Invertir: inicio y final intercambiados",
+  "点 {k}：既存の線「{n}」の内腔の中です（{d} mm）。枝を描く場合は、その線の外の枝の上に点を置いてください": "Punto {k}: dentro de la luz de la línea existente «{n}» ({d} mm). Para dibujar una rama, coloque el punto en la rama fuera de esa línea"
 }

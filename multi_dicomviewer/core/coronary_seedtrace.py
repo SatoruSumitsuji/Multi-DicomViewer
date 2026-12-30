@@ -55,9 +55,11 @@ import numpy as np
 
 from multi_dicomviewer.core import cpr_autoextend as ax
 
-#: a point this near (mm) to a line (or the line's lumen radius, if
-#: larger) is ON that line
-ON_LINE_MM = 2.5
+#: a point this near (mm) to a line is ON that line — refused when set,
+#: skipped in the run (user 2026-12-30: was 2.5 mm, the same as a line's
+#: stop reach meet_mm; a point is set near a line now: the way to the line
+#: stops on it within meet_mm — joined there — the other way grows on)
+ON_LINE_MM = 0.5
 
 
 @dataclass
@@ -449,10 +451,30 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
     out = SeedTraceResult()
     # Center Correction of every point first (also the ones a line will
     # go through: it is put on them)
+    raw = [P.copy() for P in S]
+    lines_in = [np.asarray(L, float).reshape(-1, 3) for L in lines or []
+                if len(np.asarray(L, float).reshape(-1, 3)) >= 2]
+
+    def _d_lines(Q):
+        return min((float(np.linalg.norm(L - Q, axis=1).min())
+                    for L in lines_in), default=None)
+
     if prm.centre:
-        S = [centre_seed(vol, dims, P, prm.centre_move_mm,
-                         prm.centre_passes, prm.bg_hu, prm.min_contrast_hu)
-             for P in S]
+        C_ = []
+        for P in S:
+            Q = centre_seed(vol, dims, P, prm.centre_move_mm,
+                            prm.centre_passes, prm.bg_hu,
+                            prm.min_contrast_hu)
+            # a point set near a line (user 2026-12-30): never pulled
+            # toward it — by a junction the centre found is often the
+            # parent's own (the point would then lie on it)
+            d_p = _d_lines(P)
+            if d_p is not None and d_p < prm.meet_mm:
+                d_q = _d_lines(Q)
+                if d_q is not None and d_q < d_p:
+                    Q = P.copy()
+            C_.append(Q)
+        S = C_
     out.centred = [P.copy() for P in S]
     # the order the points were set in (user 2026-12-13)
     out.order = list(range(len(S)))
@@ -531,6 +553,7 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
             pend = [j for j in range(len(S)) if j != i and j not in used
                     and not _on_poly(S[j], other_half,
                                      max(ON_LINE_MM, prm.meet_mm))]
+            # (a line's own other half: within its stop reach = on it)
             met: dict = {}
 
             def on_step(line_id, depth, path, course, _st=stops, _p=pend):
@@ -724,7 +747,7 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
         pool_i = [L for k_, L in enumerate(existing + grown)
                   if mk is None or k_ != len(existing) + mk]
         d0, k0 = near_line(P, pool_i, which=True)
-        if d0 is not None and d0 <= max(ON_LINE_MM, prm.meet_mm):
+        if d0 is not None and d0 <= ON_LINE_MM:
             out.skipped.append((i, "on-line"))
             used.add(i)
             # which line, how near (log, user 2026-12-15): a line already
@@ -733,7 +756,7 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
                             "dist_mm": round(float(d0), 2),
                             "line": (int(k0) if k0 < len(existing)
                                      else "run"),
-                            "limit_mm": max(ON_LINE_MM, prm.meet_mm)})
+                            "limit_mm": ON_LINE_MM})
             continue
         s = seed_direction(vol, dims, P, prm.bg_hu, prm.min_contrast_hu)
         tail = None
@@ -773,6 +796,18 @@ def trace_from_seeds(vol, dims, seeds, ao_root=None, lines=(), epi=None,
             b, thr_b, st_b = grow(i, P, -s, half)
         inf_a, inf_b = (infos + [{}, {}])[:2]
         ctrl = np.asarray(list(reversed(b)) + [P] + a, float)
+        if (tail is None and d0 is not None and d0 < prm.meet_mm
+                and st_a == "existing" and st_b == "existing"
+                and _arc(ctrl) < 2.0 * prm.ctrl_mm + 1.0):
+            # set near a line and stopped on it BOTH ways, a stub: the
+            # point lay in that line's own lumen (user 2026-12-30)
+            out.skipped.append((i, "in-line"))
+            out.log.append({"seed": i, "skipped": "in-line",
+                            "dist_mm": round(float(d0), 2),
+                            "line": (int(k0) if k0 < len(existing)
+                                     else "run"),
+                            "mm": round(_arc(ctrl), 1)})
+            continue
         if ao_root is not None and len(ctrl) >= 2:
             A = np.asarray(ao_root, float)
             if np.linalg.norm(ctrl[-1] - A) < np.linalg.norm(ctrl[0] - A):

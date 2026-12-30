@@ -163,9 +163,10 @@ res2 = st.trace_from_seeds(vol0, dims, [lcx_pt] + ser_pts + [on_ser],
                            ao_root=AOR, groups=["LCX"] + ["LAD"] * 4,
                            series=[{"idx": [1, 2, 3], "plane": plane}])
 check("set order kept (single, series, single)", res2.order == [0, 1, 2, 3, 4])
-check("a point on the series' line: skipped as on a line (the series' line "
-      "is there first)", any(i == 4 and r == "on-line"
-                             for i, r in res2.skipped), res2.skipped)
+check("a point on the series' line: skipped as on a line / in its lumen "
+      "(the series' line is there first; 0.5 mm since 12-30)",
+      any(i == 4 and r in ("on-line", "in-line")
+          for i, r in res2.skipped), res2.skipped)
 check("the LCX point → its own line too", len(res2.lines) == 2
       and res2.lines[0].seeds == [0], [l_.seeds for l_ in res2.lines])
 # a series of one point is a single point; a bad series is ignored

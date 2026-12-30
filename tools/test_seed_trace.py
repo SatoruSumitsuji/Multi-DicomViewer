@@ -244,6 +244,58 @@ det = [e for e in r7.log if "detail" in e]
 check("… the log tells each end's stop in numbers (detail per end)",
       det and len(det[0]["detail"]) == 2
       and all("steps" in x for x in det[0]["detail"]), det[:1])
+
+# ---- a point set NEAR a line (user 2026-12-30: was refused within 2.5 mm) --
+# a trunk Ø 3.2 mm with its line, a branch Ø 2 mm leaving it at 45°
+_sp = 0.4
+_v = np.full((90, 120, 160), -50, np.int16)
+_z, _y, _x = np.mgrid[0:90, 0:120, 0:160].astype(np.float32) * _sp
+
+
+def _tube(a, b, r):
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    ab = b - a
+    t_ = np.clip(((_x - a[0]) * ab[0] + (_y - a[1]) * ab[1]
+                  + (_z - a[2]) * ab[2]) / (ab @ ab), 0, 1)
+    _v[((_x - a[0] - t_ * ab[0]) ** 2 + (_y - a[1] - t_ * ab[1]) ** 2
+        + (_z - a[2] - t_ * ab[2]) ** 2) <= r * r] = 400
+
+
+_J = np.array([24.0, 20.0, 18.0])
+_tube([4, 20, 18], [60, 20, 18], 1.6)
+_u = np.array([np.cos(np.radians(45)), np.sin(np.radians(45)), 0.0])
+_tube(_J, _J + 24 * _u, 1.0)
+_trunk = np.array([[x, 20.0, 18.0] for x in np.arange(4, 60.1, 0.5)])
+check("on-line 0.5 mm; a line still stops within 2.5 mm (meet_mm)",
+      st.ON_LINE_MM == 0.5 and st.SeedTraceParams().meet_mm == 2.5)
+for _cc in (True, False):
+    _P = _J + (1.7 / np.sin(np.radians(45))) * _u        # 1.7 mm off
+    _r = st.trace_from_seeds(_v, (_sp,) * 3, [_P], ao_root=(0.0, 20.0, 18.0),
+                             lines=[_trunk],
+                             prm=st.SeedTraceParams(centre=_cc))
+    _L = _r.lines[0] if _r.lines else None
+    _ok = _L is not None
+    if _ok:
+        _C = _L.ctrl
+        _d = np.linalg.norm(_trunk[None] - _C[:, None], axis=2).min(axis=1)
+        _cos = abs(float(np.dot((_C[-1] - _C[0])
+                                / np.linalg.norm(_C[-1] - _C[0]), _u)))
+        _ok = (_L.stops[0] == "existing" and _d[0] <= 0.5
+               and st._arc(_C) > 15.0 and _cos > 0.95
+               and int((_d <= 1.6).sum()) <= 1)
+    check(f"a point 1.7 mm off a line (Center Correction {_cc}): the way to "
+          "the line stops ON it (joined), the other way grows along the "
+          "branch", _ok, (_r.skipped, _L and _L.stops))
+_r = st.trace_from_seeds(_v, (_sp,) * 3,
+                         [_J + (1.0 / np.sin(np.radians(45))) * _u],
+                         ao_root=(0.0, 20.0, 18.0), lines=[_trunk])
+check("a point in the line's own lumen (1.0 mm): no stub, skipped in-line",
+      not _r.lines and (0, "in-line") in _r.skipped
+      and any(e.get("skipped") == "in-line" for e in _r.log), _r.skipped)
+_r = st.trace_from_seeds(_v, (_sp,) * 3, [_trunk[50] + [0, 0.3, 0]],
+                         ao_root=(0.0, 20.0, 18.0), lines=[_trunk])
+check("a point ON the line (0.3 mm): skipped on-line", not _r.lines
+      and (0, "on-line") in _r.skipped, _r.skipped)
 print("ALL PASS" if not fails else f"{len(fails)} FAIL: {fails}")
 sys.stdout.flush()
 os._exit(1 if fails else 0)

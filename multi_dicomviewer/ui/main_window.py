@@ -5947,6 +5947,14 @@ class MainWindow(QMainWindow):
                              "点は既存の線の上とみなし、計算しません）",
                              k=k, n=nm, d=e.get("dist_mm", "?"),
                              lim=e.get("limit_mm", 2.5)))
+            elif why == "in-line":
+                j = e.get("line")
+                nm = (line_names[j] if isinstance(j, int)
+                      and 0 <= j < len(line_names) and line_names[j]
+                      else t("今回の線"))
+                out.append(t("点 {k}：既存の線「{n}」の内腔の中です（{d} mm）。"
+                             "枝を描く場合は、その線の外の枝の上に点を置いて"
+                             "ください", k=k, n=nm, d=e.get("dist_mm", "?")))
             elif why == "no-lumen":
                 out.append(t("点 {k}：内腔が見つかりません（{hu} HU）", k=k,
                              hu=e.get("hu", "?")))

@@ -9545,8 +9545,7 @@ class CPRMixin:
         """(mm, name, limit mm) when *P* lies on a CPR line already in the
         tree — within the distance Draw Point skips a point at (user
         2026-12-15: refused when set, not after the run), else None."""
-        from multi_dicomviewer.core.coronary_seedtrace import (
-            ON_LINE_MM, SeedTraceParams)
+        from multi_dicomviewer.core.coronary_seedtrace import ON_LINE_MM
         shell = (self._ct_mode_shell() if hasattr(self, "_ct_mode_shell")
                  else None)
         if P is None or shell is None \
@@ -9556,7 +9555,7 @@ class CPRMixin:
             hit = shell.coronary_line_near(self, P)
         except Exception:                                # noqa: BLE001
             return None
-        lim = max(ON_LINE_MM, SeedTraceParams().meet_mm)
+        lim = float(ON_LINE_MM)                  # (0.5 mm, user 2026-12-30)
         if not hit or hit[0] is None or float(hit[0]) > lim:
             return None
         return float(hit[0]), str(hit[1]), float(lim)
