@@ -8201,6 +8201,7 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
                 id(getattr(self, "_coro_overlay", None)), id(self._vol),
                 id(self._vr_mask),
                 id(getattr(self, "_terr_mask_vol", None)),
+                getattr(self, "_terr_gen", 0),       # (an id can come back)
                 repr(getattr(self, "_terr_colors", None)),
                 tuple(sorted((str(k), str(v_)) for k, v_ in cp.items())))
 
@@ -8360,7 +8361,8 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         skey = None
         if src is not None:
             lab, colors = src
-            skey = (id(lab), repr(colors), tuple(float(d) for d in self._dims))
+            skey = (id(lab), getattr(self, "_terr_gen", 0), repr(colors),
+                    tuple(float(d) for d in self._dims))
         if skey != getattr(r, "_surf_built_key", None):
             surf = None
             if src is not None:
@@ -10996,6 +10998,11 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         single pale red), or None to clear."""
         self._terr_mask_vol = None
         self._terr_colors = colors
+        # every push is a new map (user 2026-12-30: a Target added → the VR
+        # 左室 surface stayed without it — its cache was keyed by id() of the
+        # label volume, and the new volume, made right after the old one was
+        # let go, came back at the same address: the same id, the old image)
+        self._terr_gen = getattr(self, "_terr_gen", 0) + 1
         if mask is not None and self._vol is not None:
             m = np.asarray(mask)
             if m.shape == tuple(self._vol.shape):

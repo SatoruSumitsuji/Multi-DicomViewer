@@ -13828,6 +13828,9 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         self._terr_sig = sig
         self._terr_label_np = new_np
         self._terr_colors_v = colors
+        # a new map each time — the VR surface cache must not take a new map
+        # for the old one when its id() comes back (user 2026-12-30, Mac)
+        self._terr_gen = getattr(self, "_terr_gen", 0) + 1
         # MPR colour wash: an int-label vtkImageData resliced per plane (nearest) +
         # a label LUT (see _refresh's territory reslice).
         self._terr_mask_vol = None
@@ -14340,7 +14343,8 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
                 pool[0].SetVisibility(False)
             return False
         lab, colors = src
-        sig = (id(lab), getattr(lab, "shape", None),
+        sig = (id(lab), getattr(self, "_terr_gen", 0),
+               getattr(lab, "shape", None),
                tuple(tuple(float(x) for x in c) for c in colors),
                tuple(float(d) for d in self._dims))
         cache = getattr(self, "_vr_terr_surf_cache", None)

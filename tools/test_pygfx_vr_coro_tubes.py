@@ -279,6 +279,36 @@ pump(5)
 shot = ow.grab()               # … and the next paint draws it
 check("overlay paints the surface view",
       bool(v.__dict__.get("_vr_coro_surf_shown", {}).get(key)))
+# (user 2026-12-30) a Target added → the new map on the VR surface even when
+# the new label volume comes back with the old one's id (it is made right
+# after the old one is let go): every id() in the viewer module made equal
+lab_t = lab.copy()
+lab_t[shell & (X >= 0) & (Z > 8)] = 3                  # the Target's region
+tcol_t = tcol + [(0.95, 0.85, 0.1, 0.55)]
+ck0 = v._vr_coro_content_key()
+sk0 = getattr(v._vr_coro_r[key], "_surf_built_key", None)
+cvg.id = lambda _o: 4242                               # an id coming back
+try:
+    v.set_territory_mask(lab, tcol_t)                  # (colours as later)
+    v._vr_coro_render(key, gpu=False, dragging=False)
+    ck1 = v._vr_coro_content_key()
+    sk1 = v._vr_coro_r[key]._surf_built_key
+    v.set_territory_mask(lab_t, tcol_t)                # + the Target
+    pump(5)
+    ck2 = v._vr_coro_content_key()
+    timg = v._vr_coro_render(key, gpu=False, dragging=False)
+    sk2 = v._vr_coro_r[key]._surf_built_key
+finally:
+    del cvg.id
+check("Target added, the same id(): the tube/surface image is stale → "
+      "made again", ck2 != ck1, (ck1[:6], ck2[:6]))
+check("… the 左室 surface is built again from the new map", sk2 != sk1)
+if timg is not None:
+    timg = timg.scaled(W, H)
+    tx, ty, _d = v._vr_project_pts(key, (C + [14.0, 0.0, 18.0])[None, :])
+    ct_ = at(timg, tx[0], ty[0])
+    check("… and shows the Target's colour (yellow) there",
+          ct_[0] > 150 and ct_[1] > 120 and ct_[2] < ct_[0] - 60, str(ct_))
 v.set_territory_mask(None)
 pump(5)
 v._vr_coro_render(key, gpu=False, dragging=False)
