@@ -92,6 +92,7 @@ from vtkmodules.vtkInteractionStyle import vtkInteractorStyleUser
 
 from multi_dicomviewer.config import CT_WL_PRESETS
 from multi_dicomviewer.core import settings
+from multi_dicomviewer.core import vr_occlusion
 from multi_dicomviewer.i18n import t, tjoin
 from multi_dicomviewer.viewers.cpr_mixin import CPRMixin
 from multi_dicomviewer.viewers.lv_epi_template_mixin import LVEpiTemplateMixin
@@ -14389,7 +14390,8 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         in-range samples the OUTERMOST (nearest-camera) one wins (the frontmost line
         the user is looking at). Nothing within the tight radius → None (zoom in for a
         pinpoint hit). *fallback* True (a Target DRAG) instead returns the nearest line
-        anywhere on screen so the marker keeps following the cursor."""
+        anywhere on screen so the marker keeps following the cursor — never one
+        behind the heart (vr_occlusion), for neither."""
         src = self._coro_overlay_vr or self._coro_overlay
         if not self._vr_on.get(key) or not src:
             return None
@@ -14415,6 +14417,17 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         cm = cam.GetCompositeProjectionTransformMatrix(
             ren.GetTiledAspectRatio(), -1.0, 1.0)
         C = np.array([[cm.GetElement(i, j) for j in range(4)] for i in range(4)])
+        # Samples behind the heart (the loaded Epi) never count — not even for
+        # the drag's fall-back: a Target stays on the tree the user sees (user
+        # 2026-12-30). The camera in the volume frame, for the per-point ray.
+        grid = vr_occlusion.viewer_heart_grid(self)
+        cvol = None
+        if grid is not None:
+            try:
+                cv4 = np.linalg.inv(Mm) @ np.array([*cpos, 1.0])
+                cvol = cv4[:3] / (cv4[3] if abs(cv4[3]) > 1e-9 else 1.0)
+            except Exception:                            # noqa: BLE001
+                cvol = None
         tol2 = (tol_px * dpr) ** 2
         best = (1e18, None, None)                   # in-range: (camera-distance, vid, idx)
         best_any = (1e18, None, None)               # fallback: (px², vid, idx) on screen
@@ -14433,9 +14446,12 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
             dxp = (ndc[:, 0] * 0.5 + 0.5) * W - vx
             dyp = (ndc[:, 1] * 0.5 + 0.5) * H - vy
             px2 = dxp * dxp + dyp * dyp                              # px² from the click
+            if cvol is not None:
+                px2 = np.where(vr_occlusion.hidden(grid, P, cvol - P),
+                               np.inf, px2)
             if fallback:
                 i_any = int(np.argmin(px2))
-                if px2[i_any] < best_any[0]:
+                if np.isfinite(px2[i_any]) and px2[i_any] < best_any[0]:
                     best_any = (float(px2[i_any]), vid, i_any)
             near = np.where(px2 <= tol2)[0]                         # under the cursor only
             if len(near) == 0:
@@ -14509,12 +14525,25 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         cam = ren.GetActiveCamera()
         cpos = np.asarray(cam.GetPosition(), float)
         M = self._vr_xform.get(key)              # markers render under this matrix
+        grid = vr_occlusion.viewer_heart_grid(self)
+        cvol = None
+        if grid is not None:
+            try:
+                Mi = np.linalg.inv(np.asarray(M, float)) if M is not None \
+                    else np.eye(4)
+                cv4 = Mi @ np.array([*cpos, 1.0])
+                cvol = cv4[:3] / (cv4[3] if abs(cv4[3]) > 1e-9 else 1.0)
+            except Exception:                            # noqa: BLE001
+                cvol = None
         best_depth, best_n = 1e18, None
         for spec in self._coro_targets:
             pt = spec.get("point")
             if pt is None:
                 continue
             P = np.asarray(pt, float)
+            if cvol is not None and bool(
+                    vr_occlusion.hidden(grid, P, cvol - P)[0]):
+                continue                         # behind the heart: not grabbed
             if M is not None:
                 w = np.asarray(M, float) @ np.array([P[0], P[1], P[2], 1.0])
                 P = w[:3] / (w[3] if abs(w[3]) > 1e-9 else 1.0)

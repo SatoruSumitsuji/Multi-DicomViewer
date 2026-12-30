@@ -74,6 +74,7 @@ from multi_dicomviewer.viewers.lv_sax_smooth_mixin import LVSaxSmoothMixin
 from multi_dicomviewer.viewers.valve_auto_mixin import ValveAutoMixin
 from multi_dicomviewer.viewers.ct_mode_bar import CTModeBarMixin
 from multi_dicomviewer.core import settings
+from multi_dicomviewer.core import vr_occlusion
 from multi_dicomviewer.core.centerline import CenterLine
 from multi_dicomviewer.core.dicom_io import LoadedSeries
 from multi_dicomviewer.core.dicom_tags import default_overlay_keywords, overlay_lines
@@ -1194,7 +1195,8 @@ class _Overlay(QWidget):
             crgb = _hex_to_rgb(tg.get("color") or "#ea9999")
             tcol = QColor(int(crgb[0]), int(crgb[1]), int(crgb[2]))
             sx, sy, _d = project([P])
-            if not bool(_visible(sx, sy, _d)[0]):   # hide a target behind the heart
+            if (not bool(_visible(sx, sy, _d)[0])   # hide a target behind the heart
+                    or bool(v._vr_coro_hidden(key, [P])[0])):
                 continue
             mx, my = float(sx[0]), float(sy[0])
             p.setPen(QPen(QColor(0, 0, 0, 200), 1.4))
@@ -10919,9 +10921,12 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         if pr is None:
             return None
         pxs, pys, dd = (np.asarray(a, float) for a in pr)
+        hid = self._vr_coro_hidden(which, pts)
         best_near, best_n = -float("inf"), None
         for k, tg in enumerate(idxmap):
             if not (np.isfinite(pxs[k]) and np.isfinite(pys[k])):
+                continue
+            if hid[k]:                               # behind the heart
                 continue
             if gpu and not (dd[k] > 1e-6):           # behind the camera
                 continue
@@ -11084,7 +11089,9 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         pick matches the line the user sees. (None, None) if nothing is close —
         unless *fallback* (used while DRAGGING a target marker), which drops the
         pixel cap so the nearest sample is always returned and the marker keeps
-        FOLLOWING the cursor even when it strays off the line."""
+        FOLLOWING the cursor even when it strays off the line. Samples behind
+        the heart (_vr_coro_hidden) are never picked — not by the fallback
+        either, so a dragged Target does not jump to the far side."""
         spec = getattr(self, "_coro_overlay", None)
         if not spec or not self._vr_on.get(which):
             return None, None
@@ -11115,12 +11122,29 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
             dist = np.hypot(pxs - sx, pys - sy)
             if gpu:                         # drop points behind the camera
                 dist = np.where(dd > 1e-6, dist, np.inf)
+            # … and the ones behind the heart: a Target is set / dragged only
+            # on the tree the user sees (user 2026-12-30)
+            dist = np.where(self._vr_coro_hidden(which, pts), np.inf, dist)
             if not np.isfinite(dist).any():
                 continue
             i = int(np.nanargmin(dist))
             if dist[i] < best:
                 best, best_vid, best_idx = float(dist[i]), ves.get("vid"), i
         return best_vid, best_idx
+
+    def _vr_coro_hidden(self, which, pts):
+        """bool[N]: the world points *pts* hidden behind the heart (the loaded
+        Epi) on VR pane *which*, seen along its view direction (the parallel
+        _vr_basis 'back'; the GPU MIP shows the same view). All False without
+        an Epi."""
+        pts = np.asarray(pts, float).reshape(-1, 3)
+        try:
+            g = vr_occlusion.viewer_heart_grid(self)
+            if g is None:
+                return np.zeros(len(pts), bool)
+            return vr_occlusion.hidden(g, pts, self._vr_basis(which)[3])
+        except Exception:                                # noqa: BLE001
+            return np.zeros(len(pts), bool)
 
     def _coronary_target_click(self, which, sx, sy) -> bool:
         if not self._coro_target_mode or self._coro_target_cb is None:
