@@ -1295,9 +1295,11 @@ class MainWindow(QMainWindow):
         # keying by uid only let an XA-node click resume the sibling OT
         # series (the "clicking XA jumps to OT" bug).
         self._last_by_study: dict[tuple[str, str], Series] = {}
-        # Anonymize toggle (display only) — as it was when the app was last
-        # closed (user 2026-12-19: kept across a restart)
-        self._anon = bool(settings.load_ui_state(self._ANON_STATE_KEY, False))
+        # Anonymize toggle (display only) at start-up: Settings ▸ 起動時匿名化
+        # DICOMタグ表示設定 — on / off / as it was when the app was last
+        # closed (user 2026-12-19 kept it; 2026-12-30 the choice, default on)
+        self._anon = settings.startup_anon_on(
+            bool(settings.load_ui_state(self._ANON_STATE_KEY, False)))
         # DICOM tags overlaid on images — restored from the previous run
         # and remembered per modality so XA / IVUS / CT each keep their
         # own preferred tag list (the same list also seeds the
@@ -1320,10 +1322,10 @@ class MainWindow(QMainWindow):
             self._anon_tags = list(anonymize.DEFAULT_ANON_TAGS)
             self._anon_emptify_private = anonymize.DEFAULT_EMPTIFY_PRIVATE
         anonymize.set_anon_profile(self._anon_tags, self._anon_emptify_private)
-        # hide the on-image tag text (DICOM Info off) — kept across a
-        # restart too (user 2026-12-19)
-        self._overlay_hidden = bool(settings.load_ui_state(
-            self._OVERLAY_HIDDEN_KEY, False))
+        # hide the on-image tag text (DICOM Info off) at start-up: the same
+        # setting — show / hide / as last closed (default show)
+        self._overlay_hidden = settings.startup_tags_hidden(
+            bool(settings.load_ui_state(self._OVERLAY_HIDDEN_KEY, False)))
         # Measurement log, keyed by StudyInstanceUID, kept until the app
         # exits (survives folder reloads / series switches).
         self._measure_history: dict[str, list] = {}
@@ -12762,6 +12764,7 @@ class MainWindow(QMainWindow):
                              on_export=self._export_all_settings,
                              on_import=self._import_all_settings,
                              mem_budget=settings.load_mem_budget(),
+                             startup_display=settings.load_startup_display(),
                              mem_used=sum(self._pane_mem(p)
                                           for p in self._live_panes()))
         if dlg.exec() != dlg.DialogCode.Accepted:
@@ -12784,6 +12787,7 @@ class MainWindow(QMainWindow):
     def _save_settings_dialog(dlg) -> bool:
         """Persist the Settings dialog's values (no live apply). Returns False
         when the mouse-grid layout was invalid (that part is then not saved)."""
+        settings.save_startup_display(dlg.startup_display())
         settings.save_live_caps(dlg.caps())
         settings.save_mem_budget(*dlg.mem_budget())
         q = settings.load_display_quality()

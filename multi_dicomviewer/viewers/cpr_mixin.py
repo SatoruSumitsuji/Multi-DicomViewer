@@ -1150,7 +1150,7 @@ class CPRMixin:
                 c["T"] = np.array([[float(T[0][0]), float(T[0][1])],
                                    [float(T[1][0]), float(T[1][1])]], float)
             c["rot"] = float(st.get("rot", 0.0))
-            c["reversed"] = bool(st.get("reversed", False))
+            c["reversed"] = False                  # (逆順 swaps the line now)
             c["half"] = float(st.get("half", c.get("half", 25.0)))
             c["idx"] = int(min(max(int(st.get("idx", c["idx"])), 0),
                                c["cl"].n - 1))
@@ -2736,7 +2736,69 @@ class CPRMixin:
         if chosen is None or not acts or chosen not in (acts.get("start"),
                                                         acts.get("end")):
             return False
+        if self._cpr_line_connected(which, mi)[1]:
+            # the question once the menu has gone (a modal from the menu's
+            # press swallows its release on the Mac)
+            from PyQt6.QtCore import QTimer
+            QTimer.singleShot(0, lambda: self._cpr_reverse_ask(which, mi))
+        else:
+            self._cpr_reverse_ask(which, mi)
+        return True
+
+    def _cpr_line_connected(self, which, mi):
+        """(vid, connected) of CPR line *mi* on *which*: its Coronary Tree
+        vessel while it is edited (None) and whether it hangs on a parent."""
+        vid = self._cpr_name_vid(which, mi)
+        if not vid:
+            return None, False
+        tw = self._coro_tree_win()
+        f = getattr(tw, "vessel_connected", None) if tw is not None else None
+        try:
+            return vid, bool(f(vid)) if callable(f) else False
+        except Exception:                                # noqa: BLE001
+            return vid, False
+
+    def _cpr_reverse_ask(self, which, mi) -> bool:
+        """逆順 / 始点にする / 終点にする (user 2026-12-30): swap the start
+        and the end of CPR line *mi* on *which*. Connected on the tree →
+        「このCPR線はすでに接続済みです。接続を解除して逆順にしますか？」;
+        Yes → it lets go of its parent and is swapped. The tree vessel is
+        swapped too, so the save keeps the new direction (the save keeps
+        the tree's direction — it turned a swapped line back before). True
+        when swapped."""
+        try:
+            m = self._measures[which][mi]
+        except (KeyError, IndexError, TypeError):
+            return False
+        if m.get("type") != "polyline" or len(m.get("pts") or []) < 2:
+            return False
+        vid, conn = self._cpr_line_connected(which, mi)
+        if conn:
+            from PyQt6.QtWidgets import QMessageBox
+            yes = QMessageBox.StandardButton.Yes
+            if QMessageBox.question(
+                    self.window(), t("Reverse"),
+                    t("このCPR線はすでに接続済みです。接続を解除して逆順に"
+                      "しますか？"),
+                    yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No) != yes:
+                return False
         self._cpr_reverse_line(which, mi)
+        if vid:
+            tw = self._coro_tree_win()
+            f = (getattr(tw, "reverse_vessel_line", None)
+                 if tw is not None else None)
+            if callable(f):
+                try:
+                    f(vid)
+                except Exception:                        # noqa: BLE001
+                    pass
+        try:
+            self._cpr_autotrack_hint(
+                t("逆順：始点と終点を入れ替えました（接続を解除しました）")
+                if conn else t("逆順：始点と終点を入れ替えました"))
+        except Exception:                                # noqa: BLE001
+            pass
         return True
 
     def _cpr_reverse_line(self, which, mi) -> None:
@@ -6289,7 +6351,8 @@ class CPRMixin:
         the menu); *drop* = actions taken out (トレース再開 — replaced by
         端点の追加). The menu can be moved by dragging its frame. A
         plain polyline's menu is left as it is. Returns the 「端点の
-        追加」 action (None = not a CPR line)."""
+        追加」 actions [(Auto), (Manual)] (None = not a CPR line) — see
+        _cpr_end_add_how."""
         try:
             m = self._measures[which][mi]
         except (KeyError, IndexError, TypeError):
@@ -6305,14 +6368,21 @@ class CPRMixin:
         distal = None
         if (m.get("type") == "polyline" and m.get("_lv") is None
                 and len(m.get("pts") or []) >= 2):
-            distal = menu.addAction(t("端点の追加"))     # (placed below)
-            distal.setToolTip(t(
-                "短軸が今いる端（|◀ / ▶| で選ぶ：最初の点・最後の点）から線を"
-                "延長します。選んだ後、AutoTrack（その端から Auto-Track で自動"
-                "延長。止まったら短軸で中心を直し、AutoTrack か右クリックの"
-                "「Auto-Track 開始」で続けます）か ManualTrack（端の先に点を置き、"
-                "右クリック、または SaveEdit / SaveNext / SaveExit で確定）を"
-                "押します"))
+            # two items, each starting its own way at once (user 2026-12-30:
+            # no AutoTrack / ManualTrack press after the menu any more)
+            ea_auto = menu.addAction(t("端点の追加(Auto)"))   # (placed below)
+            ea_auto.setData("auto")
+            ea_auto.setToolTip(t(
+                "短軸が今いる端（|◀ / ▶| で選ぶ：最初の点・最後の点）から、"
+                "Auto-Track で線を自動延長します。止まったら短軸で中心を直し、"
+                "AutoTrack か右クリックの「Auto-Track 開始」で続けます"))
+            ea_man = menu.addAction(t("端点の追加(Manual)"))
+            ea_man.setData("manual")
+            ea_man.setToolTip(t(
+                "短軸が今いる端（|◀ / ▶| で選ぶ：最初の点・最後の点）の先に"
+                "点を置いて線を延長します（置いた点のまま）。右クリック、"
+                "または SaveEdit / SaveNext / SaveExit で確定します"))
+            distal = [ea_auto, ea_man]
         recalc = top.get("recalc")
         if recalc is not None and self._cpr_is_src(which, mi):
             recalc = None                        # (open already: not offered)
@@ -6326,8 +6396,8 @@ class CPRMixin:
             sm = a.menu() if hasattr(a, "menu") else None
             if sm is not None:
                 sub.setdefault(sm.title(), a)
-        upper = [recalc, distal, add, top.get("del"), top.get("cut"),
-                 top.get("multi"), top.get("split"), dele]
+        upper = [recalc, *(distal or ()), add, top.get("del"),
+                 top.get("cut"), top.get("multi"), top.get("split"), dele]
         lower = [bottom.get("spline"), bottom.get("save"),
                  bottom.get("save_as"), sub.get(t("Change Color")),
                  sub.get(t("Change Transparency")), bottom.get("copy")]
@@ -6388,10 +6458,25 @@ class CPRMixin:
             return None
         return 0 if k == 0 else (n - 1 if k == n - 1 else None)
 
-    def _cpr_end_add_run(self, which, mi) -> bool:
-        """「端点の追加」 picked on CPR line *mi* of *which*: the end the
-        short axis is at is chosen — AutoTrack / ManualTrack next (True) —
-        or the user is guided (False)."""
+    @staticmethod
+    def _cpr_end_add_how(chosen, acts):
+        """'auto' / 'manual' when *chosen* is one of the 「端点の追加(Auto)
+        / (Manual)」 actions *acts* (from _cpr_menu_layout), else None."""
+        if chosen is None or not acts:
+            return None
+        for a in acts:
+            if chosen is a:
+                how = a.data()
+                return how if how in ("auto", "manual") else None
+        return None
+
+    def _cpr_end_add_run(self, which, mi, how=None) -> bool:
+        """「端点の追加(Auto) / (Manual)」 picked on CPR line *mi* of
+        *which*: the end the short axis is at is chosen and the extension
+        starts that way at once (*how* 'auto' / 'manual', just after the
+        menu has gone) — True — or the user is guided (False). *how* None:
+        the end chosen only, AutoTrack / ManualTrack next (as before
+        2026-12-30)."""
         try:
             m = self._measures[which][mi]
         except (KeyError, IndexError, TypeError):
@@ -6406,6 +6491,10 @@ class CPRMixin:
             return False
         self._end_add_pick = {"which": which, "id": m.get("id"),
                               "vi": int(vi)}
+        if how in ("auto", "manual"):
+            from PyQt6.QtCore import QTimer
+            QTimer.singleShot(0, lambda: self._end_add_start(how))
+            return True
         self._coronary_sync_ui()
         try:
             self._cpr_autotrack_hint(t(
@@ -11247,15 +11336,18 @@ class CPRMixin:
             self.cpr_rotation_changed.emit(deg)
 
     def _cpr_toggle_reverse(self):
-        """Reverse the short-axis scroll direction (distal->proximal, to match
-        an IVUS pull-back). Only the traversal order flips — each cross-section's
-        content is unchanged."""
-        if self._cpr is None:
+        """逆順 (user 2026-12-30): swap the start and the end of the CPR line
+        being edited (proximal ↔ distal) — no longer the short-axis scroll
+        direction only (an IVUS pull-back is matched by MultiReg's own 逆順
+        per pane). A line connected on the tree is asked first; Yes → it
+        lets go of its parent and is swapped (_cpr_reverse_ask)."""
+        c = self._cpr
+        if c is None:
             return
-        self._cpr["reversed"] = self._cpr_rev_btn.isChecked()
-        self._cpr_sync_bar()
-        # broadcast the new display position so a linked CoSync stays in step
-        self.cpr_index_changed.emit(self._cpr_disp(self._cpr["idx"]))
+        if c.get("reversed"):                    # (an older scroll flip)
+            c["reversed"] = False
+            self._cpr_sync_bar()
+        self._cpr_reverse_ask(c.get("src"), c.get("src_mi"))
 
     def _cpr_rebuild(self):
         """Recompute the centreline / short-axis frames from the (edited)

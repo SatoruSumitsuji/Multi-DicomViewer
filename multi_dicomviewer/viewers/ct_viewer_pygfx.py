@@ -12229,8 +12229,9 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         if desel_act is not None and chosen is desel_act:
             self._cpr_edit_deselect(which, mi)   # leave the edit (line stays)
             return
-        if distal_act is not None and chosen is distal_act:
-            self._cpr_end_add_run(which, mi)     # 端点の追加 (12-19)
+        ea_how = self._cpr_end_add_how(chosen, distal_act)
+        if ea_how:                               # 端点の追加(Auto / Manual)
+            self._cpr_end_add_run(which, mi, ea_how)
             return
         if cut_act is not None and chosen is cut_act:
             self._cpr_cut_distal(which, mi, int(cut_act.data()))   # distal go
@@ -12386,8 +12387,9 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         if desel_act is not None and chosen is desel_act:
             self._cpr_edit_deselect(which, mi)   # leave the edit (line stays)
             return
-        if distal_act is not None and chosen is distal_act:
-            self._cpr_end_add_run(which, mi)     # 端点の追加 (12-19)
+        ea_how = self._cpr_end_add_how(chosen, distal_act)
+        if ea_how:                               # 端点の追加(Auto / Manual)
+            self._cpr_end_add_run(which, mi, ea_how)
             return
         if cut_act is not None and chosen is cut_act:
             self._cpr_cut_distal(which, mi, int(cut_act.data()))   # distal go
@@ -22335,10 +22337,12 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         f = self._cpr_cap.font(); f.setBold(True); self._cpr_cap.setFont(f)
         srow.addWidget(self._cpr_cap)
         self._cpr_rev_btn = FitButton(t("Reverse"))
-        self._cpr_rev_btn.setCheckable(True)
+        # 逆順 = swap the line's start and end (user 2026-12-30; was the
+        # scroll direction only — an IVUS pull-back: MultiReg's own 逆順)
+        self._cpr_rev_btn.setCheckable(False)
         self._cpr_rev_btn.setHelpToolTip(
-            t("Reverse the scroll order to distal->proximal (match an IVUS "
-              "pull-back). Cross-section content is unchanged."))
+            t("編集中の CPR 線の始点と終点を入れ替えます（近位↔遠位）。接続済み"
+              "の線では、接続を解除して入れ替えるか確認します"))
         self._cpr_rev_btn.clicked.connect(self._cpr_toggle_reverse)
         srow.addWidget(self._cpr_rev_btn)
         # |◀ ◀ ▶ ▶| : step / jump the cross-section between control (edit) points
@@ -23018,7 +23022,7 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
             c["T"] = np.array([[float(T[0][0]), float(T[0][1])],
                                [float(T[1][0]), float(T[1][1])]], float)
         c["rot"] = float(state.get("rot", 0.0))
-        c["reversed"] = bool(state.get("reversed", False))
+        c["reversed"] = False                      # (逆順 swaps the line now)
         c["half"] = float(state.get("half", c.get("half", 25.0)))
         c["idx"] = int(min(max(int(state.get("idx", c["idx"])), 0),
                            c["cl"].n - 1))

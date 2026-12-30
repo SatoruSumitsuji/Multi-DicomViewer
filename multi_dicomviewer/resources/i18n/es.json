@@ -2813,5 +2813,20 @@
   "スプライン補正の丸さ（SAX 表示中・左の短軸の Epi 線）。＋でより円に近く、−で元の線に近づけます。数字は段階（0＝補正なし・1・2・2.5・3＝最も丸い）": "Redondez de la corrección spline (en SAX, la línea Epi del eje corto, imagen izquierda). + la acerca a un círculo, − la devuelve hacia la línea original. El número es el paso (0 = sin corrección, 1, 2, 2.5, 3 = la más redonda)",
   "スプライン：{n}（0＝補正なし … 3＝最も丸い）": "Spline: {n} (0 = sin corrección … 3 = la más redonda)",
   "短軸（左の画像）の Epi 線をより滑らかに、円に近くします": "Suaviza la línea Epi del eje corto (la imagen izquierda), más cerca de un círculo",
-  "短軸（左の画像）の Epi 線を元の線に近づけます": "Acerca la línea Epi del eje corto (la imagen izquierda) a la línea original"
+  "短軸（左の画像）の Epi 線を元の線に近づけます": "Acerca la línea Epi del eje corto (la imagen izquierda) a la línea original",
+  "端点の追加(Auto)": "Añadir punto final (Auto)",
+  "端点の追加(Manual)": "Añadir punto final (Manual)",
+  "短軸が今いる端（|◀ / ▶| で選ぶ：最初の点・最後の点）から、Auto-Track で線を自動延長します。止まったら短軸で中心を直し、AutoTrack か右クリックの「Auto-Track 開始」で続けます": "Prolonga la línea automáticamente con Auto-Track desde el extremo en el que está el eje corto (elegido con |◀ / ▶|: el primer punto o el último). Donde se detenga, fije el centro en el eje corto y continúe con AutoTrack o con «Iniciar Auto-Track» del clic derecho",
+  "短軸が今いる端（|◀ / ▶| で選ぶ：最初の点・最後の点）の先に点を置いて線を延長します（置いた点のまま）。右クリック、または SaveEdit / SaveNext / SaveExit で確定します": "Prolonga la línea con puntos que coloca más allá del extremo en el que está el eje corto (elegido con |◀ / ▶|: el primer punto o el último), tal como se colocan. Confirme con el clic derecho o SaveEdit / SaveNext / SaveExit",
+  "起動時匿名化DICOMタグ表示設定": "Anonimizar / etiquetas DICOM al iniciar",
+  "アプリ起動時の匿名化と DICOM タグ表示の状態です。次回の起動から使われます（起動中の切り替えはこれまでどおり上部のボタンで）。": "Anonimización y visualización de etiquetas DICOM al iniciar la aplicación. Se usa desde el próximo inicio (durante el uso, cámbielas con los botones superiores como antes).",
+  "オン": "Activado",
+  "オフ": "Desactivado",
+  "前回終了時状況を保持": "Como al cerrar la última vez",
+  "匿名化": "Anonimizar",
+  "DICOMタグ表示": "Etiquetas DICOM",
+  "編集中の CPR 線の始点と終点を入れ替えます（近位↔遠位）。接続済みの線では、接続を解除して入れ替えるか確認します": "Intercambia el inicio y el final de la línea CPR en edición (proximal ↔ distal). En una línea conectada, pregunta si desconectarla e intercambiarlos",
+  "このCPR線はすでに接続済みです。接続を解除して逆順にしますか？": "Esta línea CPR ya está conectada. ¿Desconectarla e invertirla?",
+  "逆順：始点と終点を入れ替えました（接続を解除しました）": "Invertir: inicio y final intercambiados (desconectada)",
+  "逆順：始点と終点を入れ替えました": "Invertir: inicio y final intercambiados"
 }

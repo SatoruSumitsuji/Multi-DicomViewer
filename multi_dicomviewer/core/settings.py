@@ -228,6 +228,60 @@ def save_dicomfolder_options(options: dict) -> None:
 
 
 UI_STATE_PATH = SETTINGS_DIR / "ui_state.json"
+
+# ------------------------------- start-up Anonymize / DICOM tags (12-30)
+#: Settings ▸ 起動時匿名化DICOMタグ表示設定 (user 2026-12-30: no patient
+#: information shown by mistake): what Anonymize / the DICOM tag display are
+#: at start-up — "on" / "off" / "keep" (as when the app was last closed) and
+#: "show" / "hide" / "keep"
+STARTUP_DISPLAY_PATH = SETTINGS_DIR / "startup_display.json"
+STARTUP_ANON_CHOICES = ("on", "off", "keep")
+STARTUP_TAGS_CHOICES = ("show", "hide", "keep")
+STARTUP_DISPLAY_DEFAULTS = {"anon": "on", "tags": "show"}
+
+
+def load_startup_display() -> dict:
+    """{'anon': on/off/keep, 'tags': show/hide/keep}; the defaults (on /
+    show) for anything missing or unknown."""
+    out = dict(STARTUP_DISPLAY_DEFAULTS)
+    try:
+        data = json.loads(STARTUP_DISPLAY_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = None
+    if isinstance(data, dict):
+        if data.get("anon") in STARTUP_ANON_CHOICES:
+            out["anon"] = data["anon"]
+        if data.get("tags") in STARTUP_TAGS_CHOICES:
+            out["tags"] = data["tags"]
+    return out
+
+
+def save_startup_display(d: dict) -> None:
+    """Best-effort persist of the start-up Anonymize / DICOM tag choices."""
+    cur = load_startup_display()
+    if (d or {}).get("anon") in STARTUP_ANON_CHOICES:
+        cur["anon"] = d["anon"]
+    if (d or {}).get("tags") in STARTUP_TAGS_CHOICES:
+        cur["tags"] = d["tags"]
+    try:
+        STARTUP_DISPLAY_PATH.parent.mkdir(parents=True, exist_ok=True)
+        STARTUP_DISPLAY_PATH.write_text(
+            json.dumps(dict(cur, version=1), ensure_ascii=False, indent=2),
+            encoding="utf-8")
+    except OSError:
+        pass
+
+
+def startup_anon_on(last: bool) -> bool:
+    """Anonymize at start-up: the setting, or *last* (as last closed)."""
+    a = load_startup_display()["anon"]
+    return bool(last) if a == "keep" else a == "on"
+
+
+def startup_tags_hidden(last_hidden: bool) -> bool:
+    """DICOM tags hidden at start-up: the setting, or *last_hidden*."""
+    s = load_startup_display()["tags"]
+    return bool(last_hidden) if s == "keep" else s == "hide"
 #: series UID (base, no '#…') → the folder its 3-D CT was last opened from
 #: (user 2026-12-06: a CT found by hand must be found again next time)
 CT_LOCATIONS_PATH = SETTINGS_DIR / "ct_locations.json"
@@ -1261,7 +1315,7 @@ SETTINGS_BUNDLE_FILES = (
     DISPLAY_QUALITY_PATH, ADVANCED_QUALITY_PATH, LANGUAGE_PATH,
     DICOMFOLDER_SORT_PATH, DICOMFOLDER_OPTIONS_PATH, LIVE_CAPS_PATH,
     CT_COLORMAP_PATH, CORONARY_PARAMS_PATH, MOUSE_GRID_PATH,
-    LV_ENDO_PATH, LV_WALL_BANDS_PATH,
+    LV_ENDO_PATH, LV_WALL_BANDS_PATH, STARTUP_DISPLAY_PATH,
 )
 SETTINGS_BUNDLE_FORMAT = "Multi-DicomViewer settings"
 SETTINGS_BUNDLE_DEFAULT_NAME = "Settings.txt"

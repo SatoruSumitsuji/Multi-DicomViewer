@@ -4385,6 +4385,32 @@ class CoronaryTreeWindow(SnapDock):
         self._populate()
         self.treeChanged.emit()
 
+    def vessel_connected(self, vid) -> bool:
+        """Vessel *vid* hangs on a parent (a connected branch)."""
+        uid = self._ct_of_vessel(vid) if vid else ""
+        v = (self._by_uid[uid]["tree"].vessels.get(vid)
+             if uid in self._by_uid else None)
+        return bool(v is not None and v.parent is not None)
+
+    def reverse_vessel_line(self, vid) -> bool:
+        """The CPR edit's 逆順 (user 2026-12-30): flip vessel *vid* as the
+        line being edited was flipped — a connected branch lets go of its
+        parent (as 向きを反転), a trunk just flips; the children follow."""
+        uid = self._ct_of_vessel(vid) if vid else ""
+        if uid not in self._by_uid:
+            return False
+        tree = self._by_uid[uid]["tree"]
+        v = tree.vessels.get(vid)
+        if v is None:
+            return False
+        tree.reverse_vessel(vid)
+        if v.role not in ROOT_ROLES:
+            v.parent = None                 # re-attach on next 接続
+            v.junction = None
+        self._populate()
+        self.treeChanged.emit()
+        return True
+
     def _rename(self):
         """名前を変更: type the new name right in the selected row's Vessel
         cell (Enter = rename, Esc = cancel) — no separate window."""

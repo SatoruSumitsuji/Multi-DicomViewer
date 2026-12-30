@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
 """「端点の追加」 (user 2026-12-19; was 遠位点の追加) on a CPR line's
 right-click: the end the short axis is at (|◀ / ▶|) is extended — at
-neither end the user is guided; then AutoTrack or ManualTrack:
+neither end the user is guided. Since 2026-12-30 two items, 「端点の
+追加(Auto)」 / 「端点の追加(Manual)」, each starting its own way at once
+(no AutoTrack / ManualTrack press after the menu):
 
 - ManualTrack: the points as placed (no band), the view free, the end
   shown; confirmed with SaveNext / the right-click;
@@ -168,16 +170,18 @@ def pick(self, *a, **k):
     return None
 
 
-def menu_end_add():
+def menu_end_add(how="manual"):
     QMenu.exec = pick
-    PICK["label"] = t("端点の追加")
+    PICK["label"] = t("端点の追加(Auto)" if how == "auto"
+                      else "端点の追加(Manual)")
     mm = v._measures[src][v._cpr["src_mi"]] if v._cpr else m
     p0 = np.asarray(v._cpr_screen_xy(src, mm["pts"][1]), float)
     p1 = np.asarray(v._cpr_screen_xy(src, mm["pts"][2]), float)
     mid = 0.5 * (p0 + p1)
     v._outline_right(src, v._cpr["src_mi"], float(mid[0]), float(mid[1]))
     QMenu.exec = orig_exec
-    app.processEvents()
+    for _ in range(3):                 # (the start runs once the menu is gone)
+        app.processEvents()
 
 
 # the short axis between the ends → guided, nothing chosen
@@ -193,15 +197,11 @@ check("short axis at neither end: guided (|◀ / ▶|), nothing chosen",
 # ---- the last point + ManualTrack -------------------------------------------
 v._cpr_bar_ctrl_end(True)
 app.processEvents()
-menu_end_add()
-check("short axis at the last point: that end chosen, AutoTrack / "
-      "ManualTrack both usable", v._end_add_picking()
-      and v._end_add_pick["vi"] == len(line) - 1
-      and v._cpr_draw_btn.isEnabled() and v._cpr_pt_btn.isEnabled()
-      and v._draft is None)
-v._cpr_draw_btn.click()                          # ManualTrack
-app.processEvents()
+menu_end_add("manual")
 d = v._draft
+check("端点の追加(Manual) at the last point: open for adding at once "
+      "(no ManualTrack press), the choice gone", not v._end_add_picking()
+      and isinstance(d, dict))
 check("ManualTrack: the line open for adding at its last point",
       isinstance(d, dict) and d.get("_end_add") == "end"
       and d.get("_end_add_how") == "manual" and v._cpr is None
@@ -240,11 +240,7 @@ check("… connected (接続) once saved", ("connect",) in Shell.calls,
 src, mi, m = open_line(L7)
 v._cpr_bar_ctrl_end(False)
 app.processEvents()
-menu_end_add()
-check("short axis at the first point: that end chosen",
-      v._end_add_picking() and v._end_add_pick["vi"] == 0)
-v._cpr_draw_btn.click()
-app.processEvents()
+menu_end_add("manual")
 d = v._draft
 check("… open for adding at the first point (the draft runs from it)",
       isinstance(d, dict) and d.get("_end_add") == "start"
@@ -293,14 +289,12 @@ for end, last in (("distal", True), ("proximal", False)):
     src, mi, m = open_line(line)
     v._cpr_bar_ctrl_end(last)
     app.processEvents()
-    menu_end_add()
     AT.clear()
-    v._cpr_pt_btn.click()                        # AutoTrack
-    app.processEvents()
+    menu_end_add("auto")                         # 端点の追加(Auto)
     want = ({"guided": True, "from_start": False} if last
             else {"guided": False, "from_start": True})
-    check(f"AutoTrack at the {end} end: Auto-Track from it, as the short "
-          "axis' 「Auto-Track 開始」", len(AT) == 1
+    check(f"端点の追加(Auto) at the {end} end: Auto-Track from it at once, "
+          "as the short axis' 「Auto-Track 開始」", len(AT) == 1
           and AT[0]["which"] == src and AT[0]["mi"] == mi
           and AT[0]["guided"] == want["guided"]
           and AT[0]["from_start"] == want["from_start"]
@@ -331,23 +325,25 @@ if v._cpr is not None:
 src, mi, m = open_line(line)
 v._cpr_bar_ctrl_end(True)
 app.processEvents()
-menu_end_add()
 AT.clear()
-v._cpr_pt_btn.click()
-app.processEvents()
+menu_end_add("auto")
 check("Auto-Track not possible: nothing run, no draft", not AT
       and v._draft is None and not v._end_add_picking(), AT)
 v._cpr_autotrack = _real_at
 del v._coro_work_on
 
-# ---- the short axis closed between the menu and the button → cancelled ------
+# ---- the end chosen alone (no Auto / Manual: the older path, kept), the
+# short axis closed before the button → cancelled ------------------------------
 v._draft = None
 if v._cpr is not None:
     v._exit_cpr(keep_view=True)
 src, mi, m = open_line(line)
 v._cpr_bar_ctrl_end(True)
 app.processEvents()
-menu_end_add()
+v._cpr_end_add_run(src, v._cpr["src_mi"])
+check("the end chosen alone: AutoTrack / ManualTrack both usable",
+      v._end_add_picking() and v._cpr_draw_btn.isEnabled()
+      and v._cpr_pt_btn.isEnabled() and v._draft is None)
 v._exit_cpr(keep_view=True)
 app.processEvents()
 v._cpr_draw_btn.click()
@@ -374,7 +370,7 @@ check("SaveEdit / SaveNext / SaveExit confirm a 端点の追加 first",
           "ok = self._cpr_register_to_tree_impl", i))
 gs = (ROOT / "multi_dicomviewer/viewers/ct_viewer_pygfx.py").read_text("utf-8")
 check("pygfx: the 端点の追加 pick handled on both menus, its commit hook",
-      gs.count("self._cpr_end_add_run(which, mi)") == 2
+      gs.count("self._cpr_end_add_run(which, mi, ea_how)") == 2
       and "self._end_add_commit(d)" in gs
       and "self._track_point_check(d)" in gs)
 mw = (ROOT / "multi_dicomviewer/ui/main_window.py").read_text("utf-8")

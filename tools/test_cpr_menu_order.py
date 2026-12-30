@@ -95,7 +95,9 @@ def grab(self, *a, **k):
 
 QMenu.exec = grab
 REC, RES = t("CPR線短軸再計算"), t("Resume trace")
-DIST, MID = t("端点の追加"), t("途中点の追加")   # (端点 since 12-19)
+# (端点 since 12-19; (Auto) / (Manual) since 12-30)
+DA, DM = t("端点の追加(Auto)"), t("端点の追加(Manual)")
+DIST, MID = DA, t("途中点の追加")
 DEL, CUT = t("Delete point"), t("この点含め以降の遠位点全削除")
 MULTI, SPLIT = t("Delete multiple points"), t("ここでCPR線を分割")
 CDEL, DESEL = t("CPR線を削除"), t("選択を解除 (Deselect)")
@@ -109,7 +111,7 @@ p1 = np.asarray(v._cpr_screen_xy(src, m["pts"][2]), float)
 mid = 0.5 * (p0 + p1)
 v._outline_right(src, mi, float(mid[0]), float(mid[1]))
 lab = seen[-1]
-up = [DESEL, "—", DIST, MID, DEL, CUT, MULTI]
+up = [DESEL, "—", DA, DM, MID, DEL, CUT, MULTI]
 up += [SPLIT] if SPLIT in lab else []
 up += [CDEL, "—"]
 lo = [UNSP if UNSP in lab else t("Spline"), SAVE, SAVEAS, COL, TRA, COPY]
@@ -126,7 +128,7 @@ check("… the menu drags by its frame", drag[-1])
 k = len(m["pts"]) - 1
 v._handle_right(src, (mi, k), *v._cpr_screen_xy(src, m["pts"][k]))
 lab = seen[-1]
-up = [DESEL, "—", DIST, MID, DEL, CUT, MULTI]     # 途中点 too (12-20)
+up = [DESEL, "—", DA, DM, MID, DEL, CUT, MULTI]     # 途中点 too (12-20)
 up += [SPLIT] if SPLIT in lab else []
 up += [CDEL, "—", COL, TRA, COPY]
 check("edit-point menu: the same order, 途中点の追加 under 端点の追加",
@@ -175,8 +177,9 @@ m["_cpr_src"] = True
 v._outline_right(src, mi, float(mid[0]), float(mid[1]))
 lab = seen[-1]
 check("not open: CPR線短軸再計算 then 端点の追加 / 途中点の追加",
-      REC in lab and lab.index(DIST) == lab.index(REC) + 1
-      and lab.index(MID) == lab.index(DIST) + 1, lab)
+      REC in lab and lab.index(DA) == lab.index(REC) + 1
+      and lab.index(DM) == lab.index(DA) + 1
+      and lab.index(MID) == lab.index(DM) + 1, lab)
 check("… CPR線を削除 before the separator, no トレース再開",
       CDEL in lab and lab[lab.index(CDEL) + 1] == "—" and RES not in lab,
       lab)
@@ -379,7 +382,7 @@ for f in ("ct_viewer.py", "ct_viewer_pygfx.py"):
     s = (ROOT / "multi_dicomviewer/viewers" / f).read_text("utf-8")
     check(f"{f}: both menus laid out the same way",
           s.count("distal_act = self._cpr_menu_layout(") == 2
-          and s.count("self._cpr_end_add_run(which, mi)") == 2
+          and s.count("self._cpr_end_add_run(which, mi, ea_how)") == 2
           and "_cpr_menu_order" not in s)
     check(f"{f}: the short-axis menu drags too",
           "menu = make_draggable(QMenu(self))" in s)

@@ -1727,5 +1727,20 @@
   "スプライン補正の丸さ（SAX 表示中・左の短軸の Epi 線）。＋でより円に近く、−で元の線に近づけます。数字は段階（0＝補正なし・1・2・2.5・3＝最も丸い）": "Roundness of the spline correction (in SAX, the Epi line on the short axis, left image). + makes it closer to a circle, − brings it back toward the original line. The number is the step (0 = no correction, 1, 2, 2.5, 3 = roundest)",
   "スプライン：{n}（0＝補正なし … 3＝最も丸い）": "Spline: {n} (0 = no correction … 3 = roundest)",
   "短軸（左の画像）の Epi 線をより滑らかに、円に近くします": "Make the Epi line on the short axis (the left image) smoother, closer to a circle",
-  "短軸（左の画像）の Epi 線を元の線に近づけます": "Bring the Epi line on the short axis (the left image) back towards the original line"
+  "短軸（左の画像）の Epi 線を元の線に近づけます": "Bring the Epi line on the short axis (the left image) back towards the original line",
+  "端点の追加(Auto)": "Add End Point (Auto)",
+  "端点の追加(Manual)": "Add End Point (Manual)",
+  "短軸が今いる端（|◀ / ▶| で選ぶ：最初の点・最後の点）から、Auto-Track で線を自動延長します。止まったら短軸で中心を直し、AutoTrack か右クリックの「Auto-Track 開始」で続けます": "Extends the line automatically by Auto-Track from the end the short axis is at (chosen with |◀ / ▶|: the first point or the last). Where it stops, set the centre on the short axis and go on with AutoTrack or the right-click “Start Auto-Track”",
+  "短軸が今いる端（|◀ / ▶| で選ぶ：最初の点・最後の点）の先に点を置いて線を延長します（置いた点のまま）。右クリック、または SaveEdit / SaveNext / SaveExit で確定します": "Extends the line with points you place beyond the end the short axis is at (chosen with |◀ / ▶|: the first point or the last), kept as placed. Confirm with the right-click or SaveEdit / SaveNext / SaveExit",
+  "起動時匿名化DICOMタグ表示設定": "Anonymize / DICOM Tags at Start-up",
+  "アプリ起動時の匿名化と DICOM タグ表示の状態です。次回の起動から使われます（起動中の切り替えはこれまでどおり上部のボタンで）。": "Anonymize and the DICOM tag display when the app starts. Used from the next start (while running, switch them with the top buttons as before).",
+  "オン": "On",
+  "オフ": "Off",
+  "前回終了時状況を保持": "As when last closed",
+  "匿名化": "Anonymize",
+  "DICOMタグ表示": "DICOM tag display",
+  "編集中の CPR 線の始点と終点を入れ替えます（近位↔遠位）。接続済みの線では、接続を解除して入れ替えるか確認します": "Swaps the start and the end of the CPR line being edited (proximal ↔ distal). For a connected line, asks whether to disconnect it and swap",
+  "このCPR線はすでに接続済みです。接続を解除して逆順にしますか？": "This CPR line is already connected. Disconnect it and reverse it?",
+  "逆順：始点と終点を入れ替えました（接続を解除しました）": "Reverse: start and end swapped (disconnected)",
+  "逆順：始点と終点を入れ替えました": "Reverse: start and end swapped"
 }

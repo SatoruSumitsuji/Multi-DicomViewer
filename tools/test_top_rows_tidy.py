@@ -87,11 +87,15 @@ check("state set elsewhere is reflected on the toggle",
 w._set_chrome_hidden(False)
 
 # Anonymous: button ↔ menu action ↔ state
+# (起動時 匿名化 オン by default since 2026-12-30)
+check("starts anonymized (Settings 起動時: オン)",
+      w._anon and w._anon_btn.isChecked() and w._anon_act.isChecked())
 w._anon_btn.click()
-check("匿名化 ON → anonymized + menu action checked",
-      w._anon and w._anon_act.isChecked())
+check("匿名化 OFF → not anonymized + menu action unchecked",
+      not w._anon and not w._anon_act.isChecked())
 w._anon_act.trigger()
-check("menu OFF → button unchecked", not w._anon and not w._anon_btn.isChecked())
+check("menu ON → button checked", w._anon and w._anon_btn.isChecked())
+w._anon_btn.click()                      # (off again for the rest)
 
 # Studies frame row
 sp = w.browser

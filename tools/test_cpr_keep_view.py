@@ -182,7 +182,7 @@ s1 = state_b()
 
 def _exec(self, *a, **k):
     for act in self.actions():
-        if act.text() == t("端点の追加"):
+        if act.text() == t("端点の追加(Manual)"):     # (12-30)
             return act
     return None
 
@@ -190,9 +190,8 @@ def _exec(self, *a, **k):
 QMenu.exec = _exec
 mi = mi_of()
 v._handle_right("B", (mi, len(v._measures["B"][mi]["pts"]) - 1), 10, 10)
-app.processEvents()
-v._cpr_draw_btn.click()                          # ManualTrack
-app.processEvents()
+for _ in range(3):                    # ManualTrack starts once the menu is gone
+    app.processEvents()
 check("Resume after Auto-Track: pane B stays where it was (distal)",
       state_b() == s1 and v._draft is not None, (s1, state_b()))
 check("Resume after Auto-Track: pane A's MPR is at the distal point too",

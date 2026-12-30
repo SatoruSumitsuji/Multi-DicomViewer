@@ -75,7 +75,8 @@ class SettingsDialog(QDialog):
     def __init__(self, caps: dict, quality: dict, on_ct_color,
                  on_advanced=None, parent=None, lv_endo=None, lv_wall=None,
                  coronary=None, mouse_grid=None, on_export=None,
-                 on_import=None, mem_budget=None, mem_used=0):
+                 on_import=None, mem_budget=None, mem_used=0,
+                 startup_display=None):
         super().__init__(parent)
         self.setWindowTitle(t("Settings"))
         # Native min / max / close buttons top-right (this also gives, for free,
@@ -102,6 +103,33 @@ class SettingsDialog(QDialog):
         _scroll.setWidget(_content)
         outer.addWidget(_scroll, 1)
         root = QVBoxLayout(_content)
+
+        # ---- 起動時匿名化DICOMタグ表示設定 (user 2026-12-30: first, so no
+        # patient information is shown by mistake) ---------------------------
+        sd = dict(settings.STARTUP_DISPLAY_DEFAULTS)
+        sd.update(startup_display or {})
+        gb_sd = QGroupBox(t("起動時匿名化DICOMタグ表示設定"))
+        sdform = QFormLayout(gb_sd)
+        sdnote = QLabel(t(
+            "アプリ起動時の匿名化と DICOM タグ表示の状態です。次回の起動から"
+            "使われます（起動中の切り替えはこれまでどおり上部のボタンで）。"))
+        sdnote.setWordWrap(True)
+        sdform.addRow(sdnote)
+        self._sd_anon_combo = QComboBox()
+        for key, label in (("on", "オン"), ("off", "オフ"),
+                           ("keep", "前回終了時状況を保持")):
+            self._sd_anon_combo.addItem(t(label), key)
+        self._sd_anon_combo.setCurrentIndex(
+            max(0, self._sd_anon_combo.findData(sd.get("anon"))))
+        sdform.addRow(t("匿名化"), self._sd_anon_combo)
+        self._sd_tags_combo = QComboBox()
+        for key, label in (("show", "表示"), ("hide", "非表示"),
+                           ("keep", "前回終了時状況を保持")):
+            self._sd_tags_combo.addItem(t(label), key)
+        self._sd_tags_combo.setCurrentIndex(
+            max(0, self._sd_tags_combo.findData(sd.get("tags"))))
+        sdform.addRow(t("DICOMタグ表示"), self._sd_tags_combo)
+        root.addWidget(gb_sd)
 
         # ---- Display count and memory (user 2026-12-09) -------------------
         from multi_dicomviewer.core import mem_budget as mb
@@ -763,6 +791,12 @@ class SettingsDialog(QDialog):
             "target_colors": [b.hex for b in self._coro_target_btns],
             "cpr_ctrl_mm": int(self._cpr_ctrl_combo.currentData()),
         }
+
+    def startup_display(self) -> dict:
+        """{'anon': on/off/keep, 'tags': show/hide/keep} chosen for the
+        start-up (起動時匿名化DICOMタグ表示設定)."""
+        return {"anon": self._sd_anon_combo.currentData(),
+                "tags": self._sd_tags_combo.currentData()}
 
     def lv_wall(self) -> dict:
         """Chosen wall-thickness colour thresholds (mm), parsed from the text —
