@@ -5648,6 +5648,18 @@ class MainWindow(QMainWindow):
             except Exception:                            # noqa: BLE001
                 pass
 
+    def coronary_lines_deleted(self, vids) -> None:
+        """「元ファイルごと削除」 in the Coronary Tree of *vids* (user
+        2026-12-30): the CT viewer editing one of them drops that line from
+        the image at once (not left until Save…)."""
+        for v in self._all_loaded_viewers():
+            f = getattr(v, "_coro_lines_deleted", None)
+            if callable(f):
+                try:
+                    f(set(vids))
+                except Exception:                        # noqa: BLE001
+                    traceback.print_exc()
+
     def coronary_reconnect_at(self, viewer, P) -> str:
         """端点の追加 at a line's first point (user 2026-12-19): the tree line
         starting at *P* lets go of its parent and is connected again (the

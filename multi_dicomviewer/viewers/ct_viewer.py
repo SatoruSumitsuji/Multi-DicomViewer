@@ -1718,6 +1718,10 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
             self._cross = False
             self._meas_drag = False
             self._last = None
+            # a Coronary Tree line being set on this pane: the right-click
+            # confirms it, before any line's menu (user 2026-12-30)
+            if self._owner._cpr_draft_right(self._which):
+                return
             # CPR short-axis (pane A): Add Point / Delete Point on the edit
             # (control) points — takes priority so it works in any tool mode.
             if (self._which == "A" and self._owner._cpr is not None

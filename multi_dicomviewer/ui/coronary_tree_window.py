@@ -4689,6 +4689,8 @@ class CoronaryTreeWindow(SnapDock):
         for k in victims:
             self._tree.vessels.pop(k, None)
             b["paths"].pop(k, None)
+        if mode == "file":
+            self._lines_deleted(set(victims))
         self._populate()
         self.treeChanged.emit()
 
@@ -4696,6 +4698,18 @@ class CoronaryTreeWindow(SnapDock):
     #: them to — kept, so a mistake can be undone by hand; folder scans
     #: (フォルダ更新 / 読込 / a dropped folder) skip it
     DELETED_DIR = DELETED_DIR_NAME
+
+    def _lines_deleted(self, vids) -> None:
+        """「元ファイルごと削除」 of *vids* (user 2026-12-30): a viewer
+        editing one of them drops that line from the image at once."""
+        sh = self._shell
+        f = getattr(sh, "coronary_lines_deleted", None) if sh else None
+        if callable(f):
+            try:
+                f(set(vids))
+            except Exception:                            # noqa: BLE001
+                import traceback
+                traceback.print_exc()
 
     def _ask_delete_mode(self, text: str):
         """Delete prompt (user 2026-11-26): 「元ファイルごと削除」 → "file",
@@ -4865,6 +4879,8 @@ class CoronaryTreeWindow(SnapDock):
                 b["tree"].vessels.pop(v, None)
                 b["hidden"].discard(v)
                 b["paths"].pop(v, None)
+        if mode == "file":
+            self._lines_deleted({v for vic in victims.values() for v in vic})
         self._populate()
         self.treeChanged.emit()
 

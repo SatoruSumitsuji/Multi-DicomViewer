@@ -4156,6 +4156,11 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         if self._drag_btn == 2:
             self._cross_grab = False
             self._meas_drag = False
+            # a Coronary Tree line being set on this pane: the right-click
+            # confirms it, before any line's menu (user 2026-12-30)
+            if self._cpr_draft_right(key):
+                self._reset_pointer_state()
+                return
             # CPR short-axis (pane A): Add Point / Delete Point on the edit
             # points takes priority (Windows parity) — the tree-line menu
             # (編集 / 名前 / 選択を解除) must not answer here. Deferred out of the

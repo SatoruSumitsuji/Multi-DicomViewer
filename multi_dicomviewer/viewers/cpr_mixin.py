@@ -1058,6 +1058,70 @@ class CPRMixin:
         except Exception:                                # noqa: BLE001
             pass
 
+    def _coro_lines_deleted(self, vids) -> bool:
+        """「元ファイルごと削除」 in the Coronary Tree of vessels *vids*
+        (user 2026-12-30: the line being edited stayed on the image until
+        Save…): the line open for editing among them is gone at once — its
+        short axis closed (nothing saved), the line off the pane, an add
+        being drawn on it dropped. True when one was."""
+        vids = set(vids or ())
+        vid = getattr(self, "_coro_edit_vid", "") or ""
+        rvid = self._coro_resume_hidden_vid()    # 端点の追加 / トレース再開
+        if not ((vid and vid in vids) or (rvid and rvid in vids)):
+            return False
+        org = getattr(self, "_cpr_resume_origin", None) or {}
+        d = getattr(self, "_draft", None)
+        if isinstance(d, dict) and (
+                d.get("_end_add") or (rvid in vids and org.get("id")
+                                      is not None
+                                      and d.get("resume_id") == org["id"])):
+            self._draft = None                   # being added on: dropped
+            if d.get("pane") in ("A", "B"):
+                self._redraw_meas(d.get("pane"))
+        if rvid in vids:
+            self._cpr_resume_origin = None
+        m = self._cpr_src_measure() if getattr(self, "_cpr", None) else None
+        if m is None:
+            pk = getattr(self, "_cpr_parked", None)
+            m = pk.get("m") if pk else None
+        hit = self._cpr_find_measure(m) if m is not None else None
+        if hit is not None:
+            which, mi = hit
+            sig = getattr(self, "measurement_removed", None)
+            if m.get("id") is not None and sig is not None:
+                try:
+                    sig.emit(int(m["id"]))
+                except Exception:                        # noqa: BLE001
+                    pass
+            self._cpr_line_deleting(which, mi)   # its short axis closed
+            self._cpr_line_deleted(which, m)
+            self._redraw_meas(which)
+        elif getattr(self, "_cpr", None) is not None:
+            self._exit_cpr(keep_view=True)
+        self._cpr_parked = None
+        self._coro_edit_vid = ""
+        try:
+            self._coronary_sync_ui()
+        except Exception:                                # noqa: BLE001
+            pass
+        return True
+
+    def _cpr_draft_right(self, which) -> bool:
+        """A right-click on the pane where a Coronary Tree line is being set
+        (ManualTrack, 端点の追加(Manual), Draw): it confirms the line —
+        before the menus of the CPR lines near it (user 2026-12-30: by the
+        line being extended its own tree line's menu answered, so only
+        Save… confirmed). True when confirmed."""
+        d = getattr(self, "_draft", None)
+        if not (isinstance(d, dict) and d.get("pane") == which
+                and d.get("type") == "polyline"):
+            return False
+        if not (d.get("_end_add")
+                or getattr(self, "_coronary_mpr_pending", False)):
+            return False
+        self._measure_finish_draft()
+        return True
+
     def _cpr_nothing_to_save(self) -> bool:
         """Save / SaveEdit / SaveNext / SaveExit with the short axis left
         open on a line that is gone (deleted): told 「保存する CPR 線が
