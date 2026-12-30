@@ -21,7 +21,9 @@ from PyQt6.QtGui import QMouseEvent  # noqa: E402
 from PyQt6.QtWidgets import QApplication, QMenu  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
+import multi_dicomviewer.ui.menu_drag as md  # noqa: E402
 from multi_dicomviewer.ui.menu_drag import make_draggable  # noqa: E402
+md.WIDGET_CURSOR = False                 # the override way (Windows) first
 
 fails = []
 
@@ -100,6 +102,52 @@ check("someone else's override (wait) is left as it was",
       ov() == Qt.CursorShape.WaitCursor, ov())
 QApplication.restoreOverrideCursor()
 check("(and gone when they restore it)", ov() is None, ov())
+
+# ---- macOS (user 2026-12-30): the menu's own cursor, never an override ----
+md.WIDGET_CURSOR = True
+mn = make_draggable(QMenu())
+a1 = mn.addAction("one")
+mn.addSeparator()
+mn.addAction("two")
+mn.resize(mn.sizeHint())
+mn.move(300, 300)
+f = mn._mdv_drag
+item = mn.actionGeometry(a1).center()
+frame = QPoint(2, item.y())
+outside = QPoint(mn.width() + 40, item.y())
+
+
+def cur():
+    """None = the normal cursor (the menu's own unset → the arrow)."""
+    s = mn.cursor().shape()
+    return None if s == Qt.CursorShape.ArrowCursor else s
+
+
+move(frame)
+check("mac: on the frame → the menu's own cursor = the move arrows, "
+      "no override", cur() == SA and ov() is None, (cur(), ov()))
+move(item)
+check("mac: frame → an item: normal", cur() is None and ov() is None,
+      (cur(), ov()))
+move(frame)
+move(outside)
+check("mac: frame → outside (the image): normal, nothing left on",
+      cur() is None and ov() is None, (cur(), ov()))
+move(frame)
+f.eventFilter(mn, QEvent(QEvent.Type.Leave))
+check("mac: leaving: normal", cur() is None and ov() is None)
+move(frame)
+f.eventFilter(mn, ev(QEvent.Type.MouseButtonPress, frame,
+                     Qt.MouseButton.LeftButton))
+move(item, held=True)
+check("mac: dragging: the arrows kept", cur() == SA and ov() is None)
+f.eventFilter(mn, ev(QEvent.Type.MouseButtonRelease, item,
+                     Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton))
+check("mac: released over an item: normal", cur() is None)
+move(frame)
+f.eventFilter(mn, QEvent(QEvent.Type.Hide))
+check("mac: closed on the frame: nothing left", cur() is None
+      and ov() is None)
 
 print("ALL PASS" if not fails else f"{len(fails)} FAILED: {fails}")
 sys.exit(1 if fails else 0)

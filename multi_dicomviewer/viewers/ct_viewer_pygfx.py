@@ -2058,6 +2058,10 @@ class _Overlay(QWidget):
                         edit_which = etag[1]
                         edit_mu = (phi % 360.0) if s >= 0 \
                             else ((phi + 180.0) % 360.0)
+                if edit_mu is None:                  # the selected point's
+                    sm_ = v._lv_dot_sel_mu()         # (user 2026-12-30)
+                    if sm_ is not None:
+                        edit_which, edit_mu = sm_
                 border_sm, mark = {}, []
                 for which in v._lv_sax_borders():   # single pass, or both
                     sp = lv["model"].short_axis_border_pts(
@@ -2164,9 +2168,14 @@ class _Overlay(QWidget):
                 except Exception:                        # noqa: BLE001
                     sp_ = None
                 p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(yellow)
-                for Q in (sp_ if sp_ is not None else []):
-                    p.drawEllipse(S(v._world3d_to_out(key, Q)), 3.5, 3.5)
+                sm_ = v._lv_dot_sel_mu()             # the selected point's
+                gi = (v._lv_cross_pick(sp_, sm_[1])  # wall: green, 2×
+                      if sm_ is not None and sm_[0] == "epi" else -1)
+                green = QColor(64, 220, 64)          # (user 2026-12-30)
+                for i, Q in enumerate(sp_ if sp_ is not None else []):
+                    p.setBrush(green if i == gi else yellow)
+                    r = 7.0 if i == gi else 3.5
+                    p.drawEllipse(S(v._world3d_to_out(key, Q)), r, r)
                 angs = lv["model"].plane_angles()
                 md = ax.meridian_dir(angs[lv["plane_idx"] % len(angs)])
                 u, vv, _n = v._frame[key]

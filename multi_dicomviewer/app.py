@@ -272,6 +272,11 @@ def main(argv: list[str]) -> int:
         crash_log.install()
     except Exception:                                    # noqa: BLE001
         crash_log = None
+    # Mac: the GUI thread not answering for 8 s → every thread's Python
+    # stack in crash_logs/hang_*.txt (user 2026-12-30: a freeze under the VR,
+    # the GPU reset, nothing of the app's state left after the forced quit)
+    if crash_log is not None and sys.platform == "darwin":
+        crash_log.install_hang_watch(app)
     app.setApplicationName(APP_NAME)
     app.setApplicationDisplayName(APP_NAME)
     _install_vtk_log_filter()               # silence the benign wglMakeCurrent spam

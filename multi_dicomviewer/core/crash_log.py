@@ -293,3 +293,147 @@ def install(folder: str | None = None) -> None:
         faulthandler.enable(file=fh, all_threads=True)
     except Exception:                                    # noqa: BLE001
         pass
+
+
+# ---- hang records (user 2026-12-30) ----------------------------------------
+# The Mac app froze while the VR was turned (the macOS hang report: the GPU
+# was reset, a wgpu thread waited for it for ever and the GUI thread waited
+# for that thread) and nothing of the app's own state was left after the
+# forced quit. A watchdog thread now writes every thread's Python stack to
+# ``hang_YYYYmmdd_HHMMSS.txt`` once the GUI thread has not answered for
+# HANG_S seconds (a heartbeat timer on the GUI thread stops then), again
+# after HANG_AGAIN_S (still stuck at the same place?), and notes when it
+# answers again. A long computation on the GUI thread is recorded too.
+# Stacks and versions only — no patient data.
+HANG_S = 8.0
+HANG_AGAIN_S = 30.0
+HANG_KEEP = 20
+_hang = {"beat": 0.0, "stop": None, "thread": None, "timer": None,
+         "path": "", "since": 0.0, "again": False}
+
+
+def hang_beat() -> None:
+    """The GUI thread is alive (its heartbeat timer)."""
+    import time
+    _hang["beat"] = time.monotonic()
+
+
+def _hang_stacks() -> str:
+    names = {t.ident: t.name for t in threading.enumerate()}
+    main_id = threading.main_thread().ident
+    frames = sys._current_frames()
+    out = []
+    for tid in sorted(frames, key=lambda i: i != main_id):
+        if tid == threading.get_ident():
+            continue                                 # (the watchdog itself)
+        tag = " [GUI thread]" if tid == main_id else ""
+        out.append(f"--- thread {names.get(tid, '?')} ({tid}){tag}\n"
+                   + "".join(traceback.format_stack(frames[tid])))
+    return "\n".join(out)
+
+
+def hang_write(stuck_s: float) -> str:
+    """Write a hang record now (every thread's stack); its path or ""."""
+    folder = log_dir()
+    try:
+        os.makedirs(folder, exist_ok=True)
+        stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        path = os.path.join(folder, f"hang_{stamp}.txt")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("Multi-DICOMviewer hang record — the GUI thread did not "
+                    f"answer for {stuck_s:.0f} s (a long computation or a "
+                    "real hang)\n")
+            f.write(datetime.datetime.now().isoformat(timespec="seconds")
+                    + "\n")
+            for line in _versions():
+                f.write(line + "\n")
+            if _note["path"]:
+                f.write(f"session log: {os.path.basename(_note['path'])}\n")
+            f.write("\n" + _hang_stacks())
+        try:
+            old = sorted(n for n in os.listdir(folder)
+                         if n.startswith("hang_") and n.endswith(".txt"))
+            for n in old[:-HANG_KEEP]:
+                os.remove(os.path.join(folder, n))
+        except OSError:
+            pass
+        return path
+    except OSError:
+        return ""
+
+
+def _hang_append(text: str) -> None:
+    p = _hang["path"]
+    if not p:
+        return
+    try:
+        with open(p, "a", encoding="utf-8") as f:
+            f.write(text)
+    except OSError:
+        pass
+
+
+def _hang_loop(stop, limit: float, again: float, poll: float) -> None:
+    import time
+    while not stop.wait(poll):
+        b = _hang["beat"]
+        if not b:
+            continue
+        dt = time.monotonic() - b
+        if dt >= limit and not _hang["path"]:
+            _hang["since"] = b
+            _hang["again"] = False
+            _hang["path"] = hang_write(dt)
+            note("hang", f"the GUI thread has not answered for {dt:.0f} s → "
+                         f"{os.path.basename(_hang['path'])}")
+        elif _hang["path"] and dt >= again and not _hang["again"]:
+            _hang["again"] = True
+            _hang_append(f"\n===== still not answering after {dt:.0f} s "
+                         f"({datetime.datetime.now().isoformat(timespec='seconds')}"
+                         ") =====\n" + _hang_stacks())
+        elif _hang["path"] and dt < limit:
+            took = max(0.0, b - _hang["since"])
+            _hang_append(f"\n===== answering again after about {took:.0f} s "
+                         "=====\n")
+            note("hang", f"answering again after about {took:.0f} s")
+            _hang["path"] = ""
+
+
+def install_hang_watch(parent=None, limit: float = HANG_S,
+                       again: float = HANG_AGAIN_S, beat_ms: int = 1000,
+                       poll: float = 0.5) -> bool:
+    """Start the hang watchdog (once): a heartbeat QTimer (parent *parent*)
+    on the GUI thread + a daemon thread that writes the hang records. Call
+    on the GUI thread. True when started. Never raises."""
+    if _hang["thread"] is not None:
+        return False
+    try:
+        from PyQt6.QtCore import QTimer
+        tm = QTimer(parent)
+        tm.timeout.connect(hang_beat)
+        tm.start(int(beat_ms))
+        hang_beat()
+        stop = threading.Event()
+        th = threading.Thread(target=_hang_loop, name="mdv-hang-watch",
+                              args=(stop, float(limit), float(again),
+                                    float(poll)), daemon=True)
+        _hang.update(timer=tm, stop=stop, thread=th, path="")
+        th.start()
+        return True
+    except Exception:                                    # noqa: BLE001
+        return False
+
+
+def stop_hang_watch() -> None:
+    """Stop the watchdog (tests)."""
+    st, th, tm = _hang["stop"], _hang["thread"], _hang["timer"]
+    if st is not None:
+        st.set()
+    if th is not None:
+        th.join(timeout=2)
+    if tm is not None:
+        try:
+            tm.stop()
+        except Exception:                                # noqa: BLE001
+            pass
+    _hang.update(stop=None, thread=None, timer=None, path="", beat=0.0)

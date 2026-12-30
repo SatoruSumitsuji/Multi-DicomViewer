@@ -101,6 +101,59 @@ def npts(m):
     return sum(len(np.asarray(v_).reshape(-1, 3)) for v_ in m.epi_planes.values())
 
 
+def left_green(v, tag, pane, Q, where):
+    """(user 2026-12-30) the clicked dot on the left is drawn green and big
+    as the right's selected point: the selection names that dot's wall and
+    the left draws exactly that crossing green."""
+    m = v._lv["model"]
+    mu_q = v._lv_mu_of(Q)
+    sm = v._lv_dot_sel_mu()
+    check(f"{tag}: {where} — the selection names the clicked dot's wall",
+          sm is not None and min(abs(sm[1] - mu_q), 360 - abs(sm[1] - mu_q))
+          < 1e-6, (sm, mu_q))
+    kinds = [sm[0]] if sm else ["epi"]
+    along0 = float(v._lv["sax"] if v._lv_sax_active() else v._lv["tl"])
+    pts = m.short_axis_border_pts(along0, kinds[0], all_walls=True)
+    gi = v._lv_cross_pick(pts, sm[1] if sm else None)
+    check(f"{tag}: {where} — …that crossing is the one picked",
+          gi >= 0 and np.allclose(pts[gi], Q), gi)
+    x, y = screen(v, pane, Q)
+    if hasattr(v.pane[pane], "lv_hi_mapper"):                # VTK
+        v._redraw_lv(pane)
+        hi = v.pane[pane].lv_hi_mapper.GetInput()
+        n = hi.GetNumberOfPoints()
+        ok = n >= 1
+        if ok:
+            q = v._world3d_to_out(pane, np.asarray(Q, float))
+            b = hi.GetBounds()
+            ok = (b[0] - 1 <= q[0] <= b[1] + 1 and b[2] - 1 <= q[1] <= b[3] + 1)
+        check(f"{tag}: {where} — …drawn green (2×) on the left", ok, n)
+    else:                                                    # pygfx overlay
+        from PyQt6.QtWidgets import QApplication as _QA
+        ov = v._overlay[pane]
+
+        def greens():
+            ov.update()
+            _QA.processEvents()
+            img = ov.grab().toImage()
+            dpr = img.devicePixelRatio() or 1.0
+            n = 0
+            for dx in range(-5, 6):
+                for dy in range(-5, 6):
+                    c = img.pixelColor(int((x + dx) * dpr),
+                                       int((y + dy) * dpr))
+                    if c.green() > 180 and c.red() < 120 and c.blue() < 120:
+                        n += 1
+            return n
+        g1 = greens()
+        keep = v._lv_dot_sel
+        v._lv_dot_sel = None                 # (the Epi line itself is green)
+        g0 = greens()
+        v._lv_dot_sel = keep
+        check(f"{tag}: {where} — …drawn green (2×) on the left",
+              g1 - g0 >= 40, (g1, g0))
+
+
 def other_dot(v, pane, along0, kinds):
     """A crossing dot on the left whose plane is not the current one:
     (screen x, y, plane index, side, Q)."""
@@ -175,6 +228,7 @@ def run(cls, tag):
           f"{npts(m)}")
     check(f"{tag}: the hit names the wall too (side)",
           v._lv_dot_planes(sp, *screen(v, sp, Q)) == (i, side))
+    left_green(v, tag, sp, Q, "Epi trace's left")
     xs = [x + dx for dx in (-14.0, 14.0)]
     check(f"{tag}: Epi trace's left — still 10 px (14 px off: only when "
           "another dot is that near)",
@@ -251,6 +305,7 @@ def run(cls, tag):
                   and v._lv_dot_sel_vi(rp, ms[0]) == int(np.argmin(dd)))
         check(f"{tag}: SAX — the right's point nearest the dot is selected",
               ok, sel)
+        left_green(v, tag, sa, Q, "SAX left")
         if hasattr(v.pane[rp], "meas_pts_edit_mapper"):        # VTK
             npg = v.pane[rp].meas_pts_edit_mapper.GetInput() \
                 .GetNumberOfPoints()

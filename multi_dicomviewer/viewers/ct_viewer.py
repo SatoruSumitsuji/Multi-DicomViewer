@@ -22623,6 +22623,10 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
                         edit_which = etag[1]
                         edit_mu = (phi % 360.0) if s >= 0 \
                             else ((phi + 180.0) % 360.0)
+                if edit_mu is None:                  # the selected point's
+                    sm_ = self._lv_dot_sel_mu()      # (user 2026-12-30)
+                    if sm_ is not None:
+                        edit_which, edit_mu = sm_
                 # Epi境界表示 OFF hides the border splines here too (so the toggle
                 # governs the border in SAX, not only the observe outline).
                 show = (self._lv_sax_borders()
@@ -22755,6 +22759,12 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
                     xy = [self._world3d_to_out(key, Q) for Q in sp_]
                     p.lv_pts_mapper.SetInputData(
                         _lv_pts_pd(xy, [(255, 210, 0)] * len(xy)))
+                    sm_ = self._lv_dot_sel_mu()      # the selected point's
+                    gi = (self._lv_cross_pick(sp_, sm_[1])   # wall: green,
+                          if sm_ is not None and sm_[0] == "epi" else -1)
+                    if gi >= 0:                      # 2× (user 2026-12-30)
+                        p.lv_hi_mapper.SetInputData(_lv_pts_pd(
+                            [xy[gi]], [(64, 220, 64)], z=0.95))
                 p.lv_line_mapper.SetInputData(
                     _polylines_pd(self._lv_tl_meridian_polys(key)))
                 p.lv_epi_mapper.SetInputData(self._lv_tl_view_tris(key, p))

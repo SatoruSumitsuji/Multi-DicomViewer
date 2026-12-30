@@ -10669,8 +10669,15 @@ class CPRMixin:
                     best = (dd, vi)
         if best is not None:
             self._lv_dot_sel = {"key": pane, "tag": (idx, kind),
-                                "vi": best[1]}
+                                "vi": best[1], "mu": self._lv_mu_of(Q)}
         self._redraw_geom(pane)
+        sk = lv.get("sax_pane") if self._lv_sax_active() else lv.get("tl_pane")
+        if sk and sk != pane:                    # the left's green dot too
+            self._redraw_geom(sk)
+            try:
+                self.pane[sk].render()
+            except Exception:                            # noqa: BLE001
+                pass
         try:
             self.pane[pane].render()
         except Exception:                                # noqa: BLE001
@@ -10695,6 +10702,57 @@ class CPRMixin:
         selection moves to it (the last point touched stays green)."""
         if getattr(self, "_lv_dot_sel", None) and m.get("_lv"):
             self._lv_dot_sel = {"key": key, "tag": m["_lv"], "vi": int(vi)}
+
+    def _lv_mu_of(self, Q) -> float:
+        """θ (deg) of the 3-D point *Q* about the LV axis."""
+        ax = self._lv["model"].axis
+        d = np.asarray(Q, float) - np.asarray(ax.apex, float)
+        return math.degrees(math.atan2(float(d @ ax.binormal),
+                                       float(d @ ax.radial0))) % 360.0
+
+    def _lv_dot_sel_mu(self):
+        """(border kind, θ of its wall) of the selected point (the right's
+        green one), for the left short axis to draw that wall's crossing
+        green and big as well (user 2026-12-30) — the dot clicked there, or
+        the point last grabbed on the right; None when nothing is
+        selected."""
+        sel = getattr(self, "_lv_dot_sel", None)
+        if self._lv_dot_sel_vi(sel["key"] if sel else None,
+                               {"_lv": sel["tag"]} if sel else {}) < 0:
+            return None
+        kind = sel["tag"][1]
+        if kind not in ("endo", "epi"):
+            return None
+        if sel.get("mu") is not None:
+            return kind, float(sel["mu"])
+        model = self._lv["model"]
+        for m in self._measures.get(sel["key"], []):
+            if m.get("_lv") != sel["tag"] or m.get("hidden"):
+                continue
+            p3 = m.get("pts3d") or []
+            vi = int(sel["vi"])
+            if not 0 <= vi < len(p3):
+                return None
+            ax = model.axis
+            angs = model.plane_angles()
+            phi = float(angs[sel["tag"][0] % len(angs)])
+            s = float(np.dot(np.asarray(p3[vi], float) - ax.apex,
+                             ax.meridian_dir(phi)))
+            return kind, (phi if s >= 0 else phi + 180.0) % 360.0
+        return None
+
+    def _lv_cross_pick(self, sp, mu) -> int:
+        """The index of the crossing in *sp* on the wall of θ *mu* (within
+        half a meridian spacing), else -1."""
+        if sp is None or mu is None:
+            return -1
+        bi, bd = -1, 1e9
+        for i, P in enumerate(sp):
+            th = self._lv_mu_of(P)
+            dd = min(abs(th - mu), 360.0 - abs(th - mu))
+            if dd < bd:
+                bd, bi = dd, i
+        return bi if bd <= 90.0 / max(1, self._lv["model"].n_planes) else -1
 
     # ---- LV border transparency (user 2026-12-24) ------------------------
     # Endo / Epi: ONE transparency per border kind for every plane's line —

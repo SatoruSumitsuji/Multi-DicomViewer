@@ -13,13 +13,24 @@ cursor is on the frame (user 2026-12-21: they stayed on over the image and
 the items now and then): the open menu holds the mouse, so a cursor set on
 the menu window itself was not put back once the mouse left the menu from
 its frame (Windows) — the override is set and removed on the screen at
-once, wherever the mouse is."""
+once, wherever the mouse is.
+
+On macOS the arrows are the menu's own cursor instead (user 2026-12-30:
+there the override came out the other way round — the arrows over the
+image and the normal cursor over the menu: the open menu window puts its
+own cursor back over itself, and once the mouse has left it the menu gets
+no move / leave to take the override away). The menu's own cursor shows
+only over the menu, so it cannot stay on over the image."""
 from __future__ import annotations
+
+import sys
 
 from PyQt6.QtCore import QEvent, QObject, Qt
 
 #: the frame (px) round the items that grabs the menu
 FRAME_PX = 8
+#: the move arrows as the menu's own cursor (macOS), not an override
+WIDGET_CURSOR = sys.platform == "darwin"
 
 
 class _MenuDrag(QObject):
@@ -35,6 +46,13 @@ class _MenuDrag(QObject):
         if on == self._arrows:
             return
         try:
+            if WIDGET_CURSOR:                            # macOS (12-30)
+                if on:
+                    self._menu.setCursor(Qt.CursorShape.SizeAllCursor)
+                else:
+                    self._menu.unsetCursor()
+                self._arrows = on
+                return
             from PyQt6.QtWidgets import QApplication     # (here: a stand-in
             if on:                                       # QtWidgets in tests)
                 QApplication.setOverrideCursor(Qt.CursorShape.SizeAllCursor)
