@@ -23,6 +23,10 @@ import tempfile
 
 HOME = tempfile.mkdtemp()
 os.environ["HOME"] = os.environ["USERPROFILE"] = HOME
+# the VTK VR pane needs a real window on Windows (offscreen Qt crashes it)
+os.environ["QT_QPA_PLATFORM"] = ("windows" if sys.platform == "win32"
+                                 else os.environ.get("QT_QPA_PLATFORM",
+                                                     "offscreen"))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 import numpy as np  # noqa: E402
