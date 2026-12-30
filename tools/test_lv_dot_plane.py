@@ -101,6 +101,14 @@ def npts(m):
     return sum(len(np.asarray(v_).reshape(-1, 3)) for v_ in m.epi_planes.values())
 
 
+def clear_hi(v, pane):
+    """The left's green dot cleared (VTK) before a click: what is drawn
+    after it comes from the click."""
+    if hasattr(v.pane[pane], "lv_hi_mapper"):
+        from vtkmodules.vtkCommonDataModel import vtkPolyData
+        v.pane[pane].lv_hi_mapper.SetInputData(vtkPolyData())
+
+
 def left_green(v, tag, pane, Q, where):
     """(user 2026-12-30) the clicked dot on the left is drawn green and big
     as the right's selected point: the selection names that dot's wall and
@@ -119,7 +127,8 @@ def left_green(v, tag, pane, Q, where):
           gi >= 0 and np.allclose(pts[gi], Q), gi)
     x, y = screen(v, pane, Q)
     if hasattr(v.pane[pane], "lv_hi_mapper"):                # VTK
-        v._redraw_lv(pane)
+        # (no _redraw_lv here — user 2026-12-31: the click itself must
+        # redraw the left's dots; the green came only with the next redraw)
         hi = v.pane[pane].lv_hi_mapper.GetInput()
         n = hi.GetNumberOfPoints()
         ok = n >= 1
@@ -219,6 +228,7 @@ def run(cls, tag):
         return
     x, y, i, side, Q = hit
     n0, cur0 = npts(m), lv["plane_idx"] % 6
+    clear_hi(v, sp)
     press(v, sp, x, y)
     check(f"{tag}: Epi trace — the click → the right shows that dot's plane, "
           "the level stays, no point made",
@@ -283,6 +293,7 @@ def run(cls, tag):
               or v._lv_dot_planes(sa, x - 14.0, y) is not None)
         check(f"{tag}: SAX — the catch radius 15 px (the Epi trace 10 px)",
               v._LV_DOT_HIT_SAX_PX == 15.0 and v._LV_DOT_HIT_PX == 10.0)
+        clear_hi(v, sa)
         press(v, sa, x, y)
         check(f"{tag}: SAX — the click → that dot's plane on the right, the "
               "level stays, no point made",

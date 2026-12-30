@@ -10823,15 +10823,37 @@ class CPRMixin:
             self._lv_dot_sel = {"key": pane, "tag": (idx, kind),
                                 "vi": best[1], "mu": self._lv_mu_of(Q)}
         self._redraw_geom(pane)
-        sk = lv.get("sax_pane") if self._lv_sax_active() else lv.get("tl_pane")
-        if sk and sk != pane:                    # the left's green dot too
-            self._redraw_geom(sk)
-            try:
-                self.pane[sk].render()
-            except Exception:                            # noqa: BLE001
-                pass
+        self._lv_left_refresh()                  # the left's green dot too
         try:
             self.pane[pane].render()
+        except Exception:                                # noqa: BLE001
+            pass
+
+    def _lv_left_refresh(self) -> None:
+        """The left short axis (SAX / the Epi trace's left) redrawn now —
+        its crossing dots too, so the selected point's wall shows green at
+        once (user 2026-12-31: on Windows the dots are drawn by _redraw_lv,
+        which _redraw_geom does not run — the left stayed yellow)."""
+        lv = getattr(self, "_lv", None)
+        if not lv:
+            return
+        try:
+            sk = (lv.get("sax_pane") if self._lv_sax_active()
+                  else lv.get("tl_pane") if self._lv_tl_active() else None)
+        except Exception:                                # noqa: BLE001
+            return
+        if not sk or sk == lv.get("pane"):
+            return
+        rl = getattr(self, "_redraw_lv", None)
+        if callable(rl):
+            try:
+                rl(sk)
+            except Exception:                            # noqa: BLE001
+                import traceback
+                traceback.print_exc()
+        self._redraw_geom(sk)
+        try:
+            self.pane[sk].render()
         except Exception:                                # noqa: BLE001
             pass
 
@@ -10854,6 +10876,7 @@ class CPRMixin:
         selection moves to it (the last point touched stays green)."""
         if getattr(self, "_lv_dot_sel", None) and m.get("_lv"):
             self._lv_dot_sel = {"key": key, "tag": m["_lv"], "vi": int(vi)}
+            self._lv_left_refresh()
 
     def _lv_mu_of(self, Q) -> float:
         """θ (deg) of the 3-D point *Q* about the LV axis."""
