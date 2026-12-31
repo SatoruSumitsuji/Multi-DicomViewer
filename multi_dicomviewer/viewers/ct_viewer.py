@@ -22337,7 +22337,7 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
                     if pas == "endo"
                     else t("tracing Epi (green) — double-click to finish"))
             if pas == "epi":
-                # the start of the plane's trace: base ends, Epi範囲極限
+                # the start of the plane's trace: base ends
                 step = self._lv_at_ref_step_text()
                 if step:
                     head = step

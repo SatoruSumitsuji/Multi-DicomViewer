@@ -25,16 +25,22 @@ with no Epi line, guided in a window floating over the top of the trace pane
 (as the CPR Auto-Track's; ui.epi_guide) and on the pane's result lines:
 1. 「心基部心筋点を設定してください」 — a click per wall (the side of the
    long axis it is on; a click on a side that has its point moves it);
-2. 「左室長軸から最も離れている点を設定してください」 — the point of each
-   wall farthest from the long axis (Epi範囲極限);
-3. 「Epi線を設定してください。1点設定したらAutoTrackが使用可能となります」
+2. 「Epi線を設定してください。1点設定したらAutoTrackが使用可能となります」
    — the click starts the trace from the base end on its side: the base end
    + the clicked point, so AutoTrack can run at once (a click on a base end
    starts it there). The window goes once the trace has begun.
-The four points show as markers (base ends green, the limits orange) and drag
-while the trace has not begun. AutoTrack then never places a point outside
-the plane's limit on its side (core: s_limit), stops at the other base end
-and puts it as the trace's end.
+The two points show as green markers and drag while the trace has not
+begun. AutoTrack stops at the other base end and puts it as the trace's end.
+(The Epi範囲極限 — the point of each wall farthest from the long axis — was
+step 2 until 2026-12-31; the user wanted it gone.)
+
+大外れ防止 (user 2026-12-31): instead of the limits, each AutoTrack run of
+the MV-AoV method gets the plane's predicted Epi line (core.lv_epi_guide:
+the Epi template sized by the population on the first plane, by the Epi
+lines finished on the others, refitted to the trace as it goes) and does
+not take a candidate grossly off it (> 12 mm, or turning > 35°): 「予想形状
+から大きく外れるため停止」. Hand points are placed where they are clicked
+(the line is resized through them), never refused or moved.
 
 The end of a plane's trace (user 2026-12-27): finishing it (double / right
 click, Epi線確定) converges it onto the OTHER base end — appended (prepended
@@ -59,12 +65,14 @@ _INWARD_KEY = "lv_epi_track_inward_mm"
 _OP = "__lv_epi_track_op__"
 
 _TIP = ("Epi の点を自動で延ばします（CPR の AutoTrack と同じ考え方）。"
-        "Epi 線のない断面で、心筋の心基部端 2 点、Epi範囲極限（中心線から最も"
-        "離れた点）2 点を置き、心基部端から Epi 線候補位置をクリックしてから押すと、"
+        "Epi 線のない断面で、心筋の心基部端 2 点を置き、心基部端から Epi 線"
+        "候補位置をクリックしてから押すと、"
         "最後の 2 点の向きに心外膜のエッジを追って点を加えます（既定 10 mm 間隔。"
         "右クリックで 5 mm に変更）。点はエッジから内側（CT 値の高い側）へ "
         "0.5 mm 寄せて置きます（右クリックで 0〜1.0 mm に変更）。"
-        "点は Epi範囲極限より外側には置かれません。"
+        "予想される Epi 線（テンプレートの形を、確定済みの断面と追った線に"
+        "合わせたもの）から大きく外れる候補（12 mm 超・35° 超の曲がり）は"
+        "採らず、そこで止まります（手で置いた点はそのまま）。"
         "CT 値の差が小さくなった所（中隔・下壁など）、前方の円内に開始点・"
         "心尖部点・MV-AoV 点・置いた点がある所、断面の端で止まり、もう一方の"
         "心基部端に着くとそこが終点になります。続きは手で点を置くか、新しい 2 点から"
@@ -82,12 +90,12 @@ _WHY = {
     "length": "長さの上限で停止",
     "limit": "Epi範囲極限の外側に出るため停止",
     "base": "心基部心筋端の高さに達したため停止",
+    "guide": "予想形状から大きく外れるため停止",
 }
 
 #: the start of a plane's trace — the guidance of each step
 _STEP_TEXT = {
     "base": "心基部心筋点を設定してください",
-    "ext": "左室長軸から最も離れている点を設定してください",
     "trace": "Epi線を設定してください。1点設定したらAutoTrackが使用可能となります",
 }
 
@@ -251,9 +259,11 @@ class LVEpiTrackMixin:
         except Exception:                                # noqa: BLE001
             pass
         # the plane's base ends (stops; the other one becomes the end) and
-        # its Epi範囲極限 (no point outside them)
-        ends, s_limit, s_top, side_end = {}, {}, {}, {}
+        # its predicted Epi line (大外れ防止, user 2026-12-31)
+        ends, s_top, side_end = {}, {}, {}
+        guide = None
         if self._lv_at_ref_frame() is not None:
+            guide = self._lv_at_make_guide(apex, ax, L, phi)
             idx = self._lv_at_ref_idx()
             r = self._lv_at_refs().get(idx, {})
             for side in (1, -1):
@@ -264,15 +274,13 @@ class LVEpiTrackMixin:
                     stops.append(np.asarray(B, float))
                     # no point basal of the base end (user 2026-12-27)
                     s_top[side] = float(r[("base", side)][0])
-                if ("ext", side) in r:
-                    s_limit[side] = float(r[("ext", side)][1])
         prm = et.EpiTrackParams(spacing_mm=self._lv_at_spacing(),
                                 inward_mm=self._lv_at_inward())
         try:
             res = et.track_epi(self._vol, self._dims, apex, ax.axis, e_s, L,
                                seeds, stops=stops, prm=prm,
-                               s_limit=s_limit or None, through=through,
-                               s_top=s_top or None)
+                               through=through, s_top=s_top or None,
+                               guide=guide)
         except Exception as ex:                          # noqa: BLE001
             import traceback
             traceback.print_exc()
@@ -331,6 +339,37 @@ class LVEpiTrackMixin:
             "新しい 2 点からもう一度 AutoTrack を押してください。",
             n=len(pts_new), why=why) + info)
 
+    def _lv_at_make_guide(self, apex, ax, L, phi):
+        """The plane's predicted Epi line for the AutoTrack guard (大外れ防止,
+        user 2026-12-31; core.lv_epi_guide): the template wall of each side
+        sized from the Epi lines finished on the other planes (none: the
+        population size). None without the template."""
+        from multi_dicomviewer.core import lv_epi_guide as eg
+        from multi_dicomviewer.core import lv_epi_template as tp
+        try:
+            tpl = tp.load_template()
+            if tpl is None:
+                return None
+            try:
+                ref = self._lv_head_radial(ax.axis)
+            except Exception:                            # noqa: BLE001
+                ref = None
+            off = tp.theta_offset(ax.axis, ax.radial0, ref)
+            cur = float(phi) % 360.0
+            planes = {}
+            for k, v in self._lv["model"].epi_planes.items():
+                arr = np.asarray(v, float).reshape(-1, 3)
+                if len(arr) >= 3 and abs(((float(k) - cur) + 180.0) % 360.0
+                                         - 180.0) > 1e-3:
+                    planes[k] = arr
+            done = eg.widest_of(planes, apex, ax.axis, ax.meridian_dir, L,
+                                off)
+            return eg.make_guide(tpl, L, phi, off, done)
+        except Exception:                                # noqa: BLE001
+            import traceback
+            traceback.print_exc()
+            return None
+
     def _lv_at_diag_text(self, res, prm) -> str:
         """The numbers behind a run (user 2026-12-26: why it stopped was a
         black box): what was learned, why the last step found nothing, the
@@ -342,10 +381,11 @@ class LVEpiTrackMixin:
         dg = res.diag
         if dg:
             s += t("／止まった所の候補 {n}：差が小さい {k1}・内側の値が違う {k2}"
-                   "・外側が明るい {k3}・範囲外 {k4}・心臓の外 {k5}（候補の"
+                   "・外側が明るい {k3}・範囲外 {k4}・心臓の外 {k5}"
+                   "・予想形状から大きく外れる {k6}（候補の"
                    "内側 {a} HU・外側 {b} HU）", n=dg["n"], k1=dg["contrast"],
                    k2=dg["inside"], k3=dg["outside"], k4=dg["nan"],
-                   k5=dg.get("heart", 0),
+                   k5=dg.get("heart", 0), k6=dg.get("guide", 0),
                    a=hu(dg.get("hu_in")), b=hu(dg.get("hu_out")))
         s += t("／間隔 {sp} mm・内側補正 {iw} mm〕",
                sp=f"{prm.spacing_mm:.0f}",
@@ -536,14 +576,13 @@ class LVEpiTrackMixin:
         self._redraw_meas(d["pane"])
         return True
 
-    # ------------- the start of a plane's trace: base ends, Epi範囲極限
+    # ------------- the start of a plane's trace: base ends
     _LV_AT_REF_HIT_PX = 12.0
-    # base ends green (user 2026-12-26: cyan looked like the MV-AoV point;
-    # not red — the limits' orange is reddish already)
-    _LV_AT_REF_COLOR = {"base": "#40ff40", "ext": "#ffa500"}
+    # base ends green (user 2026-12-26: cyan looked like the MV-AoV point)
+    _LV_AT_REF_COLOR = {"base": "#40ff40"}
 
     def _lv_at_refs(self) -> dict:
-        """{plane index: {("base" | "ext", side): (along, radial)}} of the
+        """{plane index: {("base", side): (along, radial)}} of the
         Epi pass (side = +1 / -1: the side of the long axis on the plane);
         a new Epi axis starts empty."""
         lv = getattr(self, "_lv", None) or {}
@@ -575,7 +614,7 @@ class LVEpiTrackMixin:
         return self._lv_tpl_point3d(idx, side, r[0], r[1])
 
     def _lv_at_ref_step(self, which=None):
-        """The current plane's step: "base" / "ext" / "trace", "draw" (its
+        """The current plane's step: "base" / "trace", "draw" (its
         trace has begun) or None (no line to start here: not the MV-AoV Epi
         long-axis trace, or the plane has its Epi line)."""
         lv = getattr(self, "_lv", None)
@@ -595,8 +634,6 @@ class LVEpiTrackMixin:
         r = self._lv_at_refs().get(self._lv_at_ref_idx(), {})
         if ("base", 1) not in r or ("base", -1) not in r:
             return "base"
-        if ("ext", 1) not in r or ("ext", -1) not in r:
-            return "ext"
         return "trace"
 
     def _lv_at_ref_step_text(self):
@@ -714,7 +751,7 @@ class LVEpiTrackMixin:
         points are set."""
         idx = self._lv_at_ref_idx()
         n = len(self._lv["model"].plane_angles())
-        if step in ("base", "ext"):
+        if step == "base":
             r = self._lv_at_refs().get(idx, {})
             k = sum(1 for s in (1, -1) if (step, s) in r)
             return t("断面 {i}/{n}　設定済み {k}/2", i=idx + 1, n=n, k=k)
@@ -774,7 +811,7 @@ class LVEpiTrackMixin:
                 self._lv_at_base_refuse()
                 return True
             return False
-        if step not in ("base", "ext", "trace"):
+        if step not in ("base", "trace"):
             return False
         if not getattr(self, "_meas_on", False) \
                 or getattr(self, "_meas_type", None) != "polyline":
@@ -789,7 +826,7 @@ class LVEpiTrackMixin:
         return True
 
     def _lv_at_ref_click(self, which, sx, sy, step, on=None) -> None:
-        """The step's click at (sx, sy): a base end / limit placed on the
+        """The step's click at (sx, sy): a base end placed on the
         click's side (one there moves), or the trace begun from the base end
         on that side (*on* = a base end clicked: the trace starts there)."""
         idx = self._lv_at_ref_idx()
@@ -986,7 +1023,7 @@ class LVEpiTrackMixin:
         self._lv_at_ref_drag = None
         step = self._lv_at_ref_step(dr["which"])
         if not dr["moved"] and dr.get("click") \
-                and step in ("base", "ext", "trace"):
+                and step in ("base", "trace"):
             # a click (no drag) on a marker: the step's click there
             self._lv_at_ref_click(dr["which"], dr["sx"], dr["sy"], step,
                                   on=dr["key"])

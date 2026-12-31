@@ -45,6 +45,15 @@ on along the edge in the plane:
 7. 心基部心筋端 (user 2026-12-27): with the plane's base ends given
    (*s_top*: per side, their along), no point lies basal of its side's
    base end — the track stops there ("base").
+8. 大外れ防止 (user 2026-12-31): with a *guide* (core.lv_epi_guide — the
+   plane's predicted Epi line, from the template; it replaces the
+   Epi範囲極限, which is no longer set) a candidate that leaves the line
+   grossly (> 12 mm off, or turning > 35° from its direction) is not
+   taken, whatever its CT values; when that is what leaves no candidate,
+   the track stops ("guide"). The usual tracking is not changed — on the
+   user's 27 cases the guard stopped 2 of 332 correct traces. The
+   trace's own points (the clicks) are never refused: the line is resized
+   through them.
 
 The edge is followed in fine steps (``step_mm``) but edit points are placed
 only every ``spacing_mm`` along it, each ``inward_mm`` (0.5 mm) to the
@@ -110,7 +119,7 @@ class EpiTrackResult:
     points: list = field(default_factory=list)   # new edit points (3-D)
     path: np.ndarray | None = None               # the fine path (3-D)
     reason: str = ""      # weak / landmark / edge / axis / loop / length /
-    #                       limit / seed_weak / seeds
+    #                       limit / base / guide / seed_weak / seeds
     stop_idx: int = -1    # landmark: the index in *stops* run into
     passed: int = -1      # the index in *stops* passed through (the apex)
     stop_side: int = 0    # base: the side (+1 / -1) whose base end it met
@@ -257,7 +266,8 @@ class _Heart:
 
 def track_epi(vol, dims, apex, axis_dir, e_s, length_mm, seeds, stops=(),
               prm: EpiTrackParams | None = None,
-              s_limit=None, through=(), s_top=None) -> EpiTrackResult:
+              s_limit=None, through=(), s_top=None,
+              guide=None) -> EpiTrackResult:
     """Extend the Epi trace *seeds* (its points in order, ≥ 2; world mm) on
     the plane through the long axis (*apex*, *axis_dir*) and its meridian
     direction *e_s*, *length_mm* = apex → MV-AoV point along the axis.
@@ -267,8 +277,10 @@ def track_epi(vol, dims, apex, axis_dir, e_s, length_mm, seeds, stops=(),
     given has none. *through*: indices in *stops* passed through instead
     of stopped at (the apex: once; it becomes an edit point and the track
     carries on onto the other wall). *s_top*: {+1 / -1: along} — the base
-    end's level on that side: no point basal of it ("base"). →
-    EpiTrackResult (its points exclude the seeds)."""
+    end's level on that side: no point basal of it ("base"). *guide*:
+    an lv_epi_guide.EpiGuide of this plane (same apex / axis / e_s) or
+    None — a candidate grossly off its predicted line is not taken
+    ("guide"). → EpiTrackResult (its points exclude the seeds)."""
     prm = prm or EpiTrackParams()
     res = EpiTrackResult()
     seeds = [np.asarray(s, float).reshape(3) for s in seeds]
@@ -277,6 +289,7 @@ def track_epi(vol, dims, apex, axis_dir, e_s, length_mm, seeds, stops=(),
         return res
     pl = _Plane(vol, dims, apex, axis_dir, e_s, prm)
     L = float(length_mm)
+    seeds2 = np.array([pl.to2(s) for s in seeds])
     q1, q2 = pl.to2(seeds[-2]), pl.to2(seeds[-1])
     t = _unit(q2 - q1)
     if float(np.linalg.norm(q2 - q1)) < 1e-6:
@@ -369,7 +382,13 @@ def track_epi(vol, dims, apex, axis_dir, e_s, length_mm, seeds, stops=(),
             break
         best, best_sc = None, -np.inf
         dg = {"n": 0, "nan": 0, "heart": 0, "contrast": 0, "inside": 0,
-              "outside": 0}
+              "outside": 0, "guide": 0}
+        off_ok = False                   # a candidate only the guide refused
+        if guide is not None:
+            # the predicted line resized to the trace so far (the clicks:
+            # always on it)
+            guide.fit(np.vstack([seeds2[:-1], np.asarray(path, float)]),
+                      trusted=seeds2)
         av, bv = [], []
         for th in np.linspace(-prm.arc_deg, prm.arc_deg, prm.arc_n):
             d = _rot(t, th)
@@ -397,11 +416,19 @@ def track_epi(vol, dims, apex, axis_dir, e_s, length_mm, seeds, stops=(),
             if b > hu_out + out_tol:
                 dg["outside"] += 1
                 continue
+            if guide is not None and guide.check(X, d):
+                dg["guide"] += 1         # a gross miss of the predicted line
+                off_ok = True
+                continue
             sc = (-(abs(a - hu_in) + max(0.0, b - hu_out)) / con
                   - prm.turn_w * (th / prm.arc_deg) ** 2
                   + 0.3 * min(1.0, (a - b) / con))
             if sc > best_sc:
                 best, best_sc = X, sc
+        if best is None and off_ok:
+            reason = "guide"             # the edge leaves the predicted line
+            res.diag = dg
+            break
         if best is None:
             reason = "weak"
             dg["hu_in"] = float(np.median(av)) if av else float("nan")

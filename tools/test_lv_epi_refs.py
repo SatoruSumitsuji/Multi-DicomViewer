@@ -1,9 +1,11 @@
 """Epi trace start (user 2026-12-25): on a plane with no Epi line (MV-AoV
-method) the user sets 1. the two base ends of the myocardium, 2. the two
-points farthest from the long axis (Epi範囲極限), 3. a click from a base end
-starts the trace (the base end + the clicked point → AutoTrack can run).
-AutoTrack never places a point outside the limit of its side, stops at the
-other base end and puts it as the trace's end.
+method) the user sets 1. the two base ends of the myocardium, 2. a click
+from a base end starts the trace (the base end + the clicked point →
+AutoTrack can run). AutoTrack stops at the other base end and puts it as
+the trace's end. The Epi範囲極限 step (the two points farthest from the long
+axis) is gone (user 2026-12-31): AutoTrack gets the plane's predicted Epi
+line instead (大外れ防止, core.lv_epi_guide — its own test:
+test_lv_epi_guide) — the core's s_limit is still checked here.
 
 Core on a synthetic LV (as test_lv_epi_track); the viewer part on both
 viewers when they import. Synthetic data, fake HOME, no dialogs.
@@ -344,32 +346,23 @@ def run(cls, tag):
           guide_has("base", t("断面 {i}/{n}　設定済み {k}/2", i=1, n=6, k=1)))
     cols = {mm["_lv_at_ref"][1]: mm.get("color") for mm in v._measures[pane]
             if mm.get("_lv_at_ref") is not None}
-    check(f"{tag}: the base end's ＋ is green (not the MV-AoV point's cyan, "
-          "not reddish as the limits' orange)",
-          cols.get("base") == "#40ff40"
-          and v._LV_AT_REF_COLOR["ext"] == "#ffa500", cols)
-    click(BS)
-    check(f"{tag}: the window → 「左室長軸から最も離れている点を設定してください」",
-          guide_has("ext", t("断面 {i}/{n}　設定済み {k}/2", i=1, n=6, k=0)),
-          guide())
-    check(f"{tag}: both base ends → step 2 (Epi範囲極限)",
-          v._lv_at_ref_step() == "ext" and head_has("ext")
-          and len(markers()) == 2, (v._lv_at_ref_step(), markers()))
+    check(f"{tag}: the base end's ＋ is green (not the MV-AoV point's cyan)",
+          cols.get("base") == "#40ff40", cols)
+    check(f"{tag}: no Epi範囲極限 step any more (user 2026-12-31)",
+          "ext" not in mx._STEP_TEXT and "ext" not in v._LV_AT_REF_COLOR)
     # out of range (above the MV-AoV level) → nothing set
-    click(APEX + 90.0 * AX + 25.0 * ES)
+    click(APEX + 90.0 * AX - 25.0 * ES * sgn)
     check(f"{tag}: a click past the MV-AoV level sets nothing",
-          len(markers()) == 2 and v._lv_at_ref_step() == "ext", markers())
-    EL, ESp = epi_pt(1, 76.0), epi_pt(-1, 76.0)
-    click(EL)
-    click(ESp)
+          markers() == [("base", sgn)] and v._lv_at_ref_step() == "base",
+          markers())
+    click(BS)
     check(f"{tag}: the window → 「Epi線を設定してください。1点設定したら"
           "AutoTrackが使用可能となります」",
           guide_has("trace", t("断面 {i}/{n}", i=1, n=6)), guide())
-    check(f"{tag}: both limits → step 3 (click from a base end)",
+    check(f"{tag}: both base ends → step 2 (click from a base end)",
           v._lv_at_ref_step() == "trace" and head_has("trace")
-          and len(markers()) == 4, (v._lv_at_ref_step(), markers()))
-    # a click on the side that has its point moves it? (step 3: no — it
-    # starts the trace) → the trace from the base end on the click's side
+          and len(markers()) == 2, (v._lv_at_ref_step(), markers()))
+    # the trace from the base end on the click's side
     P1 = epi_pt(1, 64.0)
     click(P1)
     d = v._draft
@@ -381,8 +374,22 @@ def run(cls, tag):
           None if d is None else np.round(d["pts3d"], 1))
     check(f"{tag}: the trace begun → the window goes", not guide()[0])
     check(f"{tag}: markers stay while the trace is drawn",
-          len(markers()) == 4 and v._lv_at_ref_step() == "draw")
-    v._lv_epi_autotrack()
+          len(markers()) == 2 and v._lv_at_ref_step() == "draw")
+    seen = {}
+    real_track = et.track_epi
+
+    def spy(*a, **k):
+        seen.update(k)
+        return real_track(*a, **k)
+    et.track_epi = spy
+    try:
+        v._lv_epi_autotrack()
+    finally:
+        et.track_epi = real_track
+    from multi_dicomviewer.core import lv_epi_guide as eg
+    check(f"{tag}: AutoTrack gets the plane's predicted Epi line (大外れ防止), "
+          "no limits", isinstance(seen.get("guide"), eg.EpiGuide)
+          and not seen.get("s_limit"), seen.keys())
     n1 = len(d["pts3d"])
     check(f"{tag}: AutoTrack runs at once from those two",
           n1 >= 5 and len(d["pts"]) == n1, n1)
@@ -447,23 +454,20 @@ def run(cls, tag):
           np.linalg.norm(np.asarray(d["pts3d"][-1]) - BL) < 0.5
           and len(d["pts3d"]) > 5,
           np.round(d["pts3d"][-3:], 1))
-    check(f"{tag}: … no point outside the lateral limit",
-          max(rad(P) for P in d["pts3d"][4:]) <= rad(EL) + 1.5 + 1e-6)
-    # a tighter limit (dragged in) → the track stops there, no base end
-    xe, ye = scr(EL)
-    v._seed_press(pane, xe, ye)                 # (with no trace: draggable)
+    # a base-end marker still drags while no trace is drawn
+    xe, ye = scr(BL)
+    v._seed_press(pane, xe, ye)
     check(f"{tag}: (no grab while a trace is drawn)",
           getattr(v, "_lv_at_ref_drag", None) is None)
-    v._draft = None
-    v._seed_press(pane, xe, ye)
-    tight = APEX + 50.0 * AX + 27.0 * ES
-    x2, y2 = scr(tight)
-    v._seed_move(pane, (xe + x2) / 2, (ye + y2) / 2)
-    v._seed_move(pane, x2, y2)
-    v._seed_release()
-    r = v._lv_at_refs()[v._lv_at_ref_idx()][("ext", sgn)]
-    check(f"{tag}: a limit marker drags (now ≈ 27 mm out)",
-          abs(r[1] - 27.0) < 1.0 and abs(r[0] - 50.0) < 1.0, r)
+    # the guard refusing every candidate → stopped with its reason
+    class _Refuse:
+        def fit(self, *_a, **_k):
+            pass
+
+        def check(self, *_a, **_k):
+            return "far"
+    orig_mg = v._lv_at_make_guide
+    v._lv_at_make_guide = lambda *_a, **_k: _Refuse()
     pts = [BS, APEX, epi_pt(1, 30.0), epi_pt(1, 40.0)]
     v._draft = {"type": "polyline", "pane": pane,
                 "pts": [v._world3d_to_out(pane, P) for P in pts],
@@ -471,14 +475,12 @@ def run(cls, tag):
     v._draft_redo = []
     NOTES.clear()
     v._lv_epi_autotrack()
+    v._lv_at_make_guide = orig_mg
     d = v._draft
-    check(f"{tag}: with the tighter limit: no point outside it",
-          len(d["pts3d"]) > 4
-          and max(rad(P) for P in d["pts3d"][4:]) <= 27.0 + 1.5 + 1e-6
-          and np.linalg.norm(np.asarray(d["pts3d"][-1]) - BL) > 3.0,
-          [round(rad(P), 1) for P in d["pts3d"][4:]])
-    check(f"{tag}: … the note says why",
-          any(t("Epi範囲極限の外側に出るため停止") in n for n in NOTES), NOTES)
+    check(f"{tag}: the guard refusing → nothing added",
+          len(d["pts3d"]) == 4, len(d["pts3d"]))
+    check(f"{tag}: … the note says why (予想形状から大きく外れるため停止)",
+          any(t("予想形状から大きく外れるため停止") in n for n in NOTES), NOTES)
     check(f"{tag}: … with the numbers (learned HU, the settings)",
           any("learned: inside" in n and "spacing 10 mm" in n
               and "inward correction 0.5 mm" in n for n in NOTES), NOTES)
@@ -504,8 +506,8 @@ def run(cls, tag):
     v._lv["plane_idx"] = 0
     v._lv_show_plane()
     app.processEvents()
-    check(f"{tag}: back: this plane's four markers",
-          len(markers()) == 4 and v._lv_at_ref_step() == "trace", markers())
+    check(f"{tag}: back: this plane's two markers",
+          len(markers()) == 2 and v._lv_at_ref_step() == "trace", markers())
     # the template on → no steps, no markers
     v._lv_tpl_state()["on"] = True
     v._lv_sync_buttons()
@@ -514,7 +516,7 @@ def run(cls, tag):
     check(f"{tag}: … nor its window", not guide()[0])
     v._lv_tpl_state()["on"] = False
     v._lv_sync_buttons()
-    check(f"{tag}: back without it", len(markers()) == 4)
+    check(f"{tag}: back without it", len(markers()) == 2)
     # the plane gets its line → the steps / markers go
     pts = ([epi_pt(-1, a) for a in (74, 60, 45, 30, 15)] + [APEX]
            + [epi_pt(1, a) for a in (15, 30, 45, 60, 74)])
@@ -546,8 +548,7 @@ def run(cls, tag):
         v._lv_show_plane()
         app.processEvents()
         ii = v._lv_at_ref_idx()
-        for key, al_ in ((("base", 1), 74.0), (("base", -1), 74.0),
-                         (("ext", 1), 76.0), (("ext", -1), 76.0)):
+        for key, al_ in ((("base", 1), 74.0), (("base", -1), 74.0)):
             v._lv_at_ref_set(ii, key, al_, key[1] * float(r_epi(al_)))
         Bp = {s: np.asarray(v._lv_at_ref_p3(ii, "base", s), float)
               for s in (1, -1)}
