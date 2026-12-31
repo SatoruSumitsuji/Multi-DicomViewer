@@ -4000,7 +4000,9 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         # Draw Point (user 2026-12-11): a point set / grabbed (Alt = the
         # view tools)
         if (self._drag_btn == 1 and "Alt" not in (ev.get("modifiers") or ())
-                and self._seed_press(key, x, y)):
+                and self._seed_press_mods(
+                    key, x, y,
+                    shift="Shift" in (ev.get("modifiers") or ()))):
             if not self._seed_dragging():
                 self._reset_pointer_state()
             return
@@ -4850,6 +4852,12 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         # Right double-click is the high-res ("force crisp") gesture, detected
         # from consecutive right-downs in _on_down — never recenter on it.
         if ev.get("button") == 2:
+            return
+        # the Epi long-axis trace: Shift+double-click = two estimated Epi
+        # points (its two presses made them), not a recentre (user
+        # 2026-12-27; Alt+double-click still recentres)
+        _m0 = ev.get("modifiers") or ()
+        if "Shift" in _m0 and "Alt" not in _m0 and self._lv_est_ready(key):
             return
         # VR: a left double-click resets to the initial view (orientation, zoom,
         # pan).

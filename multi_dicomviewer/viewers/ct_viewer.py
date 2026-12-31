@@ -1455,8 +1455,10 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
         # view tools)
         if (e.button() == Qt.MouseButton.LeftButton
                 and not (e.modifiers() & Qt.KeyboardModifier.AltModifier)
-                and o._seed_press(self._which, e.position().x(),
-                                  e.position().y())):
+                and o._seed_press_mods(
+                    self._which, e.position().x(), e.position().y(),
+                    shift=bool(e.modifiers()
+                               & Qt.KeyboardModifier.ShiftModifier))):
             self._last = None
             self._cross = False
             self._meas_drag = False
@@ -2246,6 +2248,14 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
         _mods = e.modifiers()
         _shift = bool(_mods & Qt.KeyboardModifier.ShiftModifier)
         _alt = bool(_mods & Qt.KeyboardModifier.AltModifier)
+        # the Epi long-axis trace: Shift+double-click = two estimated Epi
+        # points (the press made the first), not a recentre (user 2026-12-27;
+        # Alt+double-click still recentres)
+        if (_shift and not _alt and e.button() == Qt.MouseButton.LeftButton
+                and self._owner._lv_est_ready(self._which)):
+            self._owner._lv_est_click(self._which, e.position().x(),
+                                      e.position().y())
+            return
         # Alt OR Shift + double-click recentres (moves the centreline
         # intersection to the clicked point) even while Measuring — Alt matches
         # the "hold Alt to adjust the view mid-trace" concept, so a CPR trace can

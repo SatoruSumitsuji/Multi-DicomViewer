@@ -42,6 +42,18 @@ not take a candidate grossly off it (> 12 mm, or turning > 35°): 「予想形�
 から大きく外れるため停止」. Hand points are placed where they are clicked
 (the line is resized through them), never refused or moved.
 
+Epi 推定点 (user 2026-12-27 spec, 2026-12-31): Shift+left-click on the Epi
+long-axis trace places an ESTIMATED Epi point at the click's level and side
+(core.lv_epi_estimate): the LV cavity's boundary there + the wall thickness
+median of ① the trace's points on the same side (±10 / ±20 mm), else ② the
+Epi lines finished on the neighbouring planes (the same wall), else ③ the
+trace's points on the opposite wall — for the septum and the other places
+AutoTrack cannot follow. Shift+double-click: two of them (no recentring;
+Alt+double-click still recentres). No thickness to take → no point,
+「Endo からの推測ができません。いくつかの Epi 線の点を指定してください。」.
+Estimated points are not used as thicknesses themselves; Ctrl+Z takes one
+back as a click.
+
 The end of a plane's trace (user 2026-12-27): finishing it (double / right
 click, Epi線確定) converges it onto the OTHER base end — appended (prepended
 when the trace was run the other way) unless it is on the trace already —
@@ -73,6 +85,9 @@ _TIP = ("Epi の点を自動で延ばします（CPR の AutoTrack と同じ考�
         "予想される Epi 線（テンプレートの形を、確定済みの断面と追った線に"
         "合わせたもの）から大きく外れる候補（12 mm 超・35° 超の曲がり）は"
         "採らず、そこで止まります（手で置いた点はそのまま）。"
+        "AutoTrack できない所（中隔など）は Shift+クリック：その高さ・側で、"
+        "左室内腔の境界＋壁厚の中央値（同じ断面の ±10 mm → 隣の断面 → 対側の"
+        "壁の順）の位置に Epi 点を推定して置きます。"
         "CT 値の差が小さくなった所（中隔・下壁など）、前方の円内に開始点・"
         "心尖部点・MV-AoV 点・置いた点がある所、断面の端で止まり、もう一方の"
         "心基部端に着くとそこが終点になります。続きは手で点を置くか、新しい 2 点から"
@@ -970,8 +985,20 @@ class LVEpiTrackMixin:
         return False
 
     # the Draw Point hooks (LVEpiTemplateMixin hands them on to here)
+    def _seed_press_mods(self, which, sx, sy, shift=False) -> bool:
+        """_seed_press with the press's Shift (the viewers' left press):
+        Shift on the Epi long-axis trace → an estimated Epi point."""
+        self._lv_est_shift = bool(shift)
+        try:
+            return self._seed_press(which, sx, sy)
+        finally:
+            self._lv_est_shift = False
+
     def _seed_press(self, which, sx, sy) -> bool:
         try:
+            if getattr(self, "_lv_est_shift", False) \
+                    and self._lv_est_click(which, sx, sy):
+                return True
             if self._lv_at_ref_press(which, sx, sy):
                 return True
         except Exception:                                # noqa: BLE001
@@ -1031,6 +1058,115 @@ class LVEpiTrackMixin:
         self._lv_at_ref_markers()
         return None
 
+    # ------------- Epi 推定点 (Shift+left-click, user 2026-12-27 / 12-31)
+    _LV_EST_SRC = {"same": "同じ断面", "neigh": "隣の断面", "opp": "対側の壁"}
+
+    def _lv_est_ready(self, which) -> bool:
+        """The Epi long-axis trace on *which* takes a Shift+click estimate."""
+        try:
+            return (self._lv_at_ready() and which == self._lv.get("pane")
+                    and getattr(self, "_meas_on", False)
+                    and getattr(self, "_meas_type", None) == "polyline"
+                    and getattr(self, "_vol", None) is not None)
+        except Exception:                                # noqa: BLE001
+            return False
+
+    @staticmethod
+    def _lv_est_key(P):
+        return tuple(np.round(np.asarray(P, float).reshape(3), 3))
+
+    def _lv_est_click(self, which, sx, sy) -> bool:
+        """Shift+left-click on the Epi long-axis trace: an Epi point
+        estimated at the click's level and side (core.lv_epi_estimate) —
+        appended to the trace (or starting it: from the base end on its side
+        in the MV-AoV method). True = taken (a note when nothing could be
+        estimated); False = not the Epi trace here (the click as usual)."""
+        from multi_dicomviewer.core import lv_epi_estimate as ee
+        if not self._lv_est_ready(which):
+            return False
+        lv = self._lv
+        step = self._lv_at_ref_step(which)
+        if step == "base":
+            return False                 # the base ends first: as a click
+        fr = self._lv_at_frame()
+        if fr is None:
+            return False
+        apex, ax, _point, L = fr
+        try:
+            P = self._lv_tpl_world(which, sx, sy)
+        except Exception:                                # noqa: BLE001
+            return False
+        if self._lv_at_base_over(P) is not None:
+            self._lv_at_base_refuse()
+            return True
+        m = lv["model"]
+        phi = float(m.plane_angles()[lv["plane_idx"]])
+        e_s = np.asarray(ax.meridian_dir(phi), float)
+        rel = np.asarray(P, float) - np.asarray(apex, float)
+        along = float(rel @ np.asarray(ax.axis, float))
+        side = 1 if float(rel @ e_s) >= 0 else -1
+        d = getattr(self, "_draft", None)
+        if d is not None and (d.get("pane") != which
+                              or d.get("type") != "polyline"):
+            d = None
+        trace = list(d.get("pts3d") or []) if d is not None else []
+        keys = d.get("_est_keys", set()) if d is not None else set()
+        mask = [self._lv_est_key(q) in keys for q in trace]
+        cur = phi % 360.0
+        fin = {k: v for k, v in m.epi_planes.items()
+               if abs(((float(k) - cur) + 180.0) % 360.0 - 180.0) > 1e-3}
+        try:
+            res = ee.estimate(self._vol, self._dims, apex, ax.axis, L, phi,
+                              ax.meridian_dir, along, side, trace, mask, fin,
+                              n_planes=len(m.plane_angles()))
+        except Exception as ex:                          # noqa: BLE001
+            import traceback
+            traceback.print_exc()
+            self._lv_est_fail(t("Epi 推定：エラーが発生しました（{e}）。",
+                                e=str(ex)), t("エラーが発生しました"))
+            return True
+        if res.point is None:
+            if res.reason == "noblood":
+                self._lv_est_fail(t(
+                    "Epi 推定：この高さには左室内腔（造影された血液）がありません。"
+                    "手で点を置いてください。"), t("この高さに左室内腔がありません"))
+            elif res.reason == "nocontrast":
+                self._lv_est_fail(t(
+                    "Epi 推定：左室内腔の造影が弱く、血液の境界を決められません。"
+                    "手で点を置いてください。"), t("左室内腔の造影が弱い"))
+            else:
+                self._lv_est_fail(t(
+                    "Endo からの推測ができません。いくつかの Epi 線の点を指定して"
+                    "ください。"), t("Epi 線の点が足りません"))
+            return True
+        Q = np.asarray(res.point, float)
+        try:
+            Q = self._lv_at_apex_snap(Q, self._lv_active_apex(),
+                                      float(self._lv_apex_range_mm(which)))
+        except Exception:                                # noqa: BLE001
+            pass
+        if d is None:
+            B = None
+            if step == "trace":
+                B = self._lv_at_ref_p3(self._lv_at_ref_idx(), "base", side)
+            self._lv_at_start_trace(which, [B, Q])
+            d = self._draft
+        else:
+            d["pts"].append(self._world3d_to_out(which, Q))
+            d["pts3d"].append(Q.copy())
+            self._draft_redo = []
+            self._lv_at_fail_hide()
+            self._redraw_meas(which)
+        d.setdefault("_est_keys", set()).add(self._lv_est_key(Q))
+        self._lv_at_note(t(
+            "Epi 推定点：内腔境界 {rb} mm ＋ 壁厚 {th} mm（{src}の {n} 点の"
+            "中央値）。", rb=f"{res.boundary:.1f}", th=f"{res.thick:.1f}",
+            src=t(self._LV_EST_SRC.get(res.source, res.source)), n=res.n))
+        return True
+
+    def _lv_est_fail(self, text, short) -> None:
+        self._lv_at_fail(text, short, caption=t("Epi 推定できません"))
+
     # ------------------------------------------------------------ notes
     def _lv_at_note(self, text) -> None:
         try:
@@ -1080,7 +1216,7 @@ class LVEpiTrackMixin:
         except Exception:                                # noqa: BLE001
             pass
 
-    def _lv_at_fail(self, text, short="") -> None:
+    def _lv_at_fail(self, text, short="", caption=None) -> None:
         """AutoTrack failed: 「AutoTrack失敗」 + the short reason as a caption
         (the pane toast, as 「Zoom適応」) at the top centre of the two panes
         (_lv_at_fail_pos — not over the trace), the full text on the status
@@ -1095,7 +1231,7 @@ class LVEpiTrackMixin:
             frames = getattr(self, "_frames", None) or {}
             w = frames.get(lv.get("pane")) or frames.get("B") \
                 or frames.get("A")
-            cap = escape(t("AutoTrack失敗"))
+            cap = escape(caption or t("AutoTrack失敗"))
             if short:
                 cap += ("<br><span style='font-size:16px;font-weight:normal;"
                         "color:#ffffff'>" + escape(short) + "</span>")
