@@ -276,7 +276,8 @@ _real_at = v._cpr_autotrack
 
 def _fake_at(which, mi, guided=False, from_start=False):
     AT.append({"which": which, "mi": mi, "guided": guided,
-               "from_start": from_start, "at": v._cpr_at_ctrl()})
+               "from_start": from_start, "at": v._cpr_at_ctrl(),
+               "quiet": bool(getattr(v, "_cpr_at_quiet", False))})
     return None
 
 
@@ -299,6 +300,9 @@ for end, last in (("distal", True), ("proximal", False)):
           and AT[0]["guided"] == want["guided"]
           and AT[0]["from_start"] == want["from_start"]
           and AT[0]["at"] == (len(line) - 1 if last else 0), AT)
+    check("… run quiet: no step drawn, only the stop (user 2026-12-31)",
+          len(AT) == 1 and AT[0]["quiet"] is True
+          and not getattr(v, "_cpr_at_quiet", False), AT)
     check("… no band / draft, the choice gone", v._draft is None
           and not v._end_add_picking()
           and getattr(v, "_seed_state", None) is None)

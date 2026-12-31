@@ -5186,6 +5186,7 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
             t("Hide the blood fill entirely (both All-Blood and LV-Blood off). "
               "Kept when you Exit, so the Territory / CPR view shows no blood."))
         self._lvv_none_btn.clicked.connect(self._lvv_toggle_noblood)
+        self._lvv_style_noblood(self._lvv_none_btn)     # grey text (12-31)
         self._lvv_epi_show = False
         # Epi読み込み is retired — the Epi is supplied before/at Blood/Endo entry
         # (trace, or the entry dialog's Load/Create). Hidden placeholder keeps
@@ -6936,8 +6937,21 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
                 and not bool(getattr(self, "_lvv_hl_on", False)))
         if b.isChecked() != none:
             b.setChecked(none)
-        self._lvv_style_toggle(b, "#9aa0a6", "white")
+        self._lvv_style_noblood(b)
         self._terr_btn_states()
+
+    #: No-Blood off: grey text, not black (user 2026-12-31: it stays usable,
+    #: but it is seldom used)
+    _NOBLOOD_OFF_TEXT = "#8c8c8c"
+
+    def _lvv_style_noblood(self, b) -> None:
+        """No-Blood's look: on = grey with white text (as before), off =
+        the plain button with grey text."""
+        if b.isChecked():
+            self._lvv_style_toggle(b, "#9aa0a6", "white")
+        else:
+            b.setStyleSheet("QPushButton{color:%s;}%s"
+                            % (self._NOBLOOD_OFF_TEXT, self._BTN_DIS))
 
     def _lv_rclick_epi(self) -> None:
         """Right-click Epi: toggle the Epi overlays. Hiding stores what was shown;
@@ -13480,9 +13494,11 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         # it's obvious which point the short-axis is showing. Only when the section
         # sits exactly ON a control point (not during interpolated scrubbing) so the
         # marker doesn't constantly move; cleared on the next redraw after Exit.
+        # ONE green point only (user 2026-12-31: two showed): a point being
+        # dragged or under the cursor is the green one meanwhile.
         c = self._cpr
         if (c is not None and self._meas_on and key == c.get("src")
-                and self._mode == "3D"):
+                and self._mode == "3D" and not edit_pts):
             _k = self._cpr_at_ctrl()
             _p3 = self._cpr_ctrl_pts3d()
             if _k is not None and _p3 and 0 <= _k < len(_p3):
@@ -16073,7 +16089,8 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         tool = getattr(self, "_tool", "ROTATE")
         if tool == "ZOOM":
             # Drag DOWN = zoom in, UP = zoom out (match the MPR Zoom tool).
-            cam.Zoom(max(0.5, min(2.0, 1.0 + dy * 0.005)))
+            from multi_dicomviewer.core.zoom_limits import drag_factor
+            self._vr_zoom_cam(cam, 1.0 / drag_factor(dy))
         elif tool == "MOVE":
             self._vr_pan(key, dx, dy)
         elif tool == "SPIN":
@@ -16139,9 +16156,24 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         if not self._vr_on.get(key):
             return
         cam = self.pane[key].ren.GetActiveCamera()
-        cam.Zoom(factor)
+        self._vr_zoom_cam(cam, factor)
         self.pane[key].ren.ResetCameraClippingRange()
         self.pane[key].render()
+
+    @staticmethod
+    def _vr_zoom_cam(cam, factor) -> None:
+        """VR zoom by *factor* (> 1 = in), not in past the MPR zoom's
+        smallest half-height (core.zoom_limits, user 2026-12-31)."""
+        from multi_dicomviewer.core.zoom_limits import zoom_half
+        f = float(factor)
+        if f <= 0.0:
+            return
+        if cam.GetParallelProjection():
+            cam.SetParallelScale(zoom_half(cam.GetParallelScale(), 1.0 / f))
+        else:
+            cam.Zoom(f)
+            if cam.GetViewAngle() < 2.0:           # (perspective: a floor)
+                cam.SetViewAngle(2.0)
 
     def _coronary_pick_sample(self, which, sx, sy, tol=10.0):
         """Nearest coronary-overlay (vid, sample-index) within *tol* px of
@@ -26065,7 +26097,11 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
             # Shift = zoom BOTH panes together, else just this one.
             # Drag (and arrow) UP = zoom OUT (shrink), DOWN = zoom IN (enlarge):
             # dy<0 (up) → factor>1 → larger ParallelScale → wider view = shrink.
-            factor = 1.0 - dy * 0.005
+            # (core.zoom_limits, user 2026-12-31: never ≤ 0 on a merged big
+            # move, at most ×1.25 a move, not in past a 5 mm half-height)
+            from multi_dicomviewer.core.zoom_limits import (drag_factor,
+                                                            zoom_half)
+            factor = drag_factor(dy)
             # Shift = BOTH panes, in every mode (user 2026-12-01: in LV /
             # Measure, Shift alone stayed single-pane — Alt is the tool gate
             # there now, so Shift is free to mean "both" as it always did).
@@ -26075,8 +26111,7 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
             for k in keys:
                 cam = self.pane[k].ren.GetActiveCamera()
                 cam.SetParallelScale(
-                    max(1e-3, cam.GetParallelScale() * factor)
-                )
+                    zoom_half(cam.GetParallelScale(), factor))
         elif t == "MOVE":
             only_pane = which
             cam = self.pane[which].ren.GetActiveCamera()

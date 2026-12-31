@@ -3335,17 +3335,44 @@ class CoronaryTreeWindow(SnapDock):
     # result as computed) — see core/territory_file.py.
     def territory_default_path(self) -> str:
         """Suggested XXXX.territory.json: next to the FullLv (else the corotree),
-        named after it."""
+        named after the CT being analysed — 'PATIENT;20260629_Se006' (user
+        2026-12-31: named after the FullLv / corotree it took another
+        series' number — a source of mistakes); only when that CT's series
+        is not known, after the FullLv (else the corotree)."""
         src = self._full_lv_path or self._last_path or ""
         d = os.path.dirname(src) if src else (self._ct_dir or "")
-        base = os.path.basename(src)
-        for suf in (".FullLv.json", ".corotree.json", ".json"):
-            if base.lower().endswith(suf.lower()):
-                base = base[:-len(suf)]
-                break
-        stem = base or "territory"
+        stem = self._series_file_stem()
+        if not stem:
+            base = os.path.basename(src)
+            for suf in (".FullLv.json", ".corotree.json", ".json"):
+                if base.lower().endswith(suf.lower()):
+                    base = base[:-len(suf)]
+                    break
+            stem = base or "territory"
         name = stem + ".territory.json"
         return os.path.join(d, name) if d else name
+
+    def _series_file_stem(self) -> str:
+        """The file-name stem of the CT this tree belongs to, as the LV files
+        are named: 'PATIENT;20260629_Se006' (patient;date_Se + series
+        number); '' when its series number is not known."""
+        import re
+        try:
+            s = self._corotree_series_block() or {}
+        except Exception:                                # noqa: BLE001
+            s = {}
+        sn = str(s.get("series_number") or "").strip()
+        if not sn:
+            return ""
+        try:
+            seno = "Se%03d" % int(sn)
+        except (TypeError, ValueError):
+            seno = "Se" + sn
+        head = ";".join(str(p).strip() for p in (s.get("patient"),
+                                                  s.get("date"))
+                        if p and str(p).strip())
+        stem = (head + "_" + seno) if head else seno
+        return re.sub(r'[\\/:*?"<>|]', "_", stem).strip()
 
     def save_territory(self, path: str | None = None) -> bool:
         """Save the current Territory to a ``.territory.json``. Needs a computed
@@ -7426,22 +7453,31 @@ class CoronaryTreeWindow(SnapDock):
         return ""
 
     #: ui_state key: the file name of the .corotree.json saved last (any CT)
+    #: — still written, no longer proposed (user 2026-12-31)
     _TREE_NAME_KEY = "corotree_last_name"
 
     def _tree_save_default(self) -> str:
-        """The path the ツリー保存 dialog proposes (user 2026-11-26: usually an
-        overwrite, so always offer the file saved last): this CT's tree file
-        saved / loaded before (same folder + name), else the file NAME saved
-        last (remembered across sessions) in the default folder, else
-        coronary.corotree.json there."""
+        """The path the ツリー保存 dialog proposes: named after the CT being
+        analysed — 'PATIENT;20260629_Se006.corotree.json' (user 2026-12-31:
+        the name saved last, remembered across CTs, carried another series'
+        number — a source of mistakes). This CT's tree file saved / loaded
+        before is offered (an overwrite) when its name is of this series,
+        else that series name goes in its folder (else the default folder).
+        The series not known: the file saved / loaded before, else
+        coronary.corotree.json."""
         lp = self._last_path or ""
-        if (lp.lower().endswith(".corotree.json")
-                and os.path.isdir(os.path.dirname(lp) or "")):
+        lp_ok = (lp.lower().endswith(".corotree.json")
+                 and os.path.isdir(os.path.dirname(lp) or ""))
+        stem = self._series_file_stem()
+        if stem:
+            if lp_ok and os.path.basename(lp).lower().startswith(stem.lower()):
+                return lp
+            d = os.path.dirname(lp) if lp_ok else self._tree_save_dir()
+            name = stem + ".corotree.json"
+            return os.path.join(d, name) if d else name
+        if lp_ok:
             return lp
-        name = settings_mod.load_ui_state(self._TREE_NAME_KEY, "") or ""
-        if not (isinstance(name, str) and name.lower().endswith(".corotree.json")
-                and os.path.basename(name) == name):
-            name = "coronary.corotree.json"
+        name = "coronary.corotree.json"
         d = self._tree_save_dir()
         return os.path.join(d, name) if d else name
 

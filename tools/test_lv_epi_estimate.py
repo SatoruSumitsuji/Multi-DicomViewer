@@ -7,6 +7,10 @@ thick septum against a bright RV, a papillary muscle in the cavity); the
 viewer part on both viewers when they import. Synthetic data, fake HOME, no
 dialogs.
 
+NOT IN USE since 2026-12-31 (user: 心筋厚予測は現状あまり有効でない —
+Shift+左クリックは非使用): off by default (Shift+click = a plain click, checked
+here); the viewer part runs with _LV_EST_ENABLED set on the test's viewer.
+
     python tools/test_lv_epi_estimate.py
 """
 import math
@@ -284,6 +288,17 @@ def run(cls, tag):
     v._lv_at_ref_markers()
     check(f"{tag}: (base ends set → the trace step)",
           v._lv_at_ref_step() == "trace", v._lv_at_ref_step())
+    # off by default (user 2026-12-31): Shift+click is a plain click
+    check(f"{tag}: Epi 推定 off by default",
+          type(v)._LV_EST_ENABLED is False and not v._lv_est_ready(pane))
+    plain = []
+    v._lv_at_ref_press = lambda *_a: (plain.append(1), True)[1]
+    NOTES.clear()
+    click(wpt(-1, 45.0, 10.0), shift=True)
+    del v._lv_at_ref_press
+    check(f"{tag}: off → Shift+click goes the plain click's way, no estimate",
+          plain == [1] and v._draft is None and not NOTES, (plain, NOTES))
+    v._LV_EST_ENABLED = True                 # the feature itself, switched on
     # no Epi points anywhere → no point, the user's message
     NOTES.clear()
     TOASTS.clear()

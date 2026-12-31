@@ -77,6 +77,7 @@ class Hint:
 
 class Fake:
     territory_default_path = CoronaryTreeWindow.territory_default_path
+    _series_file_stem = CoronaryTreeWindow._series_file_stem
     save_territory = CoronaryTreeWindow.save_territory
     load_territory = CoronaryTreeWindow.load_territory
     _terr_sig = CoronaryTreeWindow._terr_sig
@@ -128,8 +129,16 @@ class Fake:
 
 
 w = Fake()
-check("default path: next to the FullLv, named after it",
+check("default path: next to the FullLv, named after it (series unknown)",
       w.territory_default_path() == os.path.join(d, "case.territory.json"))
+# the CT's series known (user 2026-12-31): named after IT, not the FullLv's
+w._corotree_series_block = lambda: {"patient": "TESTCASE", "date": "20260101",
+                                    "series_number": "12"}
+check("default path: next to the FullLv, named after the CT's series",
+      w.territory_default_path() == os.path.join(
+          d, "TESTCASE;20260101_Se012.territory.json"),
+      w.territory_default_path())
+del w._corotree_series_block
 out = os.path.join(d, "saved")
 ok = w.save_territory(out)
 sp = out + ".territory.json"

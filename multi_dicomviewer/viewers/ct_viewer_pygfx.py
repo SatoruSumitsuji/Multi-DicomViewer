@@ -2556,6 +2556,7 @@ class _Overlay(QWidget):
         # be grabbed to MOVE).
         ho = v._meas_hover_outline
         hov_out_mi = ho[1] if (ho and ho[0] == key) else -1
+        _greens = [0]          # green (dragged / hovered) points drawn here
 
         for mi, m in enumerate(v._measures[key]):
             # Hidden by "Hide/Show All Result" (_bulk_hidden, set at press time)
@@ -2655,8 +2656,10 @@ class _Overlay(QWidget):
                 dots(ca_idle, QColor(255, 140, 0), 5.0)
                 if ca_hov:
                     dots([ca["pts"][hov_vi]], QColor(59, 219, 90), 6.0)
+                    _greens[0] += 1
                 if ca_edit:
                     dots([ca["pts"][edit_vi]], QColor(59, 219, 90), 7.0)
+                    _greens[0] += 1
             # Trace vertices (the vessel's pseudo-centres): on-plane ones draw
             # as solid yellow dots, off-plane ones as 50% hollow yellow rings so
             # the user sees which pseudo-centres sit in the shown cross-section.
@@ -2683,9 +2686,11 @@ class _Overlay(QWidget):
             dots(idle_on, QColor(255, 217, 0), 4.4)              # yellow handles
             dots_hollow(idle_off, QColor(255, 217, 0, 128), 3.3)  # off-plane 50%
             dots(hov_pts, QColor(59, 219, 90), 6.0)             # hover green
+            _greens[0] += len(hov_pts)
             if (not locked and mi == edit_mi and not edit_ca
                     and edit_vi is not None and 0 <= edit_vi < len(m["pts"])):
                 dots([m["pts"][edit_vi]], QColor(59, 219, 90), 7.0)  # green
+                _greens[0] += 1
             # numeric id label at the anchor (hidden for a deselected CPR line
             # / a CPR line with CPRのPolyline番号 off) + the edited line's
             # 血管名 — user 2026-12-21
@@ -2702,9 +2707,11 @@ class _Overlay(QWidget):
         # clear which point the short-axis shows. Only when the section sits ON a
         # control point (not during interpolated scrubbing) so it doesn't constantly
         # move; cleared on the next redraw after Exit.
+        # ONE green point only (user 2026-12-31: two showed): a point being
+        # dragged or under the cursor is the green one meanwhile.
         c = v._cpr
         if (c is not None and v._meas_on and key == c.get("src")
-                and v._mode == "3D"):
+                and v._mode == "3D" and not _greens[0]):
             _k = v._cpr_at_ctrl()
             _p3 = v._cpr_ctrl_pts3d()
             if _k is not None and _p3 and 0 <= _k < len(_p3):
@@ -8958,7 +8965,11 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
             # Drag (and arrow) UP = zoom OUT (shrink), DOWN = zoom IN (enlarge):
             # dy<0 (up) → factor>1 → larger half-height (_ps) → wider view = shrink.
             # Shift = zoom BOTH panes, else just this one.
-            factor = 1.0 - dy * 0.005
+            # (core.zoom_limits, user 2026-12-31: never ≤ 0 on a merged big
+            # move, at most ×1.25 a move, not in past a 5 mm half-height)
+            from multi_dicomviewer.core.zoom_limits import (drag_factor,
+                                                            zoom_half)
+            factor = drag_factor(dy)
             # Shift = BOTH panes, in every mode (user 2026-12-01: in LV /
             # Measure, Shift alone stayed single-pane — Alt is the tool gate
             # there now, so Shift is free to mean "both" as it always did).
@@ -8970,10 +8981,12 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
                     # section half-width, not _ps — zoom a CPR view scale
                     # instead (as the VTK camera ParallelScale zoom does).
                     c = self._cpr
-                    c["view_scale"] = float(min(20.0, max(0.05,
-                        float(c.get("view_scale", 1.0)) * factor)))
+                    half = max(1e-3, float(c.get("half", 25.0)))
+                    vs = float(c.get("view_scale", 1.0))
+                    vs = zoom_half(half * vs, factor) / half
+                    c["view_scale"] = float(min(20.0, max(0.05, vs)))
                     continue
-                self._ps[k] = max(1e-3, self._ps[k] * factor)
+                self._ps[k] = zoom_half(self._ps[k], factor)
         elif t == "MOVE" and which == "A" and self._cpr is not None:
             # Short-axis (CPR) pane: pan the section camera in mm along the
             # section's u / v so the image follows the cursor (the VTK path
@@ -14547,8 +14560,21 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
                 and not bool(getattr(self, "_lvv_hl_on", False)))
         if b.isChecked() != none:
             b.setChecked(none)
-        self._lvv_style_toggle(b, "#9aa0a6", "white")
+        self._lvv_style_noblood(b)
         self._terr_btn_states()
+
+    #: No-Blood off: grey text, not black (user 2026-12-31: it stays usable,
+    #: but it is seldom used)
+    _NOBLOOD_OFF_TEXT = "#8c8c8c"
+
+    def _lvv_style_noblood(self, b) -> None:
+        """No-Blood's look: on = grey with white text (as before), off =
+        the plain button with grey text."""
+        if b.isChecked():
+            self._lvv_style_toggle(b, "#9aa0a6", "white")
+        else:
+            b.setStyleSheet("QPushButton{color:%s;}%s"
+                            % (self._NOBLOOD_OFF_TEXT, self._BTN_DIS))
 
     def _lv_rclick_epi(self) -> None:
         """Right-click Epi: toggle the Epi overlays. Hiding stores what was shown;
@@ -15553,6 +15579,7 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
             t("Hide the blood fill entirely (both All-Blood and LV-Blood off). "
               "Kept when you Exit, so the Territory / CPR view shows no blood."))
         self._lvv_none_btn.clicked.connect(self._lvv_toggle_noblood)
+        self._lvv_style_noblood(self._lvv_none_btn)     # grey text (12-31)
         # "Epi境界" toggle: draw the Epi surface where it crosses each pane
         # (green) — to judge whether coronary voxels contaminate the cavity.
         self._lvv_epi_show = False
@@ -15803,7 +15830,7 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
                 self._lvv_mask_btn.setChecked(False)
                 if getattr(self, "_lvv_none_btn", None) is not None:
                     self._lvv_none_btn.setChecked(False)
-                    self._lvv_style_toggle(self._lvv_none_btn, "#9aa0a6", "white")
+                    self._lvv_style_noblood(self._lvv_none_btn)
                 # Measure Result defaults to HIDDEN in Blood/Endo (only the
                 # measure-figure results; the LV volume readout is a separate
                 # block and still shows). Mark existing results bulk-hidden so the

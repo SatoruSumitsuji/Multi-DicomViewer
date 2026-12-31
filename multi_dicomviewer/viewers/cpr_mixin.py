@@ -5746,6 +5746,9 @@ class CPRMixin:
         pg_ref = {}
         drawn = {"t": 0.0}
         at_log = []                     # the trace's log, watched live
+        # 端点の追加(Auto) (user 2026-12-31): no step is drawn — the trace runs
+        # at full speed to where it stops, and only that is shown
+        quiet = bool(getattr(self, "_cpr_at_quiet", False))
 
         def on_step(line_id, depth, path, course):
             pg = pg_ref.get("pg")
@@ -5756,7 +5759,7 @@ class CPRMixin:
                 if h is not None:
                     met["Q"] = h[1]            # stop: end on that line
                     return False
-            if pg is not None and pg.draw_off():
+            if quiet or (pg is not None and pg.draw_off()):
                 # 「AutoTrack描画停止・計算継続」 (user 2026-12-04): no drawing,
                 # no pause — only a look at the 停止 now and then
                 now = time.monotonic()
@@ -5802,7 +5805,7 @@ class CPRMixin:
             anchor = ([getattr(panes[k], "canvas", None) for k in ("A", "B")
                        if k in panes] or self)
             with AutoTrackProgress(self.window(), anchor=anchor,
-                                   draw_toggle=True) as pg:
+                                   draw_toggle=not quiet) as pg:
                 pg_ref["pg"] = pg
                 from multi_dicomviewer.core.cpr_autoextend import (
                     manual_params)
@@ -6679,7 +6682,13 @@ class CPRMixin:
         except Exception:                                # noqa: BLE001
             pass
         self._coronary_sync_ui()
-        self._cpr_autotrack_resume()
+        # no step-by-step view (user 2026-12-31): it runs to where it stops
+        # without redrawing, and only that is shown
+        self._cpr_at_quiet = True
+        try:
+            self._cpr_autotrack_resume()
+        finally:
+            self._cpr_at_quiet = False
         try:
             self._coronary_sync_ui()
         except Exception:                                # noqa: BLE001

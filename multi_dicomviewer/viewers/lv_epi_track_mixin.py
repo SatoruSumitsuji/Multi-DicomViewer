@@ -42,7 +42,10 @@ not take a candidate grossly off it (> 12 mm, or turning > 35°): 「予想形�
 から大きく外れるため停止」. Hand points are placed where they are clicked
 (the line is resized through them), never refused or moved.
 
-Epi 推定点 (user 2026-12-27 spec, 2026-12-31): Shift+left-click on the Epi
+Epi 推定点 (user 2026-12-27 spec, 2026-12-31) — NOT IN USE (user
+2026-12-31: the thickness estimate is not useful enough yet): it is kept,
+off by _LV_EST_ENABLED; Shift+click is a plain click again. When on:
+Shift+left-click on the Epi
 long-axis trace places an ESTIMATED Epi point at the click's level and side
 (core.lv_epi_estimate): the LV cavity's boundary there + the wall thickness
 median of ① the trace's points on the same side (±10 / ±20 mm), else ② the
@@ -85,9 +88,6 @@ _TIP = ("Epi の点を自動で延ばします（CPR の AutoTrack と同じ考�
         "予想される Epi 線（テンプレートの形を、確定済みの断面と追った線に"
         "合わせたもの）から大きく外れる候補（12 mm 超・35° 超の曲がり）は"
         "採らず、そこで止まります（手で置いた点はそのまま）。"
-        "AutoTrack できない所（中隔など）は Shift+クリック：その高さ・側で、"
-        "左室内腔の境界＋壁厚の中央値（同じ断面の ±10 mm → 隣の断面 → 対側の"
-        "壁の順）の位置に Epi 点を推定して置きます。"
         "CT 値の差が小さくなった所（中隔・下壁など）、前方の円内に開始点・"
         "心尖部点・MV-AoV 点・置いた点がある所、断面の端で止まり、もう一方の"
         "心基部端に着くとそこが終点になります。続きは手で点を置くか、新しい 2 点から"
@@ -1061,8 +1061,16 @@ class LVEpiTrackMixin:
     # ------------- Epi 推定点 (Shift+left-click, user 2026-12-27 / 12-31)
     _LV_EST_SRC = {"same": "同じ断面", "neigh": "隣の断面", "opp": "対側の壁"}
 
+    #: Epi 推定点 in use? Off (user 2026-12-31: 心筋厚予測は現状あまり有効で
+    #: ない — Shift+左クリックは非使用): Shift+click / Shift+double-click are
+    #: plain clicks again. The code is kept for a later, better estimate.
+    _LV_EST_ENABLED = False
+
     def _lv_est_ready(self, which) -> bool:
-        """The Epi long-axis trace on *which* takes a Shift+click estimate."""
+        """The Epi long-axis trace on *which* takes a Shift+click estimate
+        (never while _LV_EST_ENABLED is off)."""
+        if not self._LV_EST_ENABLED:
+            return False
         try:
             return (self._lv_at_ready() and which == self._lv.get("pane")
                     and getattr(self, "_meas_on", False)

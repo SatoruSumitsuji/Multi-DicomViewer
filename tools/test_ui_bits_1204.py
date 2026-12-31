@@ -66,8 +66,10 @@ check("closed with the run", pg._stop_box is None and not pg.draw_off())
 with AutoTrackProgress(None) as pg2:
     check("other runs (一括 etc.): no checkbox", pg2._draw_chk is None
           and not pg2.draw_off())
+# (2026-12-31: 端点の追加(Auto) runs quiet — no box, nothing drawn —
+# test_cpr_autotrack_quiet; every other Auto-Track run has the box)
 check("the Auto-Track run asks for it, and skips drawing when checked",
-      "draw_toggle=True" in CSRC and "pg.draw_off()" in CSRC)
+      "draw_toggle=not quiet" in CSRC and "pg.draw_off()" in CSRC)
 
 # ---- 2. Blood/Endo: Spin= on the left pane ----------------------------------
 for nm, src in (("ct_viewer", VSRC), ("ct_viewer_pygfx", MSRC)):
