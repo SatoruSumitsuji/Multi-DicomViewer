@@ -13163,9 +13163,18 @@ class MainWindow(QMainWindow):
                     return
 
     def _show_history(self) -> None:
-        if self._hist_dialog is None:
+        first = self._hist_dialog is None
+        if first:
             self._hist_dialog = MeasureHistoryDialog(self)
         self._refresh_history_dialog()
+        if first:
+            # as wide as the longest entry, at most 80 % of the image area
+            # (user 2026-12-31)
+            try:
+                fw = self._grid_host.width()
+            except Exception:                            # noqa: BLE001
+                fw = self.width()
+            self._hist_dialog.fit_width(fw or self.width())
         self._hist_dialog.show()
         self._hist_dialog.raise_()
         self._hist_dialog.activateWindow()
