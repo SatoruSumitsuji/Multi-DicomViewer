@@ -138,7 +138,7 @@ class CTModeBarMixin:
         pct = getattr(self, "_result_font_pct", None)
         if pct is None:                  # the shell's 文字サイズ (ui.text_scale)
             from multi_dicomviewer.ui import text_scale
-            pct = text_scale.pct()
+            pct = text_scale.pct(self)
             self._result_font_pct = pct
         return int(pct)
 
@@ -153,28 +153,33 @@ class CTModeBarMixin:
         shell = self._ct_mode_shell() if hasattr(self, "_ct_mode_shell") \
             else None
         if shell is not None and hasattr(shell, "ct_result_font_set"):
-            shell.ct_result_font_set(int(pct))
+            shell.ct_result_font_set(int(pct), src=self)
         else:
             self.set_result_font_pct(int(pct))
 
-    def set_image_opacity_pct(self, pct) -> None:
+    def set_image_opacity_pct(self, pct, shared: bool = True) -> None:
         """Public (shell): 画像の不透明度 (the top bar, ui.image_opacity) —
         the CT image of both MPR panes drawn at *pct* % over the black
-        background; the lines / marks / texts on it stay as they are."""
+        background; the lines / marks / texts on it stay as they are.
+        *shared* False (ペイン別の表示): the shared value is left alone —
+        this pane's own is read (ui.pane_disp)."""
         from multi_dicomviewer.ui import image_opacity
-        image_opacity.set_pct(pct)
+        if shared:
+            image_opacity.set_pct(pct)
         try:
             self._apply_image_opacity()
         except Exception:                                # noqa: BLE001
             import traceback
             traceback.print_exc()
 
-    def set_result_font_pct(self, pct) -> None:
-        """Public (shell): apply the result-text size (%) to this viewer."""
+    def set_result_font_pct(self, pct, shared: bool = True) -> None:
+        """Public (shell): apply the result-text size (%) to this viewer
+        (*shared* False: its pane's own size — the shared one untouched)."""
         pct = max(RESULT_FONT_PCT_MIN, min(RESULT_FONT_PCT_MAX, int(pct)))
         self._result_font_pct = pct
         from multi_dicomviewer.ui import text_scale
-        text_scale.set_pct(pct)
+        if shared:
+            text_scale.set_pct(pct)
         sl = getattr(self, "_result_font_slider", None)
         if sl is not None and sl.value() != pct:
             sl.blockSignals(True)

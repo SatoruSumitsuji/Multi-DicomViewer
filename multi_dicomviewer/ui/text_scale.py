@@ -20,9 +20,16 @@ def clamp(pct) -> int:
     return max(PCT_MIN, min(PCT_MAX, int(pct)))
 
 
-def pct() -> int:
-    """The current size (%), read from the saved setting the first time."""
+def pct(owner=None) -> int:
+    """The current size (%), read from the saved setting the first time;
+    with *owner* (a widget): its pane's own size when it has one (ペイン別
+    の表示, ui.pane_disp)."""
     global _pct
+    if owner is not None:
+        from multi_dicomviewer.ui import pane_disp
+        v = pane_disp.lookup(owner, "text")
+        if v is not None:
+            return clamp(v)
     if _pct is None:
         try:
             from multi_dicomviewer.core import settings as _st
@@ -39,21 +46,22 @@ def set_pct(value) -> int:
     return _pct
 
 
-def size(base) -> int:
-    """*base* (a default font size, pt or px) at the current size."""
-    return max(6, int(round(float(base) * pct() / 100.0)))
+def size(base, owner=None) -> int:
+    """*base* (a default font size, pt or px) at the current size (of
+    *owner*'s pane when given)."""
+    return max(6, int(round(float(base) * pct(owner) / 100.0)))
 
 
-def size_f(base) -> float:
-    return max(6.0, float(base) * pct() / 100.0)
+def size_f(base, owner=None) -> float:
+    return max(6.0, float(base) * pct(owner) / 100.0)
 
 
-def scaled_font(font):
+def scaled_font(font, owner=None):
     """A copy of the QFont *font* at the current size (point or pixel)."""
     from PyQt6.QtGui import QFont
     f = QFont(font)
     if f.pointSizeF() > 0:
-        f.setPointSizeF(size_f(f.pointSizeF()))
+        f.setPointSizeF(size_f(f.pointSizeF(), owner))
     elif f.pixelSize() > 0:
-        f.setPixelSize(size(f.pixelSize()))
+        f.setPixelSize(size(f.pixelSize(), owner))
     return f

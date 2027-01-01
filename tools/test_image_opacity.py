@@ -152,7 +152,7 @@ else:
         "utf-8")
     i = src.index("mip = v._mip_img.get(key)")
     check("pygfx: the slab-MIP image painted at the opacity",
-          "p.setOpacity(_io.alpha())" in src[i:i + 400])
+          "p.setOpacity(_io.alpha(v))" in src[i:i + 400])
 
 # ---- a CT viewer made after the change starts at it ---------------------------
 if VTK:                    # (the pygfx test venv: one pygfx viewer only)

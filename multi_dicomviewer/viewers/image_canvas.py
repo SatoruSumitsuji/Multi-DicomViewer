@@ -28,11 +28,11 @@ from multi_dicomviewer.core import image_quality
 from multi_dicomviewer.core import view_xform
 
 
-def _img_alpha() -> float:
+def _img_alpha(owner=None) -> float:
     """画像の不透明度 (the top bar, ui.image_opacity) 0…1."""
     try:
         from multi_dicomviewer.ui import image_opacity
-        return image_opacity.alpha()
+        return image_opacity.alpha(owner)     # (*owner*'s pane's own)
     except Exception:                                    # noqa: BLE001
         return 1.0
 from multi_dicomviewer.core import measure_geom as G
@@ -2165,12 +2165,12 @@ class ImageCanvas(QWidget):
             p.translate(c.x(), c.y())
             p.rotate(self._free_rot)
             p.translate(-c.x(), -c.y())
-            p.setOpacity(_img_alpha())           # 画像の不透明度 (top bar)
+            p.setOpacity(_img_alpha(self))           # 画像の不透明度 (top bar)
             p.drawImage(r, qimg)
             p.restore()
         else:
             p.save()
-            p.setOpacity(_img_alpha())           # 画像の不透明度 (top bar)
+            p.setOpacity(_img_alpha(self))           # 画像の不透明度 (top bar)
             p.drawImage(r, qimg)
             p.restore()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -2264,7 +2264,7 @@ class ImageCanvas(QWidget):
             if "angle" in ca:
                 p.setPen(QColor(255, 140, 0))
                 _af = QFont()
-                _af.setPointSize(text_scale.size(10))   # 文字サイズ
+                _af.setPointSize(text_scale.size(10, owner=self))   # 文字サイズ
                 p.setFont(_af)
                 p.drawText(wc + QPoint(10, -10), f"{ca['angle']:.1f}°")
 
@@ -2279,7 +2279,7 @@ class ImageCanvas(QWidget):
         yellow = QColor(255, 217, 0)
         green = QColor(60, 220, 90)
         font = QFont()
-        font.setPointSize(text_scale.size(11))      # 文字サイズ
+        font.setPointSize(text_scale.size(11, owner=self))      # 文字サイズ
         font.setBold(True)
         p.setFont(font)
         for mi, m in enumerate(self.measures):
@@ -2923,7 +2923,7 @@ class ImageCanvas(QWidget):
     def _paint_hint(self, p: QPainter, text: str) -> None:
         """Status hint centred at the top of the canvas — used while
         Center-Angle is waiting for the next perimeter click."""
-        font = QFont(); font.setPointSize(text_scale.size(11))
+        font = QFont(); font.setPointSize(text_scale.size(11, owner=self))
         font.setBold(True)
         p.setFont(font)
         fm = p.fontMetrics()
@@ -3013,7 +3013,7 @@ class ImageCanvas(QWidget):
                     p.setPen(QPen(QColor(0, 229, 255), 6.0))   # cyan = picked
                     p.drawPolyline(QPolygonF([W(q) for q in ol]))
             f = QFont()                              # 文字サイズ (not the tags)
-            f.setPointSize(text_scale.size(TAG_FONT_PT_DEFAULT + 1))
+            f.setPointSize(text_scale.size(TAG_FONT_PT_DEFAULT + 1, owner=self))
             f.setBold(True)
             p.setFont(f)
             p.setPen(QColor(0, 229, 255))
@@ -3052,9 +3052,9 @@ class ImageCanvas(QWidget):
                         for c in compares) else [])
         if bands:
             f = QFont()
-            f.setPointSize(text_scale.size(TAG_FONT_PT_DEFAULT))
+            f.setPointSize(text_scale.size(TAG_FONT_PT_DEFAULT, owner=self))
             p.setFont(f)
-            lh = text_scale.size_f(16.0)
+            lh = text_scale.size_f(16.0, owner=self)
             y = self.height() - 10 - len(bands) * lh
             for lab, hexc in bands:
                 p.setPen(Qt.PenStyle.NoPen)
@@ -3071,7 +3071,7 @@ class ImageCanvas(QWidget):
         if not self.measures and not self._compares:
             return
         font = QFont()        # 文字サイズ (user 2026-12-11; tags: Tag size)
-        font.setPointSize(text_scale.size(TAG_FONT_PT_DEFAULT))
+        font.setPointSize(text_scale.size(TAG_FONT_PT_DEFAULT, owner=self))
         p.setFont(font)
         fm = p.fontMetrics()
         pad, lh = 6, fm.height()

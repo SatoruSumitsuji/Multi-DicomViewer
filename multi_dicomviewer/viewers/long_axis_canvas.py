@@ -557,7 +557,7 @@ class LongAxisCanvas(QWidget):
             return
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        f = text_scale.scaled_font(p.font())
+        f = text_scale.scaled_font(p.font(), owner=self)
         f.setBold(True)
         p.setFont(f)
         fm = p.fontMetrics()
@@ -593,7 +593,7 @@ class LongAxisCanvas(QWidget):
         if self.meas_type and not self._mm_per_frame:
             hint = t("長軸の計測：引き抜き速度が分からないため、横方向はフレーム数で"
                      "表示します（右クリック →「引き抜き速度を設定…」）")
-            f2 = text_scale.scaled_font(p.font())
+            f2 = text_scale.scaled_font(p.font(), owner=self)
             f2.setBold(False)
             p.setFont(f2)
             fm2 = p.fontMetrics()
@@ -836,7 +836,7 @@ class LongAxisCanvas(QWidget):
         p.fillRect(self.rect(), QColor("#0a0a0a"))
         if self._qimg is None or self._n_frames == 0:
             p.setPen(QColor("#888"))
-            p.setFont(text_scale.scaled_font(p.font()))     # 文字サイズ
+            p.setFont(text_scale.scaled_font(p.font(), owner=self))     # 文字サイズ
             p.drawText(
                 self.rect(),
                 Qt.AlignmentFlag.AlignCenter,
@@ -855,7 +855,7 @@ class LongAxisCanvas(QWidget):
         if self._scaled_pix is not None:
             from multi_dicomviewer.ui import image_opacity as _io
             p.save()
-            p.setOpacity(_io.alpha())            # 画像の不透明度 (top bar)
+            p.setOpacity(_io.alpha(self))            # 画像の不透明度 (top bar)
             p.drawPixmap(self._scaled_origin[0], self._scaled_origin[1],
                          self._scaled_pix)
             p.restore()
@@ -951,7 +951,7 @@ class LongAxisCanvas(QWidget):
         p.setBrush(Qt.BrushStyle.NoBrush)
         # Small label.
         p.setPen(QColor("#cfe8ff"))
-        p.setFont(text_scale.scaled_font(p.font()))         # 文字サイズ
+        p.setFont(text_scale.scaled_font(p.font(), owner=self))         # 文字サイズ
         p.drawText(
             r.x() + 6, r.y() + 16,
             t("Long-axis · frame {cur}/{total}",

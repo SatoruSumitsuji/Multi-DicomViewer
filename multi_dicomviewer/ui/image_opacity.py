@@ -19,7 +19,14 @@ def clamp(pct) -> int:
     return max(PCT_MIN, min(PCT_MAX, int(pct)))
 
 
-def pct() -> int:
+def pct(owner=None) -> int:
+    """The opacity (%); with *owner* (a widget): its pane's own when it has
+    one (ペイン別の表示, ui.pane_disp)."""
+    if owner is not None:
+        from multi_dicomviewer.ui import pane_disp
+        v = pane_disp.lookup(owner, "op")
+        if v is not None:
+            return clamp(v)
     return int(_pct)
 
 
@@ -29,6 +36,6 @@ def set_pct(value) -> int:
     return _pct
 
 
-def alpha() -> float:
-    """The image's opacity 0…1."""
-    return float(_pct) / 100.0
+def alpha(owner=None) -> float:
+    """The image's opacity 0…1 (of *owner*'s pane when given)."""
+    return float(pct(owner)) / 100.0

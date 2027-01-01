@@ -25217,7 +25217,7 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         """画像の不透明度 (ui.image_opacity): the CT image actor of both
         panes (the overlays are their own actors — unchanged)."""
         from multi_dicomviewer.ui import image_opacity as _io
-        a = _io.alpha()
+        a = _io.alpha(self)                  # (its pane's own, if any)
         for k in ("A", "B"):
             p = self.pane[k]
             if abs(p.actor.GetOpacity() - a) > 1e-9:

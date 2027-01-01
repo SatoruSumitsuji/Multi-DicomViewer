@@ -903,7 +903,7 @@ class _Overlay(QWidget):
             from multi_dicomviewer.ui import image_opacity as _io
             p.save()
             p.fillRect(self.rect(), QColor(0, 0, 0))
-            p.setOpacity(_io.alpha())            # 画像の不透明度 (top bar)
+            p.setOpacity(_io.alpha(v))           # 画像の不透明度 (its pane's)
             p.drawImage(self.rect(), mip)
             p.restore()
         # LV Vol voxel tints: cyan (in-range blood, 血流領域表示) then red
@@ -5752,7 +5752,7 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         (its material) and the slab-MIP image (painted at it); the overlays
         are painted at full strength."""
         from multi_dicomviewer.ui import image_opacity as _io
-        a = _io.alpha()
+        a = _io.alpha(self)                  # (its pane's own, if any)
         for k in ("A", "B"):
             p = self.pane[k]
             if getattr(p, "material", None) is not None:

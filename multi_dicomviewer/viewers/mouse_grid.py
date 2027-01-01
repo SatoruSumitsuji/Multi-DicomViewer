@@ -387,7 +387,8 @@ class MouseGrid:
         fnt = QFont()
         fnt.setBold(True)
         from multi_dicomviewer.ui import text_scale       # 文字サイズ
-        fnt.setPointSizeF(text_scale.size_f(max(8.0, min(13.0, ch * 0.16))))
+        fnt.setPointSizeF(text_scale.size_f(max(8.0, min(13.0, ch * 0.16)),
+                                             owner=self.canvas))
         p.setFont(fnt)
         for idx, act in enumerate(self.layout[:9]):
             r, c = divmod(idx, 3)

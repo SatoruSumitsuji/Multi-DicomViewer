@@ -495,6 +495,13 @@ class _DragTitle(QLabel):
         self._press = None
 
     def mousePressEvent(self, e) -> None:
+        # Shift+click: choose / unchoose the pane for ペイン別の表示 (user
+        # 2027-01-02) — no drag, no activation
+        if (e.button() == Qt.MouseButton.LeftButton
+                and e.modifiers() & Qt.KeyboardModifier.ShiftModifier):
+            self._press = None
+            self._pane.disp_select_toggled.emit(self._pane)
+            return
         if e.button() == Qt.MouseButton.LeftButton:
             self._press = e.position().toPoint()
         self._pane.activated.emit(self._pane)
@@ -686,6 +693,7 @@ class ViewerPane(QFrame):
     pane_cleared = pyqtSignal(object)         # the ✕ emptied this pane
     maximize_requested = pyqtSignal(object)   # 1×1 button / double-click → 1×1
     promote_requested = pyqtSignal(object)    # a demoted still pane was used
+    disp_select_toggled = pyqtSignal(object)  # Shift+click on the title bar
 
     def __init__(self, index: int, parent=None):
         super().__init__(parent)
@@ -773,6 +781,12 @@ class ViewerPane(QFrame):
         self._box.addWidget(self._stack, 1)
         self._active_on = False
         self._full_bleed = False
+        #: ペイン別の表示 (user 2027-01-02, ui.pane_disp): this pane's own
+        #: DICOM情報 / タグサイズ / 文字サイズ / 画像の不透明度 (a key present
+        #: overrides the top bar), and whether it is chosen (Shift+click on
+        #: the title bar) for the top bar's four controls.
+        self._mdv_disp: dict = {}
+        self._disp_sel = False
         #: "Hide Buttons (Max Image)" state for this pane — hides the current
         #: viewer's toolbars (the title bar stays). Stored so it re-applies
         #: when the pane swaps to another modality's cached viewer.
@@ -872,9 +886,24 @@ class ViewerPane(QFrame):
         # it for full-bleed, then repaint.
         if self._full_bleed:
             self._border_color = None
+        elif getattr(self, "_disp_sel", False):
+            self._border_color = QColor(self._DISP_SEL_COLOR)   # chosen
         else:
             self._border_color = QColor("#3b82f6" if self._active_on else "#444")
         self.update()
+
+    #: ペイン別の表示: a chosen pane's frame and title bar
+    _DISP_SEL_COLOR = "#22d3ee"
+    _DISP_SEL_TITLE_BG = "#0e5563"
+
+    def set_disp_selected(self, on: bool) -> None:
+        """Chosen (Shift+click on the title bar) for the top bar's display
+        controls: a cyan frame and a teal title bar."""
+        self._disp_sel = bool(on)
+        self._title_bar.setStyleSheet(
+            "background:%s;" % (self._DISP_SEL_TITLE_BG if self._disp_sel
+                                else "#2a2a2a"))
+        self._refresh_border()
 
     def paintEvent(self, ev) -> None:
         """Draw the pane's own 2 px border. QFrame's native/QSS frame is NOT used
@@ -1453,6 +1482,7 @@ class MainWindow(QMainWindow):
             pane.pane_cleared.connect(self._on_pane_cleared)
             pane.maximize_requested.connect(self._maximize_pane)
             pane.promote_requested.connect(self._promote_pane)
+            pane.disp_select_toggled.connect(self._disp_select_toggle)
             self._panes.append(pane)
         # Panes in grid-slot order (drag a title onto another to swap).
         self._order: list[ViewerPane] = list(self._panes)
@@ -8279,10 +8309,13 @@ class MainWindow(QMainWindow):
         from PyQt6.QtWidgets import QApplication
         was_hidden = getattr(self, "_overlay_hidden", False)
         items = []
+        # (a pane's own DICOM情報 shown — ペイン別の表示 — is hidden too)
+        self._disp_force_hidden = True
         try:
+            self._disp_push_info_all()
             if not was_hidden and hasattr(self, "_apply_overlay_hidden"):
                 self._apply_overlay_hidden(True)
-                QApplication.processEvents()
+            QApplication.processEvents()
             for p in panes:
                 pm = self._pane_snapshot(p)
                 if pm is None or pm.isNull():
@@ -8290,8 +8323,11 @@ class MainWindow(QMainWindow):
                 tl = p.mapTo(container, QPoint(0, 0))
                 items.append((tl, p.size(), pm))
         finally:
+            self._disp_force_hidden = False
             if not was_hidden and hasattr(self, "_apply_overlay_hidden"):
                 self._apply_overlay_hidden(False)
+            else:
+                self._disp_push_info_all()
         if not items:
             QMessageBox.information(self, t("Export DICOM (Screen)"),
                                     t("表示中の画像がありません。"))
@@ -9317,7 +9353,8 @@ class MainWindow(QMainWindow):
               "Right-click: choose which tag data to show")
         )
         # Connect AFTER setChecked so the initial state doesn't fire the toggle.
-        self._tags_btn.toggled.connect(self._set_overlay_shown)
+        # (the chosen panes only while some are chosen — ペイン別の表示)
+        self._tags_btn.toggled.connect(self._disp_tags_btn_toggled)
         self._tags_btn.setContextMenuPolicy(
             Qt.ContextMenuPolicy.CustomContextMenu
         )
@@ -9336,7 +9373,7 @@ class MainWindow(QMainWindow):
         self._tag_font_slider.setMinimumWidth(40)
         self._tag_font_slider.setMaximumWidth(110)
         self._tag_font_slider.setToolTip(t("DICOM tag text size (all panes)"))
-        self._tag_font_slider.valueChanged.connect(self._set_tag_font_pt)
+        self._tag_font_slider.valueChanged.connect(self._disp_tag_slider_moved)
         row.addWidget(self._tag_font_slider)
         # 文字サイズ (user 2026-12-11): every OTHER on-image text (results,
         # WW/WL, angles, labels, hints, legends) in every viewer — the same
@@ -9355,7 +9392,8 @@ class MainWindow(QMainWindow):
         self._text_size_slider.setToolTip(t(
             "On-image text size except the DICOM tags (results, WW/WL, "
             "angles, labels …), all panes"))
-        self._text_size_slider.valueChanged.connect(self.ct_result_font_set)
+        self._text_size_slider.valueChanged.connect(
+            self._disp_text_slider_moved)
         row.addWidget(self._text_size_slider)
         # 画像の不透明度 (user 2026-12-11): the image itself (CT / XA / IVUS …)
         # faded toward black in every pane, the lines / texts on it kept —
@@ -9374,8 +9412,29 @@ class MainWindow(QMainWindow):
         self._img_opacity_slider.setToolTip(t(
             "Image opacity (all panes): fades the images, not the lines and "
             "texts on them (100 % = as usual)"))
-        self._img_opacity_slider.valueChanged.connect(self.image_opacity_set)
+        self._img_opacity_slider.valueChanged.connect(
+            self._disp_op_slider_moved)
         row.addWidget(self._img_opacity_slider)
+        # ペイン別の表示 (user 2027-01-02): the four controls act on the panes
+        # chosen by Shift+click on their title bars; 「表示リセット」 puts every
+        # pane back to the initial display.
+        _sel_tip = "\n" + t("ペインのタイトル帯を Shift+クリックで選ぶと、"
+                            "選んだペインだけに効きます")
+        for _w in (self._tags_btn, self._tag_font_slider,
+                   self._text_size_slider, self._img_opacity_slider):
+            if hasattr(_w, "setHelpToolTip"):
+                _w.setHelpToolTip((getattr(_w, "_help_tip", None)
+                                   or _w.toolTip()) + _sel_tip)
+            else:
+                _w.setToolTip(_w.toolTip() + _sel_tip)
+        self._disp_reset_btn = FitButton(t("表示リセット"))
+        self._disp_reset_btn.setHelpToolTip(t(
+            "全てのペインの表示を初期設定に戻します：DICOM情報（起動時の設定）・"
+            "タグサイズ・文字サイズ・画像の不透明度 100 %。タイトル帯の Shift+"
+            "クリックで選んだペインの個別の設定と選択も解除します"))
+        self._disp_reset_btn.clicked.connect(
+            lambda _c=False: self._disp_reset())
+        row.addWidget(self._disp_reset_btn)
 
         # "Settings" — a popup gathering the app-wide display preferences:
         # display count (memory cap), angio image quality (S-Cine/S-Zoom/
@@ -12414,7 +12473,12 @@ class MainWindow(QMainWindow):
         if hasattr(viewer, "overlay_font_changed"):
             viewer.overlay_font_changed.connect(self._set_tag_font_pt)
         if hasattr(viewer, "set_overlay_font_pt"):
-            viewer.set_overlay_font_pt(self._tag_font_pt)
+            viewer.set_overlay_font_pt(self._disp_tag_pt_of(viewer))
+        # ペイン別の表示: a viewer new in a pane with its own 文字サイズ /
+        # 画像の不透明度 takes them
+        _pn = self._disp_pane_of(viewer)
+        if _pn is not None and getattr(_pn, "_mdv_disp", None):
+            self._disp_push_pane(_pn, ("text", "op"), only=viewer)
         # IVUS long-axis allowed only in 1x1 — apply the current layout's gate
         # to this (possibly just-created) viewer.
         if hasattr(viewer, "set_long_axis_allowed"):
@@ -12486,9 +12550,13 @@ class MainWindow(QMainWindow):
             sl.setValue(pct)
             sl.blockSignals(False)
         for pane in self._panes:
+            own = getattr(pane, "_mdv_disp", {}).get("op")        # ペイン別の表示: its own
             for v in pane.all_viewers():
                 if hasattr(v, "set_image_opacity_pct"):
-                    v.set_image_opacity_pct(pct)
+                    if own is None:
+                        v.set_image_opacity_pct(pct)
+                    else:
+                        v.set_image_opacity_pct(own, shared=False)
                 else:                             # QPainter viewers: repaint
                     try:
                         v.update()
@@ -12497,12 +12565,20 @@ class MainWindow(QMainWindow):
                     except Exception:            # noqa: BLE001
                         pass
 
-    def ct_result_font_set(self, pct: int) -> None:
+    def ct_result_font_set(self, pct: int, src=None) -> None:
         """文字サイズ (the top bar) / 結果文字サイズ (a CT viewer's slider):
         every on-image text except the DICOM tags, in every viewer of every
         pane (CT: both of its panes; XA / IVUS repaint with ui.text_scale),
-        the two sliders kept in step, and it is saved."""
+        the two sliders kept in step, and it is saved. From the slider of a
+        CT viewer (*src*) whose pane has its own size (ペイン別の表示): that
+        pane's size only."""
         from multi_dicomviewer.ui import text_scale as _ts
+        pn = self._disp_pane_of(src) if src is not None else None
+        if pn is not None and "text" in getattr(pn, "_mdv_disp", {}):
+            pn._mdv_disp["text"] = _ts.clamp(pct)
+            self._disp_push_pane(pn, ("text",))
+            self._disp_sync_bar()
+            return
         pct = _ts.set_pct(pct)
         sl = getattr(self, "_text_size_slider", None)
         if sl is not None and sl.value() != pct:
@@ -12510,9 +12586,13 @@ class MainWindow(QMainWindow):
             sl.setValue(pct)
             sl.blockSignals(False)
         for pane in self._panes:
+            own = getattr(pane, "_mdv_disp", {}).get("text")      # ペイン別の表示: its own
             for v in pane.all_viewers():
                 if hasattr(v, "set_result_font_pct"):
-                    v.set_result_font_pct(pct)
+                    if own is None:
+                        v.set_result_font_pct(pct)
+                    else:
+                        v.set_result_font_pct(own, shared=False)
                 else:                             # QPainter viewers: repaint
                     try:
                         v.update()
@@ -12533,9 +12613,10 @@ class MainWindow(QMainWindow):
         cost is paid once per drag, not once per slider step."""
         pt = int(self._tag_font_pt)
         for pane in self._panes:
+            ppt = int(getattr(pane, "_mdv_disp", {}).get("tag", pt))   # ペイン別の表示
             for v in pane.all_viewers():
                 if hasattr(v, "set_overlay_font_pt"):
-                    v.set_overlay_font_pt(pt)
+                    v.set_overlay_font_pt(ppt)
 
     def _open_tag_dialog_active(self) -> None:
         """Global "DICOM Tags" button (top row): open the overlay-tag picker
@@ -12599,10 +12680,10 @@ class MainWindow(QMainWindow):
         is hidden, otherwise the user's selection FOR THAT VIEWER's
         modality. Falls back to the active pane's modality when no
         viewer is supplied."""
-        if self._overlay_hidden:
-            return []
         if viewer is None and self._active is not None:
             viewer = self._active.current_viewer()
+        if self._disp_info_hidden(viewer):   # (its pane's own, if any)
+            return []
         mod = self._modality_of(viewer) if viewer is not None else "OTHER"
         kws = list(self._tag_keywords_by_modality.get(mod, []))
         # No selection saved yet (fresh install / no tag_conditions.json) → show
@@ -12624,7 +12705,7 @@ class MainWindow(QMainWindow):
         dropped while DICOM Info was off showed 6 tags; DICOM Info on → all)."""
         if viewer is not None and hasattr(viewer, "set_overlay_hidden"):
             try:
-                viewer.set_overlay_hidden(self._overlay_hidden)
+                viewer.set_overlay_hidden(self._disp_info_hidden(viewer))
             except Exception:                            # noqa: BLE001
                 traceback.print_exc()
 
@@ -12664,7 +12745,7 @@ class MainWindow(QMainWindow):
             # The pygfx CT viewer shows default tags when none are selected, so
             # an empty keyword list can't hide it — toggle its overlay directly.
             if hasattr(v, "set_overlay_hidden"):
-                v.set_overlay_hidden(self._overlay_hidden)
+                v.set_overlay_hidden(self._disp_info_hidden(v))
         self.statusBar().showMessage(
             t("DICOM overlay: hidden") if hidden else t("DICOM overlay: shown")
         )
@@ -12693,6 +12774,184 @@ class MainWindow(QMainWindow):
     def _on_dicom_info_btn(self, show: bool) -> None:
         """Tree 'DICOM Info' button (checked = show)."""
         self._set_overlay_shown(show)
+
+    # ---- ペイン別の表示 (user 2027-01-02) -----------------------------------
+    # Shift+click on a pane's title bar chooses it (a cyan frame, a teal
+    # title bar; again = unchosen). While any pane is chosen the top bar's
+    # DICOM Info / Tag size / Text size / Image opacity act on the chosen
+    # panes only (kept on each as ViewerPane._mdv_disp, ui.pane_disp) and
+    # show the first chosen pane's values; with none chosen they act as
+    # before on every pane — a pane with its own value keeps it.
+    # 「表示リセット」: every pane back to the initial display (own values
+    # and the choice cleared). Session only.
+    def _disp_sel(self) -> list:
+        return [p for p in self._panes
+                if getattr(p, "_disp_sel", False) and not p.isHidden()]
+
+    def _disp_pane_of(self, viewer):
+        if viewer is None:
+            return None
+        for p in self._panes:
+            try:
+                if any(v is viewer for v in p.all_viewers()):
+                    return p
+            except Exception:                            # noqa: BLE001
+                continue
+        return None
+
+    def _disp_info_hidden(self, viewer) -> bool:
+        """Whether *viewer*'s DICOM tags are hidden (its pane's own 「DICOM
+        情報」 when it has one, else the top bar's)."""
+        if getattr(self, "_disp_force_hidden", False):
+            return True
+        p = self._disp_pane_of(viewer)
+        if p is not None and "info" in getattr(p, "_mdv_disp", {}):
+            return not bool(p._mdv_disp["info"])
+        return bool(self._overlay_hidden)
+
+    def _disp_tag_pt_of(self, viewer) -> int:
+        p = self._disp_pane_of(viewer)
+        if p is not None and "tag" in getattr(p, "_mdv_disp", {}):
+            return int(p._mdv_disp["tag"])
+        return int(self._tag_font_pt)
+
+    def _disp_val(self, pane, key):
+        """*pane*'s value of *key* (its own, else the top bar's)."""
+        if key in pane._mdv_disp:
+            return pane._mdv_disp[key]
+        from multi_dicomviewer.ui import image_opacity as _io
+        from multi_dicomviewer.ui import text_scale as _ts
+        return {"info": not self._overlay_hidden,
+                "tag": int(self._tag_font_pt),
+                "text": _ts.pct(), "op": _io.pct()}[key]
+
+    def _disp_push_pane(self, pane, keys, only=None) -> None:
+        """Give *pane*'s viewers (or just *only*) its values of *keys*."""
+        from multi_dicomviewer.ui import image_opacity as _io
+        from multi_dicomviewer.ui import text_scale as _ts
+        for v in list(pane.all_viewers()):
+            if only is not None and v is not only:
+                continue
+            try:
+                if "info" in keys and hasattr(v, "set_tag_keywords"):
+                    v.set_tag_keywords(self._effective_kw(v))
+                    if hasattr(v, "set_overlay_hidden"):
+                        v.set_overlay_hidden(self._disp_info_hidden(v))
+                if "tag" in keys and hasattr(v, "set_overlay_font_pt"):
+                    v.set_overlay_font_pt(self._disp_tag_pt_of(v))
+                if "text" in keys:
+                    own = pane._mdv_disp.get("text")
+                    if hasattr(v, "set_result_font_pct"):
+                        v.set_result_font_pct(
+                            _ts.pct() if own is None else own,
+                            shared=False)
+                if "op" in keys:
+                    own = pane._mdv_disp.get("op")
+                    if hasattr(v, "set_image_opacity_pct"):
+                        v.set_image_opacity_pct(
+                            _io.pct() if own is None else own,
+                            shared=False)
+                if (("text" in keys or "op" in keys)
+                        and not hasattr(v, "set_result_font_pct")):
+                    v.update()                   # QPainter viewers: repaint
+                    for c in v.findChildren(QWidget):
+                        c.update()
+            except Exception:                            # noqa: BLE001
+                traceback.print_exc()
+
+    def _disp_push_info_all(self) -> None:
+        for p in self._panes:
+            self._disp_push_pane(p, ("info",))
+
+    def _disp_set(self, key, value) -> bool:
+        """The chosen panes take *value* for *key*. False = none chosen."""
+        sel = self._disp_sel()
+        if not sel:
+            return False
+        for p in sel:
+            p._mdv_disp[key] = value
+            self._disp_push_pane(p, (key,))
+        return True
+
+    def _disp_select_toggle(self, pane) -> None:
+        pane.set_disp_selected(not pane._disp_sel)
+        self._disp_sync_bar()
+        n = pane.index + 1
+        msg = (t("ペイン {n} を選択しました（上のバーの DICOM情報・タグサイズ・"
+                 "文字サイズ・画像の不透明度は、選んだペインだけに効きます。"
+                 "タイトル帯の Shift+クリックで解除）", n=n)
+               if pane._disp_sel else
+               t("ペイン {n} の選択を解除しました", n=n))
+        self.statusBar().showMessage(msg, 8000)
+
+    def _disp_sync_bar(self) -> None:
+        """The top bar shows the first chosen pane's values (cyan labels)
+        while panes are chosen, else the shared ones."""
+        sel = self._disp_sel()
+        src = sel[0] if sel else None
+        from multi_dicomviewer.ui import image_opacity as _io
+        from multi_dicomviewer.ui import text_scale as _ts
+        vals = ({k: self._disp_val(src, k) for k in ("info", "tag", "text",
+                                                     "op")}
+                if src is not None else
+                {"info": not self._overlay_hidden,
+                 "tag": int(self._tag_font_pt), "text": _ts.pct(),
+                 "op": _io.pct()})
+        for name, key, setter in (
+                ("_tags_btn", "info", "setChecked"),
+                ("_tag_font_slider", "tag", "setValue"),
+                ("_text_size_slider", "text", "setValue"),
+                ("_img_opacity_slider", "op", "setValue")):
+            w = getattr(self, name, None)
+            if w is None:
+                continue
+            w.blockSignals(True)
+            getattr(w, setter)(bool(vals[key]) if key == "info"
+                               else int(vals[key]))
+            w.blockSignals(False)
+        sty = "color:%s;" % ViewerPane._DISP_SEL_COLOR if sel else ""
+        for name in ("_tagsz_lbl", "_textsz_lbl", "_imgop_lbl"):
+            lab = getattr(self, name, None)
+            if lab is not None:
+                lab.setStyleSheet(sty)
+
+    def _disp_tags_btn_toggled(self, show: bool) -> None:
+        if not self._disp_set("info", bool(show)):
+            self._set_overlay_shown(show)
+
+    def _disp_tag_slider_moved(self, pt: int) -> None:
+        if not self._disp_set("tag", int(pt)):
+            self._set_tag_font_pt(pt)
+
+    def _disp_text_slider_moved(self, pct: int) -> None:
+        from multi_dicomviewer.ui import text_scale as _ts
+        if not self._disp_set("text", _ts.clamp(pct)):
+            self.ct_result_font_set(pct)
+
+    def _disp_op_slider_moved(self, pct: int) -> None:
+        from multi_dicomviewer.ui import image_opacity as _io
+        if not self._disp_set("op", _io.clamp(pct)):
+            self.image_opacity_set(pct)
+
+    def _disp_reset(self) -> None:
+        """「表示リセット」: every pane back to the initial display — the
+        own values and the choice cleared, DICOM情報 as the start-up setting
+        (show / hide / as last closed), the default tag size, 文字サイズ
+        100 %, 画像の不透明度 100 %."""
+        for p in self._panes:
+            p._mdv_disp.clear()
+            if p._disp_sel:
+                p.set_disp_selected(False)
+        self._set_overlay_shown(not settings.startup_tags_hidden(
+            bool(self._overlay_hidden)))
+        self._set_tag_font_pt(TAG_FONT_PT_DEFAULT)
+        self._tag_font_timer.stop()
+        self._apply_tag_font_pt()
+        self.ct_result_font_set(100)
+        self.image_opacity_set(100)
+        self._disp_sync_bar()
+        self.statusBar().showMessage(
+            t("表示をリセットしました（全てのペイン）"), 6000)
 
     def _tag_viewers(self) -> list:
         out = []
