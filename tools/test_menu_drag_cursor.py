@@ -103,6 +103,75 @@ check("someone else's override (wait) is left as it was",
 QApplication.restoreOverrideCursor()
 check("(and gone when they restore it)", ov() is None, ov())
 
+# ---- the watch (user 2027-01-02: the arrows found on over the image while
+# editing CPR lines): with no leave / hide arriving, the override still goes
+import time  # noqa: E402
+
+
+def wait(ms):
+    t_end = time.time() + ms / 1000.0
+    while time.time() < t_end:
+        app.processEvents()
+        time.sleep(0.01)
+
+
+move(frame)
+check("(watch) the arrows on, the menu not shown", ov() == SA, ov())
+wait(md.WATCH_MS * 3)
+check("(watch) the menu hidden, no Hide event seen → the arrows off",
+      ov() is None and not f._arrows and not md._ON, (ov(), md._ON))
+
+mn2 = make_draggable(QMenu())
+b1 = mn2.addAction("one")
+mn2.resize(mn2.sizeHint())
+mn2.move(300, 300)
+f2 = mn2._mdv_drag
+f2.eventFilter(mn2, QMouseEvent(
+    QEvent.Type.MouseMove, QPointF(2, 5),
+    QPointF(mn2.mapToGlobal(QPoint(2, 5))), Qt.MouseButton.NoButton,
+    Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier))
+check("(watch) a second menu: the arrows on", ov() == SA, ov())
+from PyQt6 import sip  # noqa: E402
+sip.delete(mn2)                      # deleted with the arrows on
+app.processEvents()
+wait(md.WATCH_MS * 3)
+check("(watch) the menu deleted with the arrows on → off, none left",
+      ov() is None and not md._ON, (ov(), md._ON))
+
+# shown, the cursor off its frame, no move / leave reaching the menu
+# (offscreen only: a real menu is never put on the screen)
+if app.platformName() == "offscreen":
+    mn3 = make_draggable(QMenu())
+    mn3.addAction("one")
+    mn3.resize(mn3.sizeHint())
+    mn3.move(300, 300)
+    mn3.show()
+    app.processEvents()
+    f3 = mn3._mdv_drag
+    f3.eventFilter(mn3, QMouseEvent(
+        QEvent.Type.MouseMove, QPointF(2, 5),
+        QPointF(mn3.mapToGlobal(QPoint(2, 5))), Qt.MouseButton.NoButton,
+        Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier))
+    from PyQt6.QtGui import QCursor  # noqa: E402
+    cp = mn3.mapFromGlobal(QCursor.pos())
+    off_frame = not f3._on_frame(cp)
+    wait(md.WATCH_MS * 3)
+    check("(watch) shown, the cursor off its frame → the arrows off",
+          (ov() is None and not md._ON) if off_frame else True,
+          (ov(), cp, off_frame))
+    f3._off = (0, 0)                     # dragging: kept whatever the cursor
+    f3._arrows = False
+    f3._set_arrows(True)
+    wait(md.WATCH_MS * 3)
+    check("(watch) while dragging: kept", ov() == SA, ov())
+    f3._off = None
+    mn3.hide()
+    app.processEvents()
+    check("(watch) closed (aboutToHide): off", ov() is None and not md._ON,
+          (ov(), md._ON))
+    mn3.deleteLater()
+    app.processEvents()
+
 # ---- macOS (user 2026-12-30): the menu's own cursor, never an override ----
 md.WIDGET_CURSOR = True
 mn = make_draggable(QMenu())

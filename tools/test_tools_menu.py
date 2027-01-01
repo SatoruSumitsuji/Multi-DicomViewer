@@ -71,3 +71,7 @@ if hasattr(i18n, "set_language"):
               t("Calibration…") and t("CoroTree Tab"))
 w.close()
 print("ALL PASS" if not fails else f"{len(fails)} FAIL: {fails}")
+# (a normal interpreter exit with the CoroTree window made sometimes crashed
+# in Qt's teardown — ~3 runs in 10, offscreen — after every check passed)
+sys.stdout.flush()
+os._exit(1 if fails else 0)
