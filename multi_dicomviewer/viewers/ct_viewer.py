@@ -5085,6 +5085,12 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         self._lv_trace_btn.setHelpToolTip(
             t("Trace this pass's border (set the apex with MV+Apex first)"))
         self._lv_trace_btn.clicked.connect(self._lv_start_trace)
+        # Not in use (user 2027-01-01): Draw / ◀ ▶ / SAX do its work, and a
+        # press after a finished plane turned the Epi trace's clicks off (its
+        # Trace ⇄ View toggle stopped the measure tool: no 心基部心筋点 on the
+        # next plane); before one it undid the trace. Hidden, code kept (Draw
+        # still calls _lv_start_trace).
+        self._lv_trace_btn.setVisible(False)
         gt.addWidget(self._lv_trace_btn)
         self._lv_prev_btn = FitButton(t("◀ Prev plane (A)"))
         self._lv_prev_btn.setHelpToolTip(t("Previous long-axis plane"))
@@ -5109,6 +5115,8 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
               "the long axis (◀ ▶ scroll the level)"))
         self._lv_sax_btn.clicked.connect(self._lv_toggle_sax)
         gt.addWidget(self._lv_sax_btn)
+        gt.addSpacing(8)
+        self._lv_transp_slider_build(gt)      # トレース透過度 (user 2027-01-01)
         row1.addWidget(self._lv_grp_trace)
 
         # ================= Blood operation group (row 1) =================
@@ -11771,6 +11779,7 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         or already set; Set axis turns dark-yellow once this pass's axis is set;
         Trace turns red once apex/tracing is armed."""
         self._lv_sax_hint_sync()          # SAX frame (all Epi planes)
+        self._lv_transp_slider_sync()     # トレース透過度 of this pass
         lv = self._lv
         endo_btn, epi_btn = self._lv_endo_btn, self._lv_epi_btn
         setax, trace = self._lv_setaxis_btn, self._lv_trace_btn
@@ -13460,6 +13469,9 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
                 if lv_trace:
                     draft_col = ((211, 47, 47) if self._lv["target"] == "endo"
                                  else (46, 139, 87))
+                    # トレース透過度 (user 2027-01-01): the candidate line too
+                    draft_col = draft_col + (transp_to_alpha(
+                        self._lv_transp_of(self._lv["target"])),)
             if getattr(self, "_lv_valve_redraw", None) is not None:
                 draft_col = _hex_to_rgb(self._LV_VALVE_AUTO_COLOR)  # MV/AoV redraw
             handles += list(d["pts"])
@@ -13479,7 +13491,8 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
             _colored_multi_pd(polylines, outline_colors)
         )
         p.meas_draft_mapper.SetInputData(
-            _colored_dashed_pd(draft_segs, [draft_col] * len(draft_segs))
+            (_colored_dashed_rgba_pd if len(draft_col) == 4
+             else _colored_dashed_pd)(draft_segs, [draft_col] * len(draft_segs))
         )
         p.meas_axis_mapper.SetInputData(
             _colored_dashed_pd(axis_segs, axis_colors)

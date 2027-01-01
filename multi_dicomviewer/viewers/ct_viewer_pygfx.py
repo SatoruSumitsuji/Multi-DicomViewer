@@ -2773,6 +2773,9 @@ class _Overlay(QWidget):
             if lv_trace:
                 col = ((211, 47, 47) if v._lv["target"] == "endo"
                        else (46, 139, 87))
+                # トレース透過度 (user 2027-01-01): the candidate line too
+                col = col + (transp_to_alpha(
+                    v._lv_transp_of(v._lv["target"])),)
                 pts = list(d["pts"])
                 src = _smooth_open(pts) if len(pts) >= 3 else pts
                 pen = QPen(QColor(*col), 2.0)
@@ -15113,6 +15116,9 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         self._lv_apex_btn.clicked.connect(self._lv_confirm_apex_trace)
         self._lv_trace_btn = FitButton(t("Trace"))
         self._lv_trace_btn.clicked.connect(self._lv_start_trace)
+        # Not in use (user 2027-01-01) — as the VTK viewer: hidden, code kept
+        # (a press turned the Epi trace's clicks off / undid the trace).
+        self._lv_trace_btn.setVisible(False)
         gt.addWidget(self._lv_trace_btn)
         self._lv_prev_btn = FitButton(t("◀ Prev plane (A)"))
         self._lv_prev_btn.clicked.connect(lambda: self._lv_step_plane(-1))
@@ -15132,6 +15138,8 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
             "QPushButton:checked{background:#b8860b;color:white;}")
         self._lv_sax_btn.clicked.connect(self._lv_toggle_sax)
         gt.addWidget(self._lv_sax_btn)
+        gt.addSpacing(8)
+        self._lv_transp_slider_build(gt)      # トレース透過度 (user 2027-01-01)
         row1.addWidget(self._lv_grp_trace)
         # ---- Blood GROUP (row 1) — built above ----
         row1.addWidget(_blood_grp)
@@ -18554,6 +18562,7 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         while tracing (apex/contour). LIFO enable: only the last-turned-on of
         {Set axis, Trace, SAX} can be turned off."""
         self._lv_sax_hint_sync()          # SAX frame (all Epi planes)
+        self._lv_transp_slider_sync()     # トレース透過度 of this pass
         lv = self._lv
         endo_btn, epi_btn = self._lv_endo_btn, self._lv_epi_btn
         setax, trace = self._lv_setaxis_btn, self._lv_trace_btn

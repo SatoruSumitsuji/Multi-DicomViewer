@@ -10963,6 +10963,70 @@ class CPRMixin:
                     hit = True
             if hit or (which == "epi" and key == lv.get("pane")):
                 self._redraw_meas(key)
+        self._lv_transp_slider_sync()
+
+    # 「トレース透過度」 (user 2027-01-01): a slider right of SAX for the
+    # transparency of the trace being drawn — the Endo / Epi line (the
+    # candidate line too) and the Epi's HU補正 band — the same value as the
+    # line's right-click Change Transparency, kept on a plane step.
+    def _lv_transp_kind(self):
+        lv = getattr(self, "_lv", None)
+        if lv is None:
+            return None
+        for k in ("target", "pass"):
+            if lv.get(k) in ("endo", "epi"):
+                return lv.get(k)
+        return "epi"
+
+    def _lv_transp_slider_build(self, layout) -> None:
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtWidgets import QLabel, QSlider
+        lab = QLabel(t("トレース透過度"))
+        sl = QSlider(Qt.Orientation.Horizontal)
+        sl.setRange(0, 100)
+        sl.setSingleStep(5)
+        sl.setPageStep(10)
+        sl.setFixedWidth(90)
+        sl.setValue(0)
+        val = QLabel("0 %")
+        val.setMinimumWidth(36)
+        tip = t("描いているトレース（Epi / Endo 線・候補線）と HU補正範囲の"
+                "橙の点線の透過度（線の右クリックの「透明度を変更」と同じ値）")
+        for w in (lab, sl, val):
+            w.setToolTip(tip)
+            layout.addWidget(w)
+        self._lv_transp_lbl, self._lv_transp_sl = lab, sl
+        self._lv_transp_val = val
+        sl.valueChanged.connect(self._lv_transp_slider_moved)
+
+    def _lv_transp_slider_moved(self, v) -> None:
+        v = int(round(int(v) / 5.0)) * 5
+        val = getattr(self, "_lv_transp_val", None)
+        if val is not None:
+            val.setText(f"{v} %")
+        kind = self._lv_transp_kind()
+        if kind is None or v == self._lv_transp_of(kind):
+            return
+        self._lv_transp_set(kind, v)
+        for key in ("A", "B"):                # the candidate line (draft)
+            try:
+                self._redraw_meas(key)
+            except Exception:                            # noqa: BLE001
+                pass
+
+    def _lv_transp_slider_sync(self) -> None:
+        sl = getattr(self, "_lv_transp_sl", None)
+        kind = self._lv_transp_kind()
+        if sl is None or kind is None:
+            return
+        v = self._lv_transp_of(kind)
+        if sl.value() != v:
+            sl.blockSignals(True)
+            sl.setValue(v)
+            sl.blockSignals(False)
+        val = getattr(self, "_lv_transp_val", None)
+        if val is not None:
+            val.setText(f"{v} %")
 
     def _lv_transp_follow(self, m) -> None:
         """Change Transparency on an LV border (right-click) → every line of

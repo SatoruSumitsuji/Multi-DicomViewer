@@ -3,6 +3,10 @@
 Transparency (right-click) also changes the two orange lines of its HU補正
 band — the three change together — a right-click on a band line changes all
 three, and the transparency is kept on a plane step (every plane's Epi line).
+「トレース透過度」 (user 2027-01-01): a slider right of SAX sets the same value
+(the lines, the band, the candidate line being drawn) and follows the menu.
+The 「トレース」 button is hidden (user 2027-01-01: not in use; a press turned
+the Epi trace's clicks off — no 心基部心筋点 on the next plane).
 
 Both CT viewers (VTK; pygfx where installed — the Mac venv); the context menu
 never really opens (QMenu.exec answers the chosen %).
@@ -34,6 +38,7 @@ from multi_dicomviewer.core.dicom_io import LoadedSeries  # noqa: E402
 from multi_dicomviewer.core.lv_measure import LVModel  # noqa: E402
 from multi_dicomviewer.core.study_model import Modality  # noqa: E402
 from multi_dicomviewer.ui.measure_style_menu import transp_to_alpha  # noqa: E402
+from multi_dicomviewer.i18n import t  # noqa: E402
 
 fails = []
 
@@ -182,6 +187,57 @@ def run(cls, tag):
     app.processEvents()
     check(f"{tag}: a right-click away from the lines → not taken, no menu",
           not took and MENU["n"] == 0)
+    # 「トレース透過度」 slider (user 2027-01-01)
+    sl = v._lv_transp_sl
+    lay = v._lv_grp_trace.layout()
+    idx = [lay.indexOf(w) for w in (v._lv_sax_btn, v._lv_transp_lbl, sl,
+                                    v._lv_transp_val)]
+    check(f"{tag}: slider: in the trace group right of SAX (label, slider, %)",
+          idx[0] >= 0 and idx[0] < idx[1] < idx[2] < idx[3]
+          and v._lv_transp_lbl.text() == t("トレース透過度"), idx)
+    check(f"{tag}: the 「トレース」 button is hidden (SAX / the slider not)",
+          v._lv_trace_btn.isHidden() and not v._lv_sax_btn.isHidden()
+          and not sl.isHidden())
+    check(f"{tag}: slider: follows the menu's 20 %",
+          sl.value() == 20 and v._lv_transp_val.text() == "20 %",
+          (sl.value(), v._lv_transp_val.text()))
+    sl.setValue(43)                       # → 45 (steps of 5)
+    app.processEvents()
+    want = round(200 * transp_to_alpha(45) / 255.0)
+    check(f"{tag}: slider 45 % → every Epi line and the band",
+          v._lv_transp_of("epi") == 45
+          and all(x.get("transp") == 45 for x in epi_lines())
+          and v._lv_band_alpha(200) == want
+          and v._lv_transp_val.text() == "45 %",
+          (v._lv_transp_of("epi"), v._lv_band_alpha(200)))
+    v.lv_nav_key("next")
+    app.processEvents()
+    check(f"{tag}: F → kept (line + slider)",
+          cur_line().get("transp") == 45 and sl.value() == 45)
+    # the candidate line being drawn takes it too
+    seen = []
+    if hasattr(v.pane[pane], "meas_draft_mapper"):        # VTK
+        cl = cur_line()
+        p3 = [np.asarray(cl["pts3d"][k], float) for k in (2, 4, 6)]
+        v._draft = {"type": "polyline", "pane": pane,
+                    "pts": [v._world3d_to_out(pane, P) for P in p3],
+                    "pts3d": p3}
+        v._lv["target"] = "epi"
+        v._redraw_meas(pane)
+        app.processEvents()
+        sc = v.pane[pane].meas_draft_mapper.GetInput().GetCellData() \
+            .GetScalars()
+        if sc is not None and sc.GetNumberOfTuples():
+            seen = [sc.GetNumberOfComponents(),
+                    int(sc.GetComponent(0, sc.GetNumberOfComponents() - 1))]
+        v._draft = None
+        check(f"{tag}: the candidate line (draft) drawn at 45 % (RGBA)",
+              seen == [4, transp_to_alpha(45)], seen)
+    else:                                                  # pygfx: source
+        src = open(os.path.join(ROOT, "multi_dicomviewer", "viewers",
+                                "ct_viewer_pygfx.py"), encoding="utf-8").read()
+        check(f"{tag}: the candidate line (draft) pen at the transparency",
+              "v._lv_transp_of(v._lv[\"target\"])" in src)
     v.close()
 
 
