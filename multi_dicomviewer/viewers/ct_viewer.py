@@ -481,6 +481,56 @@ def _rgba(c):
     return (int(c[0]), int(c[1]), int(c[2]), int(c[3]) if len(c) > 3 else 255)
 
 
+def _verts_pd_z(xy, z, colors=None) -> vtkPolyData:
+    """Vertex cells at (x, y, *z*); *colors* = a uint8 RGB(A) per point (cell
+    scalars) or None."""
+    pd = vtkPolyData()
+    vp = vtkPoints()
+    verts = vtkCellArray()
+    rgb = None
+    if colors is not None:
+        rgb = vtkUnsignedCharArray()
+        rgb.SetNumberOfComponents(4)
+        rgb.SetName("Colors")
+    for k, (x, y) in enumerate(xy):
+        vp.InsertNextPoint(float(x), float(y), z)
+        verts.InsertNextCell(1)
+        verts.InsertCellPoint(k)
+        if rgb is not None:
+            rgb.InsertNextTuple4(*_rgba(colors[k]))
+    pd.SetPoints(vp)
+    pd.SetVerts(verts)
+    if rgb is not None and rgb.GetNumberOfTuples():
+        pd.GetCellData().SetScalars(rgb)
+    return pd
+
+
+def _rgb_lines_pd_z(polylines, colors, z) -> vtkPolyData:
+    """_colored_multi_pd at depth *z*."""
+    pd = vtkPolyData()
+    vp = vtkPoints()
+    lines = vtkCellArray()
+    rgb = vtkUnsignedCharArray()
+    rgb.SetNumberOfComponents(4)
+    rgb.SetName("Colors")
+    base = 0
+    for pl, c in zip(polylines, colors):
+        n = len(pl)
+        for q in pl:
+            vp.InsertNextPoint(float(q[0]), float(q[1]), z)
+        if n >= 2:
+            lines.InsertNextCell(n)
+            for k in range(n):
+                lines.InsertCellPoint(base + k)
+            rgb.InsertNextTuple4(*_rgba(c))
+        base += n
+    pd.SetPoints(vp)
+    pd.SetLines(lines)
+    if rgb.GetNumberOfTuples():
+        pd.GetCellData().SetScalars(rgb)
+    return pd
+
+
 def _mask_intersect_bbox(a_comp, a_bbox, b_comp, b_bbox):
     """AND two bbox sub-volume masks, result in *a_bbox*'s frame. Voxels of *a*
     outside *b*'s bbox become False (b is treated as False there)."""
@@ -13229,20 +13279,102 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
                 return True
         return False
 
+    # ---- reused overlay actors (user 2027-01-02: Rotation / Paging lagged
+    # on Windows while CPR points / lines were set — every refresh removed
+    # and rebuilt each point, number and name; a new billboard text actor
+    # builds its text texture again on its first render). The actors now
+    # stay: a billboard keeps its texture while its text and style stay the
+    # same (only moved); the point / line actors get new polydata; spare
+    # ones are hidden, not removed.
+    _BB_POOL_SPARE = 24
+
+    def _bb_pool(self, p, name, specs, visible=True) -> list:
+        """Billboard labels *specs* = [(text, (x, y, z), style)] on pane *p*,
+        style = (rgb 0–1, font px, bold, shadow, display offset | None,
+        centred, opacity) — reusing the pool *name*'s actors. Returns the
+        shown actors."""
+        pools = p.__dict__.setdefault("_bb_pools", {})
+        pool = pools.setdefault(name, [])            # [[actor, key], …]
+        free = {}
+        for i, e in enumerate(pool):
+            free.setdefault(e[1], []).append(i)
+        used, shown = set(), []
+        for text, pos, style in specs:
+            key = (str(text), style)
+            lst = free.get(key)
+            if lst:
+                i = lst.pop(0)
+            else:
+                ta = vtkBillboardTextActor3D()
+                ta.SetInput(str(text))
+                rgb, size, bold, shadow, off, centred, op = style
+                tp = ta.GetTextProperty()
+                tp.SetColor(*rgb)
+                tp.SetFontSize(int(size))
+                tp.SetBold(bool(bold))
+                tp.SetShadow(bool(shadow))
+                tp.SetOpacity(float(op))
+                if off is not None:
+                    ta.SetDisplayOffset(*off)
+                if centred:
+                    tp.SetJustificationToCentered()
+                    tp.SetVerticalJustificationToCentered()
+                p.ren.AddActor(ta)
+                pool.append([ta, key])
+                i = len(pool) - 1
+            a = pool[i][0]
+            a.SetPosition(float(pos[0]), float(pos[1]), float(pos[2]))
+            if bool(a.GetVisibility()) != bool(visible):
+                a.SetVisibility(bool(visible))
+            used.add(i)
+            shown.append(a)
+        keep = []
+        spare = 0
+        for i, e in enumerate(pool):
+            if i in used:
+                keep.append(e)
+                continue
+            if spare < self._BB_POOL_SPARE:
+                spare += 1
+                if e[0].GetVisibility():
+                    e[0].SetVisibility(False)
+                keep.append(e)
+            else:
+                p.ren.RemoveActor(e[0])
+        pool[:] = keep
+        return shown
+
+    def _ov_actor(self, p, name, scalars=False):
+        """A kept overlay actor *name* of pane *p* (created once; its mapper
+        direct-colours cell scalars when *scalars*)."""
+        ov = p.__dict__.setdefault("_ov_actors", {})
+        a = ov.get(name)
+        if a is None:
+            mp = vtkPolyDataMapper()
+            mp.SetInputData(vtkPolyData())
+            if scalars:
+                mp.ScalarVisibilityOn()
+                mp.SetScalarModeToUseCellData()
+                mp.SetColorModeToDirectScalars()
+            a = vtkActor()
+            a.SetMapper(mp)
+            a.GetProperty().SetLighting(False)
+            a.SetVisibility(False)
+            p.ren.AddActor(a)
+            ov[name] = a
+        return a
+
+    def _ov_hide(self, p, prefix) -> None:
+        for n, a in (p.__dict__.get("_ov_actors") or {}).items():
+            if n.startswith(prefix) and a.GetVisibility():
+                a.SetVisibility(False)
+
     def _rebuild_labels(self, p, labels):
-        for a in getattr(p, "meas_labels", []):
-            p.ren.RemoveActor(a)
-        p.meas_labels = []
-        for text, (x, y) in labels:
-            ta = vtkBillboardTextActor3D()
-            ta.SetInput(text)
-            ta.SetPosition(float(x), float(y), 0.8)
-            ta.GetTextProperty().SetColor(1.0, 0.85, 0.0)
-            ta.GetTextProperty().SetFontSize(self._rfs(16))
-            ta.GetTextProperty().SetBold(True)
-            ta.SetVisibility(not self._pane_is_vr(p))   # 2-D labels: not on VR
-            p.ren.AddActor(ta)
-            p.meas_labels.append(ta)
+        style = ((1.0, 0.85, 0.0), self._rfs(16), True, False, None, False,
+                 1.0)
+        p.meas_labels = self._bb_pool(
+            p, "meas", [(text, (x, y, 0.8), style) for text, (x, y) in labels],
+            visible=not self._pane_is_vr(p))      # 2-D labels: not on VR
 
     def _redraw_geom(self, key):
         if self._band_resume_watch():    # トレース再開's band (12-16)
@@ -13802,22 +13934,17 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         self._rebuild_coro_labels(p, labels)
 
     def _rebuild_coro_labels(self, p, labels):
-        for a in getattr(p, "coro_labels", []):
-            p.ren.RemoveActor(a)
-        p.coro_labels = []
+        specs = []
         for text, (x, y), rgb, sel in labels:
             if not text:
                 continue
-            ta = vtkBillboardTextActor3D()
-            ta.SetInput(text)
-            ta.SetPosition(float(x), float(y), 0.7)
-            ta.GetTextProperty().SetColor(
-                rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0)
-            ta.GetTextProperty().SetFontSize(self._rfs(18 if sel else 14))
-            ta.GetTextProperty().SetBold(True)
-            ta.SetVisibility(not self._pane_is_vr(p))   # 2-D labels: not on VR
-            p.ren.AddActor(ta)
-            p.coro_labels.append(ta)
+            style = ((rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0),
+                     self._rfs(18 if sel else 14), True, False, None, False,
+                     1.0)
+            specs.append((text, (x, y, 0.7), style))
+        p.coro_labels = self._bb_pool(
+            p, "coro", specs,
+            visible=not self._pane_is_vr(p))      # 2-D labels: not on VR
 
     def _coronary_pick(self, which, sx, sy, tol=6.0):
         """vid of the coronary-overlay vessel whose reprojected centreline is
@@ -24294,51 +24421,40 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
             pts = self._coro_lm_mark_pts(key)
             if not old and not pts:
                 continue
-            for a in old:
-                p.ren.RemoveActor(a)
-            p.lm_marks = []
+            # kept actors (user 2027-01-02: rebuilt on every refresh)
             dpr = (float(p.canvas.devicePixelRatioF())
                    if hasattr(p, "canvas") else 1.0)
+            dots = [(x, y, rgb) for kind, _i, _l, rgb, (x, y) in pts
+                    if kind != "Graft"]
+            shown = []
+            rim = self._ov_actor(p, "lm_rim")
+            fill = self._ov_actor(p, "lm_fill", scalars=True)
+            if dots:
+                xy = [(x, y) for x, y, _c in dots]
+                rim.GetMapper().SetInputData(_verts_pd_z(xy, 0.83))
+                fill.GetMapper().SetInputData(_verts_pd_z(
+                    xy, 0.84, [c for _x, _y, c in dots]))
+                for a, size in ((rim, 13.0), (fill, 9.0)):
+                    pr = a.GetProperty()
+                    pr.SetPointSize(size * dpr)
+                    if hasattr(pr, "SetRenderPointsAsSpheres"):
+                        pr.SetRenderPointsAsSpheres(True)
+                    a.SetVisibility(True)
+                    shown.append(a)
+                rim.GetProperty().SetColor(0.0, 0.0, 0.0)
+            else:
+                rim.SetVisibility(False)
+                fill.SetVisibility(False)
+            specs = []
             for kind, _i, label, rgb, (x, y) in pts:
                 col = tuple(c / 255.0 for c in rgb)
-                if kind != "Graft":
-                    for z, size, cc in ((0.83, 13.0, (0.0, 0.0, 0.0)),
-                                        (0.84, 9.0, col)):
-                        pd = vtkPolyData()
-                        vp = vtkPoints()
-                        verts = vtkCellArray()
-                        vp.InsertNextPoint(float(x), float(y), z)
-                        verts.InsertNextCell(1)
-                        verts.InsertCellPoint(0)
-                        pd.SetPoints(vp)
-                        pd.SetVerts(verts)
-                        mp = vtkPolyDataMapper()
-                        mp.SetInputData(pd)
-                        a = vtkActor()
-                        a.SetMapper(mp)
-                        pr = a.GetProperty()
-                        pr.SetColor(*cc)
-                        pr.SetPointSize(size * dpr)
-                        pr.SetLighting(False)
-                        if hasattr(pr, "SetRenderPointsAsSpheres"):
-                            pr.SetRenderPointsAsSpheres(True)
-                        p.ren.AddActor(a)
-                        p.lm_marks.append(a)
                 text, off, size = (("X", (0, 0), 22) if kind == "Graft"
                                    else (label, (22, 12), 13))
-                ta = vtkBillboardTextActor3D()
-                ta.SetInput(text)
-                ta.SetPosition(float(x), float(y), 0.85)
-                ta.SetDisplayOffset(*off)
-                tp = ta.GetTextProperty()
-                tp.SetColor(*col)
-                tp.SetBold(True)
-                tp.SetShadow(True)
-                tp.SetFontSize(self._rfs(size))
-                tp.SetJustificationToCentered()
-                tp.SetVerticalJustificationToCentered()
-                p.ren.AddActor(ta)
-                p.lm_marks.append(ta)
+                specs.append((text, (x, y, 0.85),
+                              (col, self._rfs(size), True, True, off, True,
+                               1.0)))
+            shown += self._bb_pool(p, "lm", specs)
+            p.lm_marks = shown
             if render:
                 p.render()
 
@@ -24347,6 +24463,7 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         the order they were set, projected onto the MPR panes."""
         r, g, b = (x / 255.0 for x in self._seed_rgb())   # its group's
         op = self._cpr_trace_alpha() / 255.0     # トレース透過度 (2027-01-02)
+        a8 = int(round(op * 255))
         for key in ("A", "B"):
             p = self.pane[key]
             old = getattr(p, "seed_marks", None) or []
@@ -24354,79 +24471,50 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
             bands = self._seed_band_lines(key)   # series + band (12-16)
             if not old and not pts and not bands:
                 continue
-            for a in old:
-                p.ren.RemoveActor(a)
-            p.seed_marks = []
-            if bands:
-                dpr = (float(p.canvas.devicePixelRatioF())
-                       if hasattr(p, "canvas") else 1.0)
-                for rgb, wd, xy in bands:
-                    pd = vtkPolyData()
-                    vp = vtkPoints()
-                    ln = vtkCellArray()
-                    ln.InsertNextCell(len(xy))
-                    for k, (x, y) in enumerate(xy):
-                        vp.InsertNextPoint(float(x), float(y), 0.82)
-                        ln.InsertCellPoint(k)
-                    pd.SetPoints(vp)
-                    pd.SetLines(ln)
-                    mp = vtkPolyDataMapper()
-                    mp.SetInputData(pd)
-                    a = vtkActor()
-                    a.SetMapper(mp)
-                    pr = a.GetProperty()
-                    pr.SetColor(*(c / 255.0 for c in rgb))
-                    pr.SetLineWidth(float(wd) * dpr)
-                    pr.SetLighting(False)
-                    pr.SetOpacity(op)
-                    p.ren.AddActor(a)
-                    p.seed_marks.append(a)
-            if pts:
-                # the dots: real point sprites (the "●" glyph is missing in
-                # VTK's font — only the numbers showed, user 2026-12-11), a
-                # black rim under the orange
-                dpr = (float(p.canvas.devicePixelRatioF())
-                       if hasattr(p, "canvas") else 1.0)
-                for z, size, col in ((0.83, 15.0, (0.0, 0.0, 0.0)),
-                                     (0.84, 11.0, (r, g, b))):
-                    pd = vtkPolyData()
-                    vp = vtkPoints()
-                    verts = vtkCellArray()
-                    for k, (_n, (x, y)) in enumerate(pts):
-                        vp.InsertNextPoint(float(x), float(y), z)
-                        verts.InsertNextCell(1)
-                        verts.InsertCellPoint(k)
-                    pd.SetPoints(vp)
-                    pd.SetVerts(verts)
-                    mp = vtkPolyDataMapper()
-                    mp.SetInputData(pd)
-                    a = vtkActor()
-                    a.SetMapper(mp)
-                    pr = a.GetProperty()
-                    pr.SetColor(*col)
-                    pr.SetPointSize(size * dpr)
-                    pr.SetLighting(False)
-                    pr.SetOpacity(op)
-                    if hasattr(pr, "SetRenderPointsAsSpheres"):
-                        pr.SetRenderPointsAsSpheres(True)
-                    p.ren.AddActor(a)
-                    p.seed_marks.append(a)
-            for n, (x, y) in pts:
-                for text, off, size in ((str(n), (12, 10), 14),):
-                    ta = vtkBillboardTextActor3D()
-                    ta.SetInput(text)
-                    ta.SetPosition(float(x), float(y), 0.85)
-                    ta.SetDisplayOffset(*off)
-                    tp = ta.GetTextProperty()
-                    tp.SetColor(r, g, b)
-                    tp.SetOpacity(op)
-                    tp.SetBold(True)
-                    tp.SetShadow(True)
-                    tp.SetFontSize(self._rfs(size))
-                    tp.SetJustificationToCentered()
-                    tp.SetVerticalJustificationToCentered()
-                    p.ren.AddActor(ta)
-                    p.seed_marks.append(ta)
+            # kept actors (user 2027-01-02: every refresh rebuilt each
+            # point, line and number — Rotation / Paging lagged)
+            dpr = (float(p.canvas.devicePixelRatioF())
+                   if hasattr(p, "canvas") else 1.0)
+            shown = []
+            by_w = {}
+            for rgb, wd, xy in bands:
+                by_w.setdefault(round(float(wd), 2), []).append((rgb, xy))
+            self._ov_hide(p, "seed_ln_")
+            for wd, grp in by_w.items():
+                a = self._ov_actor(p, f"seed_ln_{wd}", scalars=True)
+                a.GetMapper().SetInputData(_rgb_lines_pd_z(
+                    [xy for _c, xy in grp],
+                    [tuple(c[:3]) + (a8,) for c, _xy in grp], 0.82))
+                pr = a.GetProperty()
+                pr.SetLineWidth(float(wd) * dpr)
+                pr.SetOpacity(op)
+                a.SetVisibility(True)
+                shown.append(a)
+            # the dots: real point sprites (the "●" glyph is missing in VTK's
+            # font — only the numbers showed, user 2026-12-11), a black rim
+            # under the group's colour
+            xy = [q for _n, q in pts]
+            for name, z, size, col in (("seed_rim", 0.83, 15.0, (0.0, 0.0, 0.0)),
+                                       ("seed_dot", 0.84, 11.0, (r, g, b))):
+                a = self._ov_actor(p, name)
+                if not xy:
+                    a.SetVisibility(False)
+                    continue
+                a.GetMapper().SetInputData(_verts_pd_z(xy, z))
+                pr = a.GetProperty()
+                pr.SetColor(*col)
+                pr.SetPointSize(size * dpr)
+                pr.SetOpacity(op)
+                if hasattr(pr, "SetRenderPointsAsSpheres"):
+                    pr.SetRenderPointsAsSpheres(True)
+                a.SetVisibility(True)
+                shown.append(a)
+            style = ((r, g, b), self._rfs(14), True, True, (12, 10), True,
+                     round(op, 3))
+            shown += self._bb_pool(
+                p, "seed", [(str(n), (x, y, 0.85), style)
+                            for n, (x, y) in pts])
+            p.seed_marks = shown
             if render:
                 p.render()
 
