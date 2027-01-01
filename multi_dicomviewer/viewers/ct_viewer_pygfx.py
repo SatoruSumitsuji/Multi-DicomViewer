@@ -1426,6 +1426,16 @@ class _Overlay(QWidget):
         bands = v._seed_band_lines(key)          # series + band (12-16)
         if not pts and not bands:
             return
+        p.save()
+        try:
+            # トレース透過度 (user 2027-01-02)
+            p.setOpacity(v._cpr_trace_alpha() / 255.0)
+            self._paint_coro_seeds_at(p, key, pts, bands)
+        finally:
+            p.restore()
+
+    def _paint_coro_seeds_at(self, p, key, pts, bands) -> None:
+        v = self._v
         for rgb, wd, xy in bands:
             path = QPainterPath()
             for k, (x, y) in enumerate(xy):
@@ -2790,10 +2800,16 @@ class _Overlay(QWidget):
             else:
                 # Yellow DASHED preview of the draft-in-progress (magenta,
                 # thicker, while the MV / AoV outline is redrawn).
+                # CoronaryTreeモード: ManualTrack / 端点の追加's line and its
+                # points at the CPR トレース透過度 (user 2027-01-02)
+                _da = (v._cpr_trace_alpha()
+                       if (d["type"] == "polyline"
+                           and getattr(v, "_coronary_mode", False)) else 255)
                 if getattr(v, "_lv_valve_redraw", None) is not None:
                     pen = QPen(QColor(v._LV_VALVE_AUTO_COLOR), 2.0)
+                    _da = 255
                 else:
-                    pen = QPen(QColor(244, 208, 63), 1.2)
+                    pen = QPen(QColor(244, 208, 63, _da), 1.2)
                 pen.setStyle(Qt.PenStyle.DashLine)
                 p.setPen(pen)
                 p.setBrush(Qt.BrushStyle.NoBrush)
@@ -2819,7 +2835,7 @@ class _Overlay(QWidget):
                         preview.append(hover)
                     if len(preview) >= 2:
                         p.drawPolyline(poly(preview))
-                dots(list(d["pts"]), QColor(255, 217, 0), 4.0)
+                dots(list(d["pts"]), QColor(255, 217, 0, _da), 4.0)
 
         # per-measure result strings, top-right, confined to the right 40% and
         # word-wrapped so growing the font can't make them overlap the tags.
@@ -22435,6 +22451,9 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         fl = self._cpr_lbl.font(); fl.setBold(True); self._cpr_lbl.setFont(fl)
         self._cpr_slide_row.addWidget(self._cpr_lbl)
         row.addWidget(self._cpr_scrub, 1)
+        # トレース透過度 (user 2027-01-02): at the right end of the row
+        row.addSpacing(8)
+        self._cpr_transp_slider_build(row)
         self._cpr_scrub_widgets = (self._cpr_cap, self._cpr_rev_btn,
                                    self._cpr_first_ctrl_btn,
                                    self._cpr_prev_ctrl_btn,

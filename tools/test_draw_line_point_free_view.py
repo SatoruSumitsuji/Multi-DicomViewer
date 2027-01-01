@@ -242,9 +242,10 @@ check("… while one image only would have had one",
       dl.series_has_gap(v._vol, vd, pts, v._seed_ser_plane(sid),
                         v._seed_ctrl_mm()))
 bl = v._seed_band_lines("B")
-check("being set: the band drawn on its pane (solid + edges) though paged",
+check("being set: the spline drawn solid on its pane though paged "
+      "(no band edges, user 2027-01-02)",
       any(abs(wd - 2.0) < 1e-6 for _c, wd, _xy in bl)
-      and sum(1 for _c, wd, _xy in bl if abs(wd - 1.2) < 1e-6) >= 2,
+      and not any(abs(wd - 1.2) < 1e-6 for _c, wd, _xy in bl),
       sorted({round(wd, 1) for _c, wd, _xy in bl}))
 fr = v._seed_series_for_run()
 check("the run gets each point's image",

@@ -149,9 +149,8 @@ check("a Shift-click on the OTHER pane is refused (one pane)",
       len(v._seed_pts_get()) == 3)
 bl = v._seed_band_lines("B")
 widths = sorted({round(w, 1) for _c, w, _xy in bl})
-check("pane B draws the spline (solid) and the band edges (dashed)",
-      2.0 in widths and 1.2 in widths
-      and sum(1 for _c, w, _xy in bl if w == 1.2) >= 4, widths)
+check("pane B draws the spline (solid) only — no band edges "
+      "(user 2027-01-02)", widths == [2.0] and len(bl) == 1, widths)
 # the band: 5 mm wide around the spline
 b = v._seed_band_spline(sid)
 check("band edges 2.5 mm each side",

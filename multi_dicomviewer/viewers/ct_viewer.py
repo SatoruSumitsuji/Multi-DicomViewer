@@ -2918,6 +2918,18 @@ class _Pane:
         if hasattr(mp.GetProperty(), "SetRenderPointsAsSpheres"):
             mp.GetProperty().SetRenderPointsAsSpheres(True)
         self.ren.AddActor(mp)
+        # The draft's points (CoronaryTreeモード: at the CPR トレース透過度,
+        # user 2027-01-02) — the same yellow dots, their own actor.
+        self.meas_draft_pts_mapper = vtkPolyDataMapper()
+        self.meas_draft_pts_mapper.SetInputData(vtkPolyData())
+        mdp = vtkActor()
+        mdp.SetMapper(self.meas_draft_pts_mapper)
+        mdp.GetProperty().SetColor(1.0, 0.85, 0.0)
+        mdp.GetProperty().SetPointSize(_MEAS_PT_PX)
+        if hasattr(mdp.GetProperty(), "SetRenderPointsAsSpheres"):
+            mdp.GetProperty().SetRenderPointsAsSpheres(True)
+        self.ren.AddActor(mdp)
+        self.meas_draft_pts_actor = mdp
         # Same dots but the ONE point under an active drag is green,
         # slightly larger, so the user sees which handle they're editing.
         self.meas_pts_edit_mapper = vtkPolyDataMapper()
@@ -4757,6 +4769,9 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         fl = self._cpr_lbl.font(); fl.setBold(True); self._cpr_lbl.setFont(fl)
         self._cpr_slide_row.addWidget(self._cpr_lbl)
         row.addWidget(self._cpr_scrub, 1)
+        # トレース透過度 (user 2027-01-02): at the right end of the row
+        row.addSpacing(8)
+        self._cpr_transp_slider_build(row)
         self._cpr_scrub_widgets = (self._cpr_cap, self._cpr_rev_btn,
                                    self._cpr_first_ctrl_btn,
                                    self._cpr_prev_ctrl_btn,
@@ -13447,6 +13462,8 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         # through the outline path above.
         draft_segs: list = []
         draft_col = _hex_to_rgb(None)
+        draft_pts: list = []
+        draft_op = 1.0
         d = self._draft
         if d and d["pane"] == key and d["pts"]:
             if d["type"] == "ellipse" and len(d["pts"]) >= 2:
@@ -13474,7 +13491,13 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
                         self._lv_transp_of(self._lv["target"])),)
             if getattr(self, "_lv_valve_redraw", None) is not None:
                 draft_col = _hex_to_rgb(self._LV_VALVE_AUTO_COLOR)  # MV/AoV redraw
-            handles += list(d["pts"])
+            elif (len(draft_col) == 3 and d["type"] == "polyline"
+                  and getattr(self, "_coronary_mode", False)):
+                # CPR トレース透過度 (user 2027-01-02): ManualTrack / 端点の
+                # 追加's line and its points
+                draft_col = draft_col + (self._cpr_trace_alpha(),)
+                draft_op = self._cpr_trace_alpha() / 255.0
+            draft_pts = list(d["pts"])
         # LV Epi trace: the HU補正 band (± Settings → LV Epi HU補正範囲) around
         # the Epi spline, orange 点線 — how far Epi HU補正 can move it.
         for _bc in self._lv_epi_band_2d(key):
@@ -13519,6 +13542,9 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
                     self._world3d_to_out(key, np.asarray(_p3[_k], float)))
         p.meas_ca_pts_mapper.SetInputData(_points_pd(ca_pts))
         p.meas_pts_mapper.SetInputData(_points_pd(handles))
+        if hasattr(p, "meas_draft_pts_mapper"):
+            p.meas_draft_pts_mapper.SetInputData(_points_pd(draft_pts))
+            p.meas_draft_pts_actor.GetProperty().SetOpacity(draft_op)
         p.meas_pts_edit_mapper.SetInputData(_points_pd(edit_pts))
         # Off-plane pseudo-centres → hollow 50% yellow rings (中抜き). Ring
         # radius tracks the pane's parallel scale so the on-screen size stays
@@ -24320,6 +24346,7 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         """Draw Point's points (user 2026-12-11) as orange dots numbered in
         the order they were set, projected onto the MPR panes."""
         r, g, b = (x / 255.0 for x in self._seed_rgb())   # its group's
+        op = self._cpr_trace_alpha() / 255.0     # トレース透過度 (2027-01-02)
         for key in ("A", "B"):
             p = self.pane[key]
             old = getattr(p, "seed_marks", None) or []
@@ -24351,6 +24378,7 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
                     pr.SetColor(*(c / 255.0 for c in rgb))
                     pr.SetLineWidth(float(wd) * dpr)
                     pr.SetLighting(False)
+                    pr.SetOpacity(op)
                     p.ren.AddActor(a)
                     p.seed_marks.append(a)
             if pts:
@@ -24378,6 +24406,7 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
                     pr.SetColor(*col)
                     pr.SetPointSize(size * dpr)
                     pr.SetLighting(False)
+                    pr.SetOpacity(op)
                     if hasattr(pr, "SetRenderPointsAsSpheres"):
                         pr.SetRenderPointsAsSpheres(True)
                     p.ren.AddActor(a)
@@ -24390,6 +24419,7 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
                     ta.SetDisplayOffset(*off)
                     tp = ta.GetTextProperty()
                     tp.SetColor(r, g, b)
+                    tp.SetOpacity(op)
                     tp.SetBold(True)
                     tp.SetShadow(True)
                     tp.SetFontSize(self._rfs(size))

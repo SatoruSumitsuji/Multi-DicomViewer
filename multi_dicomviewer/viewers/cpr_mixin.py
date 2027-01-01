@@ -9175,13 +9175,14 @@ class CPRMixin:
             "上をクリックして点を置きます。1点だけのクリックは、その点から内腔"
             "中心線を両方向に延ばします。Shift+クリックで「一連の点」を始め、"
             "続けてクリックして右クリックで確定します。点を通る"
-            "曲線と幅 5 mm の帯が表示されます。点の間で Paging・Rotation・"
+            "曲線が実線で表示されます（幅 5 mm の帯は表示しませんが、計算は"
+            "その帯の中で行います）。点の間で Paging・Rotation・"
             "Spin・Thick も使えます（各点は置いたときの画像を覚え、点の間の帯は"
             "その画像から次の点の画像へ少しずつ移ります）。一連の点の間は 3 mm "
             "ごとに帯の中の内腔中心"
             "点が置かれ、両端から外側へ Auto-Track で延ばします。帯の中に内腔が"
             "ない所はギャップ点になります。一連の点は、置いた側の画面で"
-            "動かしたり、帯の右クリックで「点を追加」したりできます。"
+            "動かしたり、線の右クリックで「点を追加」したりできます。"
             "Center Correction がオンなら、置いた点は内腔の中心へ寄せます。"
             "始める前に LMend を設定（または No-LM）します。右クリックで"
             "グループ変更・削除、Ctrl+Z で取り消し。置き終わったらもう一度"
@@ -10232,8 +10233,10 @@ class CPRMixin:
     def _seed_band_lines(self, key) -> list:
         """What pane *key* draws of the series (user 2026-12-16):
         [(rgb, width px, [(x, y) …])] in its output-plane coords — on the
-        series' own image the spline (solid) and the band's edges
-        (dashed); elsewhere the spline dotted. Only the chosen group's."""
+        series' own image the spline through its points (solid); elsewhere
+        the spline dotted. Only the chosen group's. The 5 mm band's edges
+        are not drawn (user 2027-01-02: in the way of the points of another
+        branch) — the band itself is unchanged (the run, 「点を追加」)."""
         if getattr(self, "_seed_state", None) is None \
                 or not self._seed_pane_ok(key):
             return [o for o in self._band_resume_lines(key)
@@ -10262,15 +10265,12 @@ class CPRMixin:
             b = self._seed_band_spline(sid)
             if b is None:
                 continue
-            P, L, R = b
+            P = b[0]
             m = self._seed_series_meta().get(sid) or {}
             if m.get("which") == key and (
                     sid == getattr(self, "_seed_ser_open", None)
                     or self._seed_ser_on_view(sid)):
                 out.append((rgb, 2.0, proj(P)))
-                for E in (L, R):
-                    for d in self._seed_dash(E, *self._SEED_BAND_DASH):
-                        out.append((rgb, 1.2, proj(d)))
             else:
                 for d in self._seed_dash(P, *self._SEED_BAND_DOT):
                     out.append((dim, 1.5, proj(d)))
@@ -10938,6 +10938,46 @@ class CPRMixin:
                 bd, bi = dd, i
         return bi if bd <= 90.0 / max(1, self._lv["model"].n_planes) else -1
 
+    # ---- CPR トレース透過度 (user 2027-01-02) ------------------------------
+    # One transparency for what is drawn while a CPR line is being set: the
+    # AutoTrack points (dots + numbers), a Shift series' spline (dotted off
+    # its image), 端点の追加's band, and the line ManualTrack /
+    # 端点の追加 draws (the draft, its points too). A slider at the right end
+    # of the CPR row; kept for the session. Saved CPR lines keep their own
+    # (right-click 透明度を変更).
+    def _cpr_trace_transp(self) -> int:
+        return int(getattr(self, "_cpr_transp", 0) or 0)
+
+    def _cpr_trace_alpha(self) -> int:
+        """0–255 alpha of the CPR trace being set (255 = opaque)."""
+        from multi_dicomviewer.ui.measure_style_menu import transp_to_alpha
+        return transp_to_alpha(self._cpr_trace_transp())
+
+    def _cpr_transp_slider_build(self, layout) -> None:
+        tip = t("CPR 線を設定中の点（AutoTrack の番号付きの点）、Shift+"
+                "クリックの一連の点の線、ManualTrack・端点の追加で描いて"
+                "いる線と点の透過度（保存した CPR 線は線の右クリックの"
+                "「透明度を変更」）")
+        lab, sl, val = self._transp_slider_make(
+            layout, tip, self._cpr_transp_slider_moved)
+        self._cpr_transp_lbl, self._cpr_transp_sl = lab, sl
+        self._cpr_transp_val = val
+
+    def _cpr_transp_slider_moved(self, v) -> None:
+        v = int(round(int(v) / 5.0)) * 5
+        val = getattr(self, "_cpr_transp_val", None)
+        if val is not None:
+            val.setText(f"{v} %")
+        if v == self._cpr_trace_transp():
+            return
+        self._cpr_transp = v
+        self._seed_redraw()                   # the AutoTrack points / bands
+        for key in ("A", "B"):                # the ManualTrack line (draft)
+            try:
+                self._redraw_meas(key)
+            except Exception:                            # noqa: BLE001
+                pass
+
     # ---- LV border transparency (user 2026-12-24) ------------------------
     # Endo / Epi: ONE transparency per border kind for every plane's line —
     # kept on a plane step (the LV measures are rebuilt from the model there)
@@ -10978,7 +11018,10 @@ class CPRMixin:
                 return lv.get(k)
         return "epi"
 
-    def _lv_transp_slider_build(self, layout) -> None:
+    @staticmethod
+    def _transp_slider_make(layout, tip, slot):
+        """「トレース透過度」 label + 0–100 % slider (steps of 5) + its value
+        into *layout* → (label, slider, value label)."""
         from PyQt6.QtCore import Qt
         from PyQt6.QtWidgets import QLabel, QSlider
         lab = QLabel(t("トレース透過度"))
@@ -10990,14 +11033,19 @@ class CPRMixin:
         sl.setValue(0)
         val = QLabel("0 %")
         val.setMinimumWidth(36)
-        tip = t("描いているトレース（Epi / Endo 線・候補線）と HU補正範囲の"
-                "橙の点線の透過度（線の右クリックの「透明度を変更」と同じ値）")
         for w in (lab, sl, val):
             w.setToolTip(tip)
             layout.addWidget(w)
+        sl.valueChanged.connect(slot)
+        return lab, sl, val
+
+    def _lv_transp_slider_build(self, layout) -> None:
+        tip = t("描いているトレース（Epi / Endo 線・候補線）と HU補正範囲の"
+                "橙の点線の透過度（線の右クリックの「透明度を変更」と同じ値）")
+        lab, sl, val = self._transp_slider_make(
+            layout, tip, self._lv_transp_slider_moved)
         self._lv_transp_lbl, self._lv_transp_sl = lab, sl
         self._lv_transp_val = val
-        sl.valueChanged.connect(self._lv_transp_slider_moved)
 
     def _lv_transp_slider_moved(self, v) -> None:
         v = int(round(int(v) / 5.0)) * 5
