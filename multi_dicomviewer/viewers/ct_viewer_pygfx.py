@@ -1689,11 +1689,10 @@ class _Overlay(QWidget):
         if not spec:
             return
         _pu, _pv, _pn = v._axes_for(key)
-        _po = v._pc[key]
-
-        def S(out):
-            sx, sy = v._world_to_screen(key, out[0], out[1])
-            return QPointF(sx, sy)
+        _pu = np.asarray(_pu, float)
+        _pv = np.asarray(_pv, float)
+        _pn = np.asarray(_pn, float)
+        _po = np.asarray(v._pc[key], float)
 
         # The list-selected vessel is painted LAST (on top of the others).
         for ves in sorted(spec, key=lambda s: bool(s.get("selected"))):
@@ -1717,23 +1716,41 @@ class _Overlay(QWidget):
             width = 2.2 * 1.5 if sel else 2.2
             if sel:
                 rgb = _CORO_SEL_RGB
-            out = [v._world3d_to_out(key, np.asarray(P, float)) for P in pts3d]
-            off = [abs(float(np.dot(np.asarray(P, float) - _po, _pn))) > 1.0
-                   for P in pts3d]
-            for i in range(len(out) - 1):
-                o0, o1 = off[i], off[i + 1]
-                if o0 and o1:                     # both off-plane → dotted, faint
-                    pen = QPen(QColor(rgb[0], rgb[1], rgb[2], a_half), width)
-                    pen.setStyle(Qt.PenStyle.DotLine)
-                else:
-                    seg_a = a_full if not (o0 or o1) else a_half
-                    pen = QPen(QColor(rgb[0], rgb[1], rgb[2], seg_a), width)
+            # One numpy pass for the whole centreline (Rotation / Paging
+            # repaint this every step — a point-by-point projection + a pen
+            # per segment took ~200 ms for 30 lines, user 2027-01-02): the
+            # same projection; runs of one style (on-plane solid / half-off
+            # faint / off-plane dotted) drawn as one polyline each.
+            try:
+                P3 = np.asarray(pts3d, float).reshape(-1, 3)
+            except (TypeError, ValueError):
+                continue
+            dP = P3 - _po
+            sx, sy = v._world_to_screen_arr(key, dP @ _pu, dP @ _pv)
+            off = np.abs(dP @ _pn) > 1.0
+            # per segment: 0 = on-plane, 1 = one end off, 2 = both off
+            sty = off[:-1].astype(np.int8) + off[1:].astype(np.int8)
+            cut = np.flatnonzero(np.diff(sty)) + 1
+            starts = np.concatenate(([0], cut))
+            ends = np.concatenate((cut, [len(sty)]))
+            pens = {}
+            for s0, s1 in zip(starts.tolist(), ends.tolist()):
+                k = int(sty[s0])
+                pen = pens.get(k)
+                if pen is None:
+                    pen = QPen(QColor(rgb[0], rgb[1], rgb[2],
+                                      a_full if k == 0 else a_half), width)
+                    if k == 2:                    # both off-plane → dotted
+                        pen.setStyle(Qt.PenStyle.DotLine)
+                    pens[k] = pen
                 p.setPen(pen)
-                p.drawLine(S(out[i]), S(out[i + 1]))
+                p.drawPolyline(QPolygonF([
+                    QPointF(x, y) for x, y in zip(sx[s0:s1 + 1].tolist(),
+                                                  sy[s0:s1 + 1].tolist())]))
             # Name label at the proximal end (off by default — see _coro_names).
             name = ves.get("name", "")
             if name and ves.get("vid") in v._coro_names:
-                lx, ly = v._world_to_screen(key, out[0][0], out[0][1])
+                lx, ly = float(sx[0]), float(sy[0])
                 _draw_outlined_text(
                     p, QRectF(lx + 6, ly - 16, 160, 18),
                     int(Qt.AlignmentFlag.AlignLeft)
@@ -8488,6 +8505,22 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         dxo, dyo = wx - px, wy - py
         aa = dxo * ca + dyo * sa              # along camera right (ur)
         bb = -dxo * sa + dyo * ca             # along camera up (vr)
+        s = self._scale_px(key)
+        pw = max(1, self.pane[key].canvas.width())
+        ph = max(1, self.pane[key].canvas.height())
+        return pw / 2.0 + aa * s, ph / 2.0 - bb * s
+
+    def _world_to_screen_arr(self, key, wx, wy):
+        """_world_to_screen for arrays of output coords (the same formula,
+        one numpy pass — the Coronary Tree overlay's thousands of points on
+        every Rotation / Paging step, user 2027-01-02)."""
+        a = math.radians(self._roll[key])
+        ca, sa = math.cos(a), math.sin(a)
+        px, py = self._pan[key]
+        dxo = np.asarray(wx, float) - px
+        dyo = np.asarray(wy, float) - py
+        aa = dxo * ca + dyo * sa
+        bb = -dxo * sa + dyo * ca
         s = self._scale_px(key)
         pw = max(1, self.pane[key].canvas.width())
         ph = max(1, self.pane[key].canvas.height())
