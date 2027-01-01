@@ -18006,14 +18006,18 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         if self._header is None:        # nothing loaded → no export offered
             return
         canvas = self.pane[which].canvas
+        from multi_dicomviewer.ui import proj_angle as _pa
         # CT offers DICOM + Anon DICOM + CSV but NOT MP4 (a slice scroll
-        # isn't a cine).
+        # isn't a cine); + Copy / Paste Proj.Angle (user 2027-01-02)
         key = pick_export_format(
             self, canvas.mapToGlobal(QtPoint(int(sx), int(sy))),
             include_dicom=True, include_mp4=False, include_anon=True,
-            include_screen=True,
+            include_screen=True, proj=_pa.ct_menu_state(self, which),
         )
         if not key:
+            return
+        if key in ("proj-copy", "proj-paste"):
+            _pa.ct_apply(self, which, key)
             return
         if key == "screen-dicom":
             self.screen_export_requested.emit()

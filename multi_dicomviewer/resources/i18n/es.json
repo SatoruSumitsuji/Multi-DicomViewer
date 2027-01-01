@@ -2850,5 +2850,7 @@
   "全てのペインの表示を初期設定に戻します：DICOM情報（起動時の設定）・タグサイズ・文字サイズ・画像の不透明度 100 %。タイトル帯の Shift+クリックで選んだペインの個別の設定と選択も解除します": "Devuelve la vista de todos los paneles a la configuración inicial: DICOM Info (la configuración de inicio), tamaño de etiquetas, tamaño de texto, opacidad de imagen 100 %. También anula la elección de paneles con Mayús+clic en su barra de título y sus ajustes propios",
   "ペイン {n} を選択しました（上のバーの DICOM情報・タグサイズ・文字サイズ・画像の不透明度は、選んだペインだけに効きます。タイトル帯の Shift+クリックで解除）": "Panel {n} elegido (DICOM Info, tamaño de etiquetas, tamaño de texto y opacidad de imagen de la barra superior actúan solo en los paneles elegidos; Mayús+clic de nuevo en su barra de título para anular)",
   "ペイン {n} の選択を解除しました": "Panel {n} ya no está elegido",
-  "表示をリセットしました（全てのペイン）": "Vista restablecida (todos los paneles)"
+  "表示をリセットしました（全てのペイン）": "Vista restablecida (todos los paneles)",
+  "投影角度をコピーしました: {a}": "Ángulo de proyección copiado: {a}",
+  "投影角度を貼り付けました: {a}": "Ángulo de proyección pegado: {a}"
 }

@@ -5057,14 +5057,18 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         # trackpad paging can leave behind.
         self._force_crisp()
         canvas = self.pane[key].canvas
+        from multi_dicomviewer.ui import proj_angle as _pa
         # CT offers DICOM + Anon DICOM + CSV but NOT MP4 (slice scroll, not
-        # a cine).
+        # a cine); + Copy / Paste Proj.Angle (user 2027-01-02)
         fmt = pick_export_format(
             self, canvas.mapToGlobal(QPoint(int(x), int(y))),
             include_dicom=True, include_mp4=False, include_anon=True,
-            include_screen=True,
+            include_screen=True, proj=_pa.ct_menu_state(self, key),
         )
         if not fmt:
+            return
+        if fmt in ("proj-copy", "proj-paste"):
+            _pa.ct_apply(self, key, fmt)
             return
         if fmt == "screen-dicom":
             self.screen_export_requested.emit()

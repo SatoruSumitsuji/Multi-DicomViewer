@@ -109,6 +109,7 @@ def pick_export_format(
     wl_enabled: bool = True,
     include_screen: bool = False,
     extra: Optional[list] = None,
+    proj: Optional[tuple] = None,
 ) -> Optional[str]:
     """Show the right-click export menu at *global_point*; return the chosen
     format key, or None if dismissed.
@@ -123,7 +124,11 @@ def pick_export_format(
     When *include_wl* is set, a separator and a "Change W/L…" item are added
     below the export list; choosing it returns the key ``"wl"`` so the host
     can open its Window/Level popup. The item is greyed out when
-    *wl_enabled* is False (e.g. a colour series has no W/L)."""
+    *wl_enabled* is False (e.g. a colour series has no W/L).
+
+    *proj* = (copy enabled, paste enabled) adds 「Copy Proj.Angle」 /
+    「Paste Proj.Angle」 below a separator (keys ``"proj-copy"`` /
+    ``"proj-paste"``, greyed when not enabled — see ui.proj_angle)."""
     items = list(_STILL_FORMATS)
     if include_dicom:
         items.append(("Export DICOM (lossless)", "dicom"))
@@ -147,6 +152,14 @@ def pick_export_format(
         menu.addSeparator()
         for label, key in extra:
             acts.append((menu.addAction(label), key))
+    if proj is not None:            # the projection angle (user 2027-01-02)
+        from multi_dicomviewer.ui import proj_angle as _pa
+        menu.addSeparator()
+        ca = menu.addAction(_pa.COPY_LABEL)
+        ca.setEnabled(bool(proj[0]))
+        pa = menu.addAction(_pa.paste_label())
+        pa.setEnabled(bool(proj[1]))
+        acts += [(ca, "proj-copy"), (pa, "proj-paste")]
     chosen = menu.exec(global_point)
     for act, key in acts:
         if act is chosen:

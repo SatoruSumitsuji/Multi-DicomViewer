@@ -313,6 +313,9 @@ class ImageCanvas(QWidget):
         # different planes (hence different angles) over time. None for
         # non-angio canvases.
         self.view_angles: tuple[float, float] | None = None
+        #: the angle 「Copy Proj.Angle」 copies (the XA viewer sets it; None =
+        #: no projection angle — IVUS, a rotational run)
+        self.proj_angle: tuple[float, float] | None = None
         # Center-Angle pick mode: when set to a measure index, the next
         # 3 left-clicks add perimeter points to that measure and an
         # arc angle is computed.
@@ -1216,14 +1219,24 @@ class ImageCanvas(QWidget):
         if self._qimg is None:
             return
         # The cross-section canvas (XA / IVUS) is a real DICOM cine, so it
-        # offers DICOM + MP4 in addition to the still formats + CSV.
+        # offers DICOM + MP4 in addition to the still formats + CSV; + Copy
+        # Proj.Angle (an angio's angle; Paste: CT only — user 2027-01-02)
         key = pick_export_format(
             self, self.mapToGlobal(QPoint(int(sx), int(sy))),
             include_dicom=True, include_mp4=True, include_anon=True,
             include_wl=True, wl_enabled=self.wl_enabled,
             extra=([self.iv_menu_item]
                    if getattr(self, "iv_menu_item", None) else None),
+            proj=(self.proj_angle is not None, False),
         )
+        if key == "proj-copy" and self.proj_angle is not None:
+            from multi_dicomviewer.i18n import t as _t
+            from multi_dicomviewer.ui import proj_angle as _pa
+            _pa.status(self, _t("投影角度をコピーしました: {a}",
+                                a=_pa.copy(*self.proj_angle)))
+            return
+        if key in ("proj-copy", "proj-paste"):
+            return
         if key == "wl":
             self.wl_change_requested.emit()
         elif key:

@@ -2220,6 +2220,16 @@ class XAViewer(AbstractViewer):
         a = _f("PositionerSecondaryAngle")
         return (b, a) if (b is not None and a is not None) else None
 
+    @classmethod
+    def _proj_angle(cls, plane) -> tuple[float, float] | None:
+        """The angle 「Copy Proj.Angle」 copies: the plane's, or None for a
+        rotational run (its angle changes frame by frame — user
+        2027-01-02)."""
+        from multi_dicomviewer.ui import proj_angle as _pa
+        if _pa.is_rotational(getattr(plane, "_ds", None)):
+            return None
+        return cls._plane_angles(plane)
+
     def _render(self):
         if not self._planes:
             return
@@ -2235,12 +2245,16 @@ class XAViewer(AbstractViewer):
             self.canvas2.set_frame(self._frame_of(self._planes[1]))
             self.canvas.view_angles = self._plane_angles(self._planes[0])
             self.canvas2.view_angles = self._plane_angles(self._planes[1])
+            self.canvas.proj_angle = self._proj_angle(self._planes[0])
+            self.canvas2.proj_angle = self._proj_angle(self._planes[1])
         else:
             self._active = min(self._active, len(self._planes) - 1)
             self.canvas.set_frame(self._frame_of(self._planes[self._active]))
             self.canvas.view_angles = self._plane_angles(
                 self._planes[self._active]
             )
+            self.canvas.proj_angle = self._proj_angle(
+                self._planes[self._active])
         n = max(p.volume.shape[0] for p in self._planes)
         # Reverse keeps the ORIGINAL frame numbers (user 2026-11-22): seek bar
         # at the left end = frame n, right end = frame 1.

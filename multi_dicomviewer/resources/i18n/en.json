@@ -1764,5 +1764,7 @@
   "全てのペインの表示を初期設定に戻します：DICOM情報（起動時の設定）・タグサイズ・文字サイズ・画像の不透明度 100 %。タイトル帯の Shift+クリックで選んだペインの個別の設定と選択も解除します": "Puts every pane's display back to the initial settings: DICOM Info (the start-up setting), tag size, text size, image opacity 100 %. Also clears the panes chosen by Shift+click on their title bars and their own settings",
   "ペイン {n} を選択しました（上のバーの DICOM情報・タグサイズ・文字サイズ・画像の不透明度は、選んだペインだけに効きます。タイトル帯の Shift+クリックで解除）": "Pane {n} chosen (DICOM Info, Tag size, Text size and Image opacity in the top bar act on the chosen panes only; Shift+click its title bar again to unchoose)",
   "ペイン {n} の選択を解除しました": "Pane {n} no longer chosen",
-  "表示をリセットしました（全てのペイン）": "Display reset (all panes)"
+  "表示をリセットしました（全てのペイン）": "Display reset (all panes)",
+  "投影角度をコピーしました: {a}": "Projection angle copied: {a}",
+  "投影角度を貼り付けました: {a}": "Projection angle pasted: {a}"
 }
