@@ -81,14 +81,19 @@ def _watch_tick() -> None:
             keep = False
         if not keep:
             f._set_arrows(False)
-    if not _ON and _WATCH is not None:
+    if not _ON and _WATCH is not None and not _gone(_WATCH):
         _WATCH.stop()
 
 
 def _watch_start() -> None:
     global _WATCH
+    if _WATCH is not None and _gone(_WATCH):
+        _WATCH = None
     if _WATCH is None:
-        _WATCH = QTimer()
+        # owned by the application, so it goes with it at exit (a parentless
+        # module-level timer outlived the QApplication and crashed the exit)
+        from PyQt6.QtWidgets import QApplication
+        _WATCH = QTimer(QApplication.instance())
         _WATCH.setInterval(WATCH_MS)
         _WATCH.timeout.connect(_watch_tick)
     if not _WATCH.isActive():
@@ -102,7 +107,7 @@ def clear_arrows() -> None:
         if not _gone(f):
             f._arrows = False
         _pop_override()
-    if _WATCH is not None:
+    if _WATCH is not None and not _gone(_WATCH):
         _WATCH.stop()
 
 
