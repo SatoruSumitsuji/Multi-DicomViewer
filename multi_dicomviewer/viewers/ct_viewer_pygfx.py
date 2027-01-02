@@ -122,17 +122,15 @@ from multi_dicomviewer.ui.measure_style_menu import (
 #: Coronary Tree list selection on the image: orange, 1.5x the line width
 _CORO_SEL_RGB = (255, 140, 0)
 
-#: The Coronary Tree's CPR lines on the MPR panes (user 2027-01-02: 実線と
-#: 点線の違いが見づらい / 画像を透明にしたときに見づらい): a wider line,
-#: stronger alphas, and the off-plane 点線 as clear dashes of a fixed
-#: on-screen length (px) — the same on Windows and Mac. Width in logical
-#: px (the selected line 1.5×); alphas 0–255 (in the slice / half or fully
-#: off it).
-CORO_LINE_W = 3.6
-CORO_DASH_PX = 8.0
-CORO_GAP_PX = 6.0
-CORO_A_FULL, CORO_A_HALF = 235, 170
-CORO_SEL_A_FULL, CORO_SEL_A_HALF = 255, 205
+#: The Coronary Tree's CPR lines on the MPR panes (user 2027-01-02): ALL
+#: SOLID — no 点線 any more (on Windows the translucent short segments
+#: overlapped into beads, so every line read dotted) — and the stretch IN
+#: the slice (both ends ≤ 1 mm off the plane) WIDER than the rest. Opaque,
+#: so they stay clear with the image made transparent. Widths in logical
+#: px (the selected line 1.5×); the same on Windows and Mac.
+CORO_LINE_W = 4.0          # in the slice
+CORO_LINE_W_OFF = 2.0      # off it (or half off)
+CORO_ALPHA = 255
 
 _SPIN_SIGN = 1.0
 
@@ -1723,10 +1721,8 @@ class _Overlay(QWidget):
                     or str(ves.get("color", "")).lower() in ("#888888", "#888")):
                 rgb = (235, 235, 235)
             sel = bool(ves.get("selected"))
-            a_full = CORO_SEL_A_FULL if sel else CORO_A_FULL
-            a_half = CORO_SEL_A_HALF if sel else CORO_A_HALF
             # Selected in the Coronary Tree list → orange, 1.5× wide.
-            width = CORO_LINE_W * 1.5 if sel else CORO_LINE_W
+            wk = 1.5 if sel else 1.0
             if sel:
                 rgb = _CORO_SEL_RGB
             # One numpy pass for the whole centreline (Rotation / Paging
@@ -1751,16 +1747,11 @@ class _Overlay(QWidget):
                 k = int(sty[s0])
                 pen = pens.get(k)
                 if pen is None:
-                    pen = QPen(QColor(rgb[0], rgb[1], rgb[2],
-                                      a_full if k == 0 else a_half), width)
-                    if k == 2:                    # both off-plane → 点線
-                        # clear dashes of a fixed on-screen length (Qt's
-                        # DotLine was dots of the pen width — with the old
-                        # faint alpha hard to tell from the solid line,
-                        # user 2027-01-02); flat caps keep the gaps open
-                        pen.setCapStyle(Qt.PenCapStyle.FlatCap)
-                        pen.setDashPattern([CORO_DASH_PX / width,
-                                            CORO_GAP_PX / width])
+                    # all solid, opaque (user 2027-01-02): in the slice
+                    # wide, (half) off it thin
+                    pen = QPen(QColor(rgb[0], rgb[1], rgb[2], CORO_ALPHA),
+                               wk * (CORO_LINE_W if k == 0
+                                     else CORO_LINE_W_OFF))
                     pens[k] = pen
                 p.setPen(pen)
                 p.drawPolyline(QPolygonF([

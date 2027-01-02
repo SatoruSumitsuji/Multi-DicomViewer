@@ -1,14 +1,11 @@
 # -*- coding: utf-8 -*-
-"""The Coronary Tree's CPR lines on the MPR pane (user 2027-01-02):
-「断面内が実線・断面外が点線」 hard to tell apart, and faint with the image
-made transparent. Now (Windows and Mac alike):
+"""The Coronary Tree's CPR lines on the MPR pane (user 2027-01-02): the
+実線 / 点線 split is gone — on Windows every line read dotted (translucent
+short segments overlapping into beads). Now, Windows and Mac alike:
 
-- the 点線 is clear dashes of a fixed on-screen length (≈ 8 px dash,
-  6 px gap) along the arc length — a densely sampled centreline's
-  off-plane stretch was drawn SOLID before (each 0.4 mm segment dashed
-  on its own), only fainter;
-- wider (3.6 px, the selected line 1.5×) and stronger (in the slice
-  235, off it 170; selected 255 / 205).
+- ALL SOLID and opaque (clear with the image made transparent);
+- the stretch IN the slice (both ends ≤ 1 mm off the plane) 4 px wide,
+  the rest (half or fully off) 2 px; the selected line 1.5× (6 / 3 px).
 
 Real VTK CTViewer (Windows) or pygfx (Mac venv); fake HOME.
 
@@ -52,10 +49,10 @@ def check(name, ok, info=""):
         fails.append(name)
 
 
-check("constants: wider, stronger, dashes 8 / 6 px",
-      ctv.CORO_LINE_W >= 3.5 and ctv.CORO_A_FULL >= 230
-      and ctv.CORO_A_HALF >= 160 and ctv.CORO_DASH_PX == 8.0
-      and ctv.CORO_GAP_PX == 6.0)
+check("constants: in the slice 4 px, off it 2 px, opaque",
+      ctv.CORO_LINE_W == 4.0 and ctv.CORO_LINE_W_OFF == 2.0
+      and ctv.CORO_ALPHA == 255)
+check("no 点線 constants left", not hasattr(ctv, "CORO_DASH_PX"))
 
 vol = np.full((80, 120, 120), -80, np.int16)
 ser = LoadedSeries(modality=Modality.CT, volume=vol, spacing_mm=(0.5, 0.5),
@@ -72,11 +69,12 @@ for _ in range(3):
 KEY = "B"
 u, vv, n = (np.asarray(x, float) for x in v._axes_for(KEY))
 po = np.asarray(v._pc[KEY], float)
-s_in = np.arange(-15.0, 0.0, 0.4)                # in the slice
-s_off = np.arange(0.0, 15.0, 0.4)                # 4 mm off it
+s_in = np.arange(-15.0, 0.0, 0.4)                # in the slice: 38 points
+s_off = np.arange(0.0, 15.0, 0.4)                # 4 mm off it: 38 points
 P_in = po[None] + s_in[:, None] * u[None]
 P_off = po[None] + s_off[:, None] * u[None] + 4.0 * n[None]
 pts = np.concatenate([P_in, P_off])
+N_IN, N_OFF = len(s_in) - 1, len(s_off)          # segments (1 half-off)
 spec = [{"vid": "a", "name": "01", "points": pts.tolist(), "root": "LAD",
          "role": "root", "color": "#22aaff", "selected": False}]
 v._coronary_mode = True
@@ -84,71 +82,49 @@ v.set_coronary_overlay(spec)
 for _ in range(3):
     app.processEvents()
 
-
-def px_len(seg):
-    (x0, y0), (x1, y1) = seg
-    a = np.asarray(v._world_to_qt(KEY, x0, y0), float) if VTK \
-        else np.asarray(v._world_to_screen(KEY, x0, y0), float)
-    b = np.asarray(v._world_to_qt(KEY, x1, y1), float) if VTK \
-        else np.asarray(v._world_to_screen(KEY, x1, y1), float)
-    return float(np.hypot(*(b - a)))
-
-
 if VTK:
     from vtkmodules.util.numpy_support import vtk_to_numpy
     v._redraw_coronary(KEY)
     p = v.pane[KEY]
-    pd = p.coro_dash_mapper.GetInput()
-    P = vtk_to_numpy(pd.GetPoints().GetData())[:, :2]
-    L = vtk_to_numpy(pd.GetLines().GetData()).reshape(-1, 3)[:, 1:]
-    segs = [(P[a_], P[b_]) for a_, b_ in L]
-    cols = vtk_to_numpy(pd.GetCellData().GetScalars())
-    # join touching pieces into dashes (one dash may span 2 segments)
-    dashes, gaps, cur = [], [], None
-    for a_, b_ in segs:
-        if cur is not None and np.hypot(*(a_ - cur[1])) < 1e-6:
-            cur = (cur[0], b_, cur[2] + px_len((a_, b_)))
-        else:
-            if cur is not None:
-                dashes.append(cur[2])
-                gaps.append(px_len((cur[1], a_)))
-            cur = (a_, b_, px_len((a_, b_)))
-    if cur is not None:
-        dashes.append(cur[2])
-    inner = dashes[1:-1]
-    check("Windows: the off-plane stretch is dashed (not solid)",
-          len(inner) >= 4, len(dashes))
-    check("Windows: dashes ≈ 8 px, gaps ≈ 6 px on screen",
-          inner and abs(np.median(inner) - 8.0) < 1.0
-          and abs(np.median(gaps) - 6.0) < 1.0,
-          (np.median(inner) if inner else None,
-           np.median(gaps) if gaps else None))
-    check("Windows: 点線 alpha 170", set(cols[:, 3].tolist()) == {170},
-          set(cols[:, 3].tolist()))
-    sc = vtk_to_numpy(p.coro_mapper.GetInput().GetCellData().GetScalars())
-    check("Windows: in-slice line alpha 235 (the one half-off 170)",
-          235 in sc[:, 3].tolist()
-          and set(sc[:, 3].tolist()) <= {235, 170},
-          set(sc[:, 3].tolist()))
+
+    def cells(mapper):
+        pd = mapper.GetInput()
+        sc = pd.GetCellData().GetScalars()
+        return (pd.GetNumberOfLines(),
+                vtk_to_numpy(sc) if sc is not None else np.zeros((0, 4)))
+
+    n_in, c_in = cells(p.coro_mapper)
+    n_off, c_off = cells(p.coro_dash_mapper)
+    check("Windows: in the slice → the wide actor, every segment (no dashes)",
+          n_in == N_IN, (n_in, N_IN))
+    check("Windows: off the slice → the thin actor, solid (one cell per "
+          "segment, not dashes)", n_off == N_OFF, (n_off, N_OFF))
+    check("Windows: all opaque", set(c_in[:, 3].tolist()) == {255}
+          and set(c_off[:, 3].tolist()) == {255},
+          (set(c_in[:, 3].tolist()), set(c_off[:, 3].tolist())))
     dpr = max(1.0, p.canvas.devicePixelRatioF())
-    ws = {round(bw, 2) for bw, a in p._meas_line_actors
-          if a.GetMapper() in (p.coro_mapper, p.coro_dash_mapper)}
-    check("Windows: the line 3.6 px wide (solid and 点線)", ws == {3.6}, ws)
-    check("… the actors set to it", abs(
-        p._meas_line_actors[0][1].GetProperty().GetLineWidth() or 0) > 0
-        and any(abs(a.GetProperty().GetLineWidth() - 3.6 * dpr) < 1e-6
-                for bw, a in p._meas_line_actors
-                if a.GetMapper() is p.coro_dash_mapper))
-    # the helper on its own: dense 0.4 mm segments, one pattern
-    S = np.stack([np.stack([np.arange(0, 40, 0.4), np.zeros(100)], 1),
-                  np.stack([np.arange(0.4, 40.4, 0.4), np.zeros(100)], 1)], 1)
-    ds, dc = ctv._dash_chain_np(S, np.full((100, 4), 200, np.uint8), 2.0, 1.5)
-    cov = float(np.sum(np.hypot(*(ds[:, 1] - ds[:, 0]).T))) / 40.0
-    check("_dash_chain_np: covered ≈ dash / period (not solid)",
-          abs(cov - 2.0 / 3.5) < 0.04, cov)
-    old, _c = ctv._dash_segs_np(S, np.full((100, 4), 200, np.uint8), 4)
-    oc = float(np.sum(np.hypot(*(old[:, 1] - old[:, 0]).T))) / 40.0
-    print(f"(before: the per-segment dashes covered {oc:.0%} — solid)")
+    wmap = {a.GetMapper(): bw for bw, a in p._meas_line_actors}
+    check("Windows: widths 4 / 2 px (selected 6 / 3)",
+          wmap.get(p.coro_mapper) == 4.0
+          and wmap.get(p.coro_dash_mapper) == 2.0
+          and wmap.get(p.coro_sel_mappers[0]) == 6.0
+          and wmap.get(p.coro_sel_mappers[1]) == 3.0,
+          [wmap.get(m) for m in (p.coro_mapper, p.coro_dash_mapper,
+                                 *p.coro_sel_mappers)])
+    act = {a.GetMapper(): a for bw, a in p._meas_line_actors}
+    check("… set on the actors (× DPR)",
+          abs(act[p.coro_mapper].GetProperty().GetLineWidth()
+              - 4.0 * dpr) < 1e-6
+          and abs(act[p.coro_dash_mapper].GetProperty().GetLineWidth()
+                  - 2.0 * dpr) < 1e-6)
+    spec[0]["selected"] = True
+    v.set_coronary_overlay(spec)
+    v._redraw_coronary(KEY)
+    s_in_n, _ = cells(p.coro_sel_mappers[0])
+    s_off_n, _ = cells(p.coro_sel_mappers[1])
+    check("Windows: the selected line the same split (its own actors)",
+          s_in_n == N_IN and s_off_n == N_OFF
+          and cells(p.coro_mapper)[0] == 0, (s_in_n, s_off_n))
 else:
     from PyQt6.QtCore import Qt
 
@@ -168,33 +144,20 @@ else:
     ov = v._overlay[KEY]
     rec = Rec()
     ov._paint_coronary(rec, KEY, ov.width(), ov.height())
-    dash = [p_ for p_ in rec.pens
-            if p_.style() == Qt.PenStyle.CustomDashLine]
-    solid = [p_ for p_ in rec.pens if p_.style() == Qt.PenStyle.SolidLine]
-    check("Mac: the off-plane stretch has a dashed pen", len(dash) == 1,
-          [p_.style() for p_ in rec.pens])
-    if dash:
-        d = dash[0]
-        w = d.widthF()
-        pat = [x * w for x in d.dashPattern()]
-        check("Mac: dashes 8 px / gaps 6 px, flat caps, 3.6 px wide",
-              abs(pat[0] - 8.0) < 1e-6 and abs(pat[1] - 6.0) < 1e-6
-              and d.capStyle() == Qt.PenCapStyle.FlatCap
-              and abs(w - 3.6) < 1e-6, (pat, w))
-        check("Mac: 点線 alpha 170", d.color().alpha() == 170,
-              d.color().alpha())
-    check("Mac: in-slice line alpha 235, 3.6 px",
-          any(s.color().alpha() == 235 and abs(s.widthF() - 3.6) < 1e-6
-              for s in solid), [(s.color().alpha(), s.widthF())
-                                for s in solid])
+    check("Mac: all solid", rec.pens and all(
+        p_.style() == Qt.PenStyle.SolidLine for p_ in rec.pens),
+        [p_.style() for p_ in rec.pens])
+    check("Mac: widths 4 px in the slice, 2 px off it, opaque",
+          {round(p_.widthF(), 2) for p_ in rec.pens} == {4.0, 2.0}
+          and {p_.color().alpha() for p_ in rec.pens} == {255},
+          [(p_.widthF(), p_.color().alpha()) for p_ in rec.pens])
     spec[0]["selected"] = True
     v.set_coronary_overlay(spec)
     rec = Rec()
     ov._paint_coronary(rec, KEY, ov.width(), ov.height())
-    check("Mac: the selected line 1.5× wide, alphas 255 / 205",
-          {round(p_.widthF(), 2) for p_ in rec.pens} == {5.4}
-          and {p_.color().alpha() for p_ in rec.pens} >= {255, 205},
-          [(p_.widthF(), p_.color().alpha()) for p_ in rec.pens])
+    check("Mac: the selected line 1.5× (6 / 3 px)",
+          {round(p_.widthF(), 2) for p_ in rec.pens} == {6.0, 3.0},
+          [p_.widthF() for p_ in rec.pens])
 
 print("ALL PASS" if not fails else f"{len(fails)} FAILED: {fails}")
 sys.stdout.flush()

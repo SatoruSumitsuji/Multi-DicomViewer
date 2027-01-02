@@ -184,17 +184,15 @@ from multi_dicomviewer.ui.measure_style_menu import (
 #: Coronary Tree list selection on the image: orange, 1.5x the line width
 _CORO_SEL_RGB = (255, 140, 0)
 
-#: The Coronary Tree's CPR lines on the MPR panes (user 2027-01-02: 実線と
-#: 点線の違いが見づらい / 画像を透明にしたときに見づらい): a wider line,
-#: stronger alphas, and the off-plane 点線 as clear dashes of a fixed
-#: on-screen length (px) — the same on Windows and Mac. Width in logical
-#: px (the selected line 1.5×); alphas 0–255 (in the slice / half or fully
-#: off it).
-CORO_LINE_W = 3.6
-CORO_DASH_PX = 8.0
-CORO_GAP_PX = 6.0
-CORO_A_FULL, CORO_A_HALF = 235, 170
-CORO_SEL_A_FULL, CORO_SEL_A_HALF = 255, 205
+#: The Coronary Tree's CPR lines on the MPR panes (user 2027-01-02): ALL
+#: SOLID — no 点線 any more (on Windows the translucent short segments
+#: overlapped into beads, so every line read dotted) — and the stretch IN
+#: the slice (both ends ≤ 1 mm off the plane) WIDER than the rest. Opaque,
+#: so they stay clear with the image made transparent. Widths in logical
+#: px (the selected line 1.5×); the same on Windows and Mac.
+CORO_LINE_W = 4.0          # in the slice
+CORO_LINE_W_OFF = 2.0      # off it (or half off)
+CORO_ALPHA = 255
 
 _TOOLS = ("ZOOM", "MOVE", "ROTATE", "SPIN", "PAGING", "THICK", "WL")
 #: Button captions carry the keyboard shortcut so it's discoverable on-screen.
@@ -724,41 +722,6 @@ def _dash_segs_np(segments, colors, ncomp):
     e = np.minimum(s + dash[idx], L[idx])
     qa = a[idx] + d[idx] * s[:, None]
     qb = a[idx] + d[idx] * e[:, None]
-    return np.stack([qa, qb], 1), C[idx]
-
-
-def _dash_chain_np(segments, colors, dash, gap):
-    """Dashes of 2-D segments laid END TO END with ONE pattern along their
-    arc length (dash / gap in world units: the caller turns screen px into
-    mm, so it reads the same at any zoom) → ((T, 2, 2) dashes, (T, C)
-    uint8 colours). A centreline's off-plane stretch is many short
-    segments (~0.4 mm); _dash_segs_np dashes each on its own, which drew
-    such a stretch SOLID — only fainter (user 2027-01-02: 実線と点線の違い
-    が見づらい)."""
-    S = np.asarray(segments, float).reshape(-1, 2, 2)
-    C = np.asarray(colors, np.uint8).reshape(len(S), -1)
-    if not len(S):
-        return np.zeros((0, 2, 2)), np.zeros((0, C.shape[1]), np.uint8)
-    dash = max(float(dash), 1e-3)
-    period = dash + max(float(gap), 1e-3)
-    a, b = S[:, 0], S[:, 1]
-    L = np.hypot(b[:, 0] - a[:, 0], b[:, 1] - a[:, 1])
-    s0 = np.concatenate(([0.0], np.cumsum(L)[:-1]))
-    s1 = s0 + L
-    k0 = np.floor(s0 / period).astype(int)
-    k1 = np.floor(s1 / period).astype(int)
-    m = k1 - k0 + 1
-    idx = np.repeat(np.arange(len(S)), m)
-    k = k0[idx] + (np.arange(int(m.sum())) - np.repeat(np.cumsum(m) - m, m))
-    ds = np.maximum(k * period, s0[idx])
-    de = np.minimum(k * period + dash, s1[idx])
-    keep = (de - ds > 1e-9) & (L[idx] > 1e-9)
-    idx, ds, de = idx[keep], ds[keep], de[keep]
-    if not len(idx):
-        return np.zeros((0, 2, 2)), np.zeros((0, C.shape[1]), np.uint8)
-    d = (b - a)[idx] / L[idx][:, None]
-    qa = a[idx] + d * (ds - s0[idx])[:, None]
-    qb = a[idx] + d * (de - s0[idx])[:, None]
     return np.stack([qa, qb], 1), C[idx]
 
 
@@ -3098,7 +3061,7 @@ class _Pane:
         if hasattr(cva.GetProperty(), "SetRenderLinesAsTubes"):
             cva.GetProperty().SetRenderLinesAsTubes(True)
         self.ren.AddActor(cva)
-        self._meas_line_actors.append((CORO_LINE_W, cva))   # coronary solid
+        self._meas_line_actors.append((CORO_LINE_W, cva))   # in the slice
         self.coro_dash_mapper = vtkPolyDataMapper()
         self.coro_dash_mapper.SetInputData(vtkPolyData())
         self.coro_dash_mapper.ScalarVisibilityOn()
@@ -3107,11 +3070,11 @@ class _Pane:
         cvd = vtkActor()
         cvd.SetMapper(self.coro_dash_mapper)
         cvd.GetProperty().SetColor(0.85, 0.4, 0.4)
-        cvd.GetProperty().SetLineWidth(CORO_LINE_W)
+        cvd.GetProperty().SetLineWidth(CORO_LINE_W_OFF)
         if hasattr(cvd.GetProperty(), "SetRenderLinesAsTubes"):
             cvd.GetProperty().SetRenderLinesAsTubes(True)
         self.ren.AddActor(cvd)
-        self._meas_line_actors.append((CORO_LINE_W, cvd))   # off-plane 点線
+        self._meas_line_actors.append((CORO_LINE_W_OFF, cvd))   # off it (thin)
         # guides on the MPR plane (user 2026-11-29): the Epi border (心外膜,
         # solid green) + the RCA想定空間 outline (dotted) — per-cell RGBA
         self.guide_mapper = vtkPolyDataMapper()
@@ -3125,7 +3088,7 @@ class _Pane:
         self.ren.AddActor(gda)
         self._meas_line_actors.append((1.6, gda))
         # The vessel selected in the Coronary Tree list: orange, 1.5× wide
-        # (solid + off-plane dotted), on top of the other centrelines.
+        # (in the slice wide + off it thin), on top of the other centrelines.
         self.coro_sel_mappers = []
         for _dash in (False, True):
             _m = vtkPolyDataMapper()
@@ -3139,7 +3102,8 @@ class _Pane:
             if hasattr(_a.GetProperty(), "SetRenderLinesAsTubes"):
                 _a.GetProperty().SetRenderLinesAsTubes(True)
             self.ren.AddActor(_a)
-            self._meas_line_actors.append((CORO_LINE_W * 1.5, _a))
+            self._meas_line_actors.append(
+                ((CORO_LINE_W_OFF if _dash else CORO_LINE_W) * 1.5, _a))
             self.coro_sel_mappers.append(_m)
         # CT Territory target markers: pale-red filled dots at each Target point.
         self.coro_target_mapper = vtkPolyDataMapper()
@@ -13929,8 +13893,6 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
                     or str(ves.get("color", "")).lower() in ("#888888", "#888")):
                 rgb = (235, 235, 235)
             sel = bool(ves.get("selected"))
-            a_full = CORO_SEL_A_FULL if sel else CORO_A_FULL
-            a_half = CORO_SEL_A_HALF if sel else CORO_A_HALF
             # Selected in the Coronary Tree list → orange, 1.5× wide actors.
             if sel:
                 rgb = _CORO_SEL_RGB
@@ -13944,20 +13906,17 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
             out = np.stack([D @ _pu, D @ _pv], 1)
             off = np.abs(D @ _pn) > 1.0
             seg = np.stack([out[:-1], out[1:]], 1)
-            both = off[:-1] & off[1:]
             either = off[:-1] | off[1:]
-            if both.any():
-                l_dash.append(seg[both])
-                l_dash_c.append(np.tile((rgb[0], rgb[1], rgb[2], a_half),
-                                        (int(both.sum()), 1)))
-            sol = ~both
-            if sol.any():
-                l_solid.append(seg[sol])
-                al = np.where(either[sol], a_half, a_full)
-                cc = np.empty((len(al), 4), np.uint8)
-                cc[:, :3] = rgb[:3]
-                cc[:, 3] = al
-                l_solid_c.append(cc)
+            # all solid and opaque (user 2027-01-02): in the slice → the
+            # wide actor, (half) off it → the thin one ("dash" lists)
+            rgba = (rgb[0], rgb[1], rgb[2], CORO_ALPHA)
+            if either.any():
+                l_dash.append(seg[either])
+                l_dash_c.append(np.tile(rgba, (int(either.sum()), 1)))
+            inr = ~either
+            if inr.any():
+                l_solid.append(seg[inr])
+                l_solid_c.append(np.tile(rgba, (int(inr.sum()), 1)))
             if ves.get("vid") in self._coro_names:   # names off by default
                 labels.append((ves.get("name", ""),
                                (float(out[0, 0]), float(out[0, 1])), rgb, sel))
@@ -13981,23 +13940,8 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         def _solid_pd(sg, cl):
             return _segs_pd_np(_cat(sg, (2, 2)), _cat(cl, (4,)), 0.6)
 
-        # the 点線's dash / gap: fixed on screen (px → mm of this pane)
-        try:
-            _ps = float(p.ren.GetActiveCamera().GetParallelScale())
-            _mm_px = 2.0 * _ps / max(1.0, float(p.canvas.height()))
-        except Exception:                                # noqa: BLE001
-            _mm_px = 0.0
-        if not (_mm_px > 0.0):
-            _mm_px = 0.25
-
-        def _dash_pd(sg, cl):
-            sg, cl = _cat(sg, (2, 2)), _cat(cl, (4,))
-            if not len(sg):
-                return _segs_pd_np(sg, cl, 0.62)
-            ds, dc = _dash_chain_np(sg, cl.astype(np.uint8),
-                                    CORO_DASH_PX * _mm_px,
-                                    CORO_GAP_PX * _mm_px)
-            return _segs_pd_np(ds, dc, 0.62)
+        def _dash_pd(sg, cl):                    # (off the slice: thin, solid)
+            return _segs_pd_np(_cat(sg, (2, 2)), _cat(cl, (4,)), 0.6)
         p.coro_mapper.SetInputData(_solid_pd(solid, solid_c))
         p.coro_dash_mapper.SetInputData(_dash_pd(dash, dash_c))
         _sm = getattr(p, "coro_sel_mappers", [])
