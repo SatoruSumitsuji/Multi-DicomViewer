@@ -331,6 +331,65 @@ def save_ct_location(uid: str, folder: str) -> None:
         pass
 
 
+#: series UID → the user's 「ペイン名」 for that data (user 2027-01-02: shown
+#: in the pane band instead of name / date / numbers, in the Info list and
+#: as the Orthogonal-View subtitle; the same data opened again shows it).
+#: Kept on this PC only — not in the settings bundle, never in DICOM.
+PANE_NAMES_PATH = SETTINGS_DIR / "pane_names.json"
+_PANE_NAMES_MAX = 3000
+PANE_NAME_MAX_CHARS = 120
+
+
+def clean_pane_name(name) -> str:
+    """One line, trimmed, at most PANE_NAME_MAX_CHARS characters."""
+    s = " ".join(str(name or "").split())
+    return s[:PANE_NAME_MAX_CHARS]
+
+
+def load_pane_names() -> dict:
+    """Every saved pane name {series UID: name} (best effort, {} on error)."""
+    try:
+        data = json.loads(PANE_NAMES_PATH.read_text(encoding="utf-8"))
+        names = data.get("series") if isinstance(data, dict) else None
+        if not isinstance(names, dict):
+            return {}
+        return {str(k): v for k, v in names.items()
+                if isinstance(v, str) and v}
+    except (OSError, ValueError):
+        return {}
+
+
+def load_pane_name(series_uid: str) -> str:
+    """The pane name saved for *series_uid*, or ''."""
+    if not series_uid:
+        return ""
+    return load_pane_names().get(str(series_uid), "")
+
+
+def save_pane_name(series_uid: str, name: str) -> None:
+    """Remember *name* for *series_uid*; an empty name removes it. Newest
+    kept last, the oldest dropped beyond _PANE_NAMES_MAX. Best effort."""
+    if not series_uid:
+        return
+    key = str(series_uid)
+    name = clean_pane_name(name)
+    names = load_pane_names()
+    if names.get(key, "") == name:
+        return
+    names.pop(key, None)
+    if name:
+        names[key] = name
+    while len(names) > _PANE_NAMES_MAX:
+        names.pop(next(iter(names)))
+    try:
+        PANE_NAMES_PATH.parent.mkdir(parents=True, exist_ok=True)
+        PANE_NAMES_PATH.write_text(
+            json.dumps({"series": names, "version": 1},
+                       ensure_ascii=False, indent=1), encoding="utf-8")
+    except (OSError, TypeError, ValueError):
+        pass
+
+
 def load_ui_state(key: str, default=None):
     """A small remembered UI choice (e.g. Coronary Tree collapsed columns, the
     CPR VR 回転連動 toggle) from ui_state.json, or *default*."""

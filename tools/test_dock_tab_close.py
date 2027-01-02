@@ -99,14 +99,15 @@ check("… Studies and Coronary Tree stay",
       w._studies_dock.isVisible() and w._corotree_win.isVisible())
 check("… Studies still without 「×」", tabs()[STU][2] is None)
 
-# Tools ▸ LV/Coronary/Territory Tab shows it again, with its 「×」
-tm = next(a.menu() for a in w.menuBar().actions()
-          if a.menu() is not None and a.text() == t("&Tools"))
-check("Tools menu has LV/Coronary/Territory Tab",
-      w._analysis_act in tm.actions())
+# 表示 ▸ LV/Coronary/Territory shows it again, with its 「×」 (moved from
+# Tools, user 2027-01-02)
+vm = next(a.menu() for a in w.menuBar().actions()
+          if a.menu() is not None and a.text() == t("&View"))
+check("View menu has LV/Coronary/Territory",
+      w._analysis_act in vm.actions())
 w._analysis_act.trigger()
 spin()
-check("Tools ▸ LV/Coronary/Territory Tab shows it again",
+check("表示 ▸ LV/Coronary/Territory shows it again",
       w._analysis_panel.isVisible() and has_x(ANA), list(tabs()))
 
 # 「×」 on Coronary Tree → closed as by its title bar (CT loads see it closed)
@@ -162,4 +163,7 @@ check("source: Studies is the dock kept open",
       in src)
 w.close()
 print("ALL PASS" if not fails else f"{len(fails)} FAIL: {fails}")
-sys.exit(1 if fails else 0)
+# leave without the Qt teardown: it crashed now and then AFTER every check
+# passed (the full suite 2027-01-02, 1 run in ~13; as test_tools_menu)
+sys.stdout.flush()
+os._exit(1 if fails else 0)

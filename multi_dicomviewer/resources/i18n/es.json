@@ -2857,5 +2857,11 @@
   "この断面の Epi 候補点はすべて取り消しました（他の断面の Epi 線は消えません）。": "Se han deshecho todos los puntos Epi de este plano (las líneas Epi de los otros planos no se eliminan).",
   "この断面（{p}）の {k} 線を全て消去しますか？\n（他の断面の線と設定点は消えません）": "¿Eliminar toda la línea {k} de este plano ({p})?\n(Las líneas y los puntos fijados de los otros planos se conservan.)",
   "tracing Epi (green) — right-click to finish": "trazando Epi (verde): clic derecho para terminar",
-  "Epi 線の確定を取り消しました（描きかけに戻しました）。": "Se deshizo la finalización de la línea Epi (vuelve al trazado en curso)."
+  "Epi 線の確定を取り消しました（描きかけに戻しました）。": "Se deshizo la finalización de la línea Epi (vuelve al trazado en curso).",
+  "Set pane name…": "Definir nombre del panel…",
+  "Clear pane name": "Borrar nombre del panel",
+  "Pane name": "Nombre del panel",
+  "Pane Name": "Nombre del panel",
+  "Pane name for this data (shown in the pane band, the Info list and Orthogonal-View; empty = none):": "Nombre del panel para estos datos (se muestra en la barra del panel, la lista de Info y Orthogonal-View; vacío = ninguno):",
+  "Show all tabs": "Mostrar todas las pestañas"
 }

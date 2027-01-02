@@ -40,7 +40,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from multi_dicomviewer.core import dicom_io
+from multi_dicomviewer.core import dicom_io, settings
 from multi_dicomviewer.core.anonymize import ANON_PLACEHOLDER
 from multi_dicomviewer.core.study_model import Patient, Series
 from multi_dicomviewer.i18n import t
@@ -416,6 +416,8 @@ def _group_header(patient: Patient, study, kind: str, anon: bool) -> str:
 
 
 class StudyBrowser(QTreeWidget):
+    #: logical column of the user's 「ペイン名」 (shown after Instance No)
+    PANE_NAME_COL = 8
     series_chosen = pyqtSignal(object)  # emits Series
     study_clicked = pyqtSignal(str, str)  # emits (study_uid, kind) — row
                                         # click on a Study header. The kind
@@ -455,7 +457,7 @@ class StudyBrowser(QTreeWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setColumnCount(8)
+        self.setColumnCount(9)
         self.setHeaderLabels([
             t("Date/Time"),
             t("Series No"),
@@ -465,6 +467,7 @@ class StudyBrowser(QTreeWidget):
             t("File Size"),
             t("Description"),
             t("File Path"),
+            t("Pane Name"),
         ])
         hdr = self.header()
         hdr.setStretchLastSection(False)
@@ -473,8 +476,11 @@ class StudyBrowser(QTreeWidget):
         hdr.setMinimumSectionSize(56)
         # Col 0 is the tree column (holds the Patient/Study hierarchy too),
         # so it needs to be wide enough not to crowd "Series No".
-        for col, w in enumerate((210, 90, 70, 70, 80, 90, 240, 600)):
+        for col, w in enumerate((210, 90, 70, 70, 80, 90, 240, 600, 110)):
             self.setColumnWidth(col, w)
+        # 「ペイン名」 (user 2027-01-02): the LAST logical column (the others
+        # keep their numbers) shown right after Instance No.
+        hdr.moveSection(self.PANE_NAME_COL, 3)
         # "Type" (col 3 = series.kind) is hidden: it's redundant with the
         # modality kind already shown on each Study group row, and not useful
         # per-series in the list. Column data is still populated (kept simple),
@@ -551,6 +557,7 @@ class StudyBrowser(QTreeWidget):
             t("File Size"),
             t("Description"),
             t("File Path"),
+            t("Pane Name"),
         ])
         self.update()
 
@@ -628,6 +635,7 @@ class StudyBrowser(QTreeWidget):
         self._study_items = {}
         cur_patient = None
         p_item = None
+        pane_names = settings.load_pane_names()
         # One study node per (study, modality kind): XA and IVUS on the
         # same date appear as separate Study entries.
         for patient, study, kind, series_list in iter_study_groups(
@@ -670,6 +678,7 @@ class StudyBrowser(QTreeWidget):
                     series.size_mb_str,
                     series.description or "",
                     " ; ".join(series.files),
+                    pane_names.get(series.series_uid, ""),
                 ])
                 se_item.setData(0, _ROLE, series)
                 s_item.addChild(se_item)
@@ -677,6 +686,16 @@ class StudyBrowser(QTreeWidget):
                 self._items[id(series)] = se_item
             s_item.setExpanded(prev.get(sk, False))
         self._apply_hidden_style()      # grey any series marked hidden
+        self._fit_columns_to_contents()
+
+    def refresh_pane_names(self) -> None:
+        """Re-read the saved 「ペイン名」 into every series row (after one was
+        set or cleared) without rebuilding the tree."""
+        names = settings.load_pane_names()
+        for s in self._ordered:
+            it = self._items.get(id(s))
+            if it is not None:
+                it.setText(self.PANE_NAME_COL, names.get(s.series_uid, ""))
         self._fit_columns_to_contents()
 
     #: sanity cap for one column (px) — a path is never near it

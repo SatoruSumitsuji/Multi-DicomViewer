@@ -523,6 +523,12 @@ class _DragTitle(QLabel):
     def mouseReleaseEvent(self, e) -> None:
         self._press = None
 
+    def contextMenuEvent(self, e) -> None:
+        # right-click on the band → 「ペイン名を設定…」 (user 2027-01-02)
+        self._press = None
+        self._pane.name_menu_requested.emit(self._pane, e.globalPos())
+        e.accept()
+
 
 def _is_xa(viewer) -> bool:
     """True only for the XA viewer. IVUSViewer subclasses XAViewer, so an
@@ -560,6 +566,19 @@ class _Placeholder(QWidget):
 
 #: a unique id per background worker — its signals carry it (see below)
 _WORKER_TOKENS = itertools.count(1)
+
+
+class _DockShowWatch(QObject):
+    """Event filter: call *on_show* when the watched dock is shown."""
+
+    def __init__(self, parent, on_show):
+        super().__init__(parent)
+        self._on_show = on_show
+
+    def eventFilter(self, obj, e):  # noqa: N802 (Qt override)
+        if e.type() == QEvent.Type.Show:
+            self._on_show()
+        return False
 
 
 class _SeriesLoadWorker(QObject):
@@ -694,6 +713,7 @@ class ViewerPane(QFrame):
     maximize_requested = pyqtSignal(object)   # 1×1 button / double-click → 1×1
     promote_requested = pyqtSignal(object)    # a demoted still pane was used
     disp_select_toggled = pyqtSignal(object)  # Shift+click on the title bar
+    name_menu_requested = pyqtSignal(object, object)  # right-click: (pane, pos)
 
     def __init__(self, index: int, parent=None):
         super().__init__(parent)
@@ -1483,6 +1503,7 @@ class MainWindow(QMainWindow):
             pane.maximize_requested.connect(self._maximize_pane)
             pane.promote_requested.connect(self._promote_pane)
             pane.disp_select_toggled.connect(self._disp_select_toggle)
+            pane.name_menu_requested.connect(self._pane_name_menu_exec)
             self._panes.append(pane)
         # Panes in grid-slot order (drag a title onto another to swap).
         self._order: list[ViewerPane] = list(self._panes)
@@ -1779,6 +1800,35 @@ class MainWindow(QMainWindow):
         imp_act.triggered.connect(self._import_tag_conditions)
         vm.addAction(imp_act)
 
+        # The left tabs by name (user 2027-01-02: a safety net — a tab gone
+        # for any reason comes back from here). ✓ = shown; a click shows it
+        # and brings it to the front (tucked away by 「情報タブを隠す」,
+        # closed, or floating off the screen); closing stays its tab's 「×」
+        # — the menu never hides one. (Moved here from Tools.)
+        vm.addSeparator()
+        self._studies_tab_act = QAction(t("Studies"), self, checkable=True)
+        self._studies_tab_act.triggered.connect(
+            lambda *_a: self._open_studies_tab())
+        self._analysis_act = QAction(t("LV/Coronary/Territory"), self,
+                                     checkable=True)
+        self._analysis_act.triggered.connect(
+            lambda *_a: self._open_analysis_tab())
+        self._corotree_act = QAction(t("Coronary Tree"), self, checkable=True)
+        self._corotree_act.triggered.connect(
+            lambda *_a: self._open_coronary_tree())
+        self._casepres_act = QAction(t("Case Presentation"), self,
+                                     checkable=True)
+        self._casepres_act.triggered.connect(
+            lambda *_a: self._open_case_presentation())
+        for a in (self._studies_tab_act, self._analysis_act,
+                  self._corotree_act, self._casepres_act):
+            a.triggered.connect(lambda *_a: self._sync_tab_menu())
+            vm.addAction(a)
+        self._all_tabs_act = QAction(t("Show all tabs"), self)
+        self._all_tabs_act.triggered.connect(lambda *_a: self._show_all_tabs())
+        vm.addAction(self._all_tabs_act)
+        vm.aboutToShow.connect(self._sync_tab_menu)
+
         tm = self.menuBar().addMenu(t("&Tools"))
         # MultiSync-Viewer retired 2026-07-09: its capabilities (multi-IVUS
         # frame+rotation sync, save/load, MP4 export) are now the CoSync
@@ -1837,28 +1887,8 @@ class MainWindow(QMainWindow):
             "上下中央付近の200断面それぞれで、前後1枚の断面との HU の差"
             "（断面全体の平均）を求め、その平均が最も小さいフェーズが1位です"))
         self._phase_motion_act.triggered.connect(self._phase_motion_run)
-        self._casepres_act = QAction(t("Case Presentation…"), self)
-        self._casepres_act.setToolTip(t(
-            "Build a time-ordered list of the open series (XA / IVUS / CT …) "
-            "with your comments; click 表示 on a row to bring that image back "
-            "exactly as captured — for walking through a case"
-        ))
-        self._casepres_act.triggered.connect(self._open_case_presentation)
-        # CoroTree Tab (user 2026-12-13): shows the CoronaryTree tab again
-        # (e.g. after it was closed) — no dialog, so no "…"
-        self._corotree_act = QAction(t("CoroTree Tab"), self)
-        self._corotree_act.setToolTip(t(
-            "Show the CoronaryTree tab (the coronary centreline list) — "
-            "e.g. after it was closed; a floating one off the screen comes "
-            "back to the middle"))
-        self._corotree_act.triggered.connect(self._open_coronary_tree)
-        # LV/Coronary/Territory Tab (user 2026-12-25): its tab can be closed
-        # with 「×」 now — this shows it again
-        self._analysis_act = QAction(t("LV/Coronary/Territory Tab"), self)
-        self._analysis_act.setToolTip(t(
-            "Show the LV/Coronary/Territory tab (the active pane's CT "
-            "analysis) — e.g. after it was closed"))
-        self._analysis_act.triggered.connect(self._open_analysis_tab)
+        # (Case Presentation / CoroTree Tab / LV/Coronary/Territory Tab moved
+        # to 表示 ▸ the tab names, user 2027-01-02 — see the View menu)
         self._mplv_act = QAction(t("MultiPhase-LV…"), self)
         self._mplv_act.setToolTip(t(
             "Drop several phases' .FullLv.json (max 20): their LV results "
@@ -1892,8 +1922,7 @@ class MainWindow(QMainWindow):
                   self._calmeas_act):
             tm.addAction(a)
         tm.addSeparator()
-        for a in (self._casepres_act, self._corotree_act,
-                  self._analysis_act, self._dicommanager_act, self._bintag_act,
+        for a in (self._dicommanager_act, self._bintag_act,
                   self._jsonanon_act):
             tm.addAction(a)
         self._sync_layout_gate()
@@ -2863,6 +2892,7 @@ class MainWindow(QMainWindow):
             except Exception:                            # noqa: BLE001
                 pass
         self._sync_casepres_nav()
+        self._info_tabs_unfold(front=w)
         # Robust restore: a title-bar double-click toggles float/dock and can
         # leave the panel closed, hidden behind the Studies tab, shrunk, or
         # off-screen. Always bring it back visible with a sane geometry.
@@ -2910,12 +2940,77 @@ class MainWindow(QMainWindow):
         except RuntimeError:                             # (deleted)
             return False
 
+    def _tab_menu_docks(self) -> list:
+        """(表示 menu action, its dock or None) for every left tab."""
+        return [
+            (self._studies_tab_act, getattr(self, "_studies_dock", None)),
+            (self._analysis_act, getattr(self, "_analysis_panel", None)),
+            (self._corotree_act, getattr(self, "_corotree_win", None)),
+            (self._casepres_act, getattr(self, "_casepres_win", None)),
+        ]
+
+    def _sync_tab_menu(self) -> None:
+        """表示 ▸ the tab names: ✓ on the shown ones (a tab behind another
+        tab counts as shown)."""
+        for act, d in self._tab_menu_docks():
+            try:
+                on = d is not None and not d.isHidden()
+            except RuntimeError:                         # (deleted)
+                on = False
+            act.setChecked(on)
+
+    def _info_tabs_unfold(self, front=None) -> None:
+        """Bring back what 「情報タブを隠す」 tucked away (when any is), so a
+        tab opened from a menu never sits alone with Studies missing."""
+        pending = self._info_tabs_pending()
+        if pending:
+            self._info_tabs_restore(pending, front=front)
+            self._update_info_btn_text()
+
+    def _bring_dock_on_screen(self, d, w: int, h: int) -> None:
+        """A floating dock off the screen (or shrunk) → the middle."""
+        if not d.isFloating():
+            return
+        scr = self.screen().availableGeometry() if self.screen() else None
+        off = scr is not None and not scr.intersects(d.frameGeometry())
+        if off or d.width() < 120 or d.height() < 120:
+            d.resize(w, h)
+            c = self.geometry().center()
+            d.move(max(0, c.x() - w // 2), max(0, c.y() - h // 2))
+
+    def _open_studies_tab(self):
+        """表示 ▸ Studies — show the Studies tab and bring it to the front."""
+        d = getattr(self, "_studies_dock", None)
+        if d is None:
+            return None
+        self._info_tabs_unfold(front=d)
+        d.show()
+        self._bring_dock_on_screen(d, 380, 600)
+        d.raise_()
+        self._update_info_btn_text()
+        return d
+
+    def _show_all_tabs(self) -> None:
+        """表示 ▸ すべてのタブを再表示 — Studies, LV/Coronary/Territory, and the
+        Coronary Tree / Case Presentation tabs opened before in this session;
+        Studies ends in front."""
+        self._info_tabs_unfold()
+        self._open_analysis_tab()
+        if getattr(self, "_corotree_win", None) is not None:
+            self._open_coronary_tree()
+        if getattr(self, "_casepres_win", None) is not None:
+            self._open_case_presentation()
+        self._open_studies_tab()
+        self._sync_tab_menu()
+
     def _open_analysis_tab(self):
-        """Tools ▸ LV/Coronary/Territory Tab — show that dock again (after
-        its tab's 「×」); a floating one off the screen comes back."""
+        """表示 ▸ LV/Coronary/Territory — show that dock again (after its
+        tab's 「×」) and bring it to the front; a floating one off the screen
+        comes back."""
         ap = getattr(self, "_analysis_panel", None)
         if ap is None:
             return None
+        self._info_tabs_unfold(front=ap)
         ap.show()
         if ap.isFloating():
             scr = self.screen().availableGeometry() if self.screen() else None
@@ -2944,6 +3039,7 @@ class MainWindow(QMainWindow):
             w.resize(360, 520)
             w.treeChanged.connect(self.refresh_ct_mode_bars)
             self.analysis_panel_refresh()        # its Territory part → the tab
+        self._info_tabs_unfold(front=w)
         if not w.isVisible():
             w.show()
         if w.isFloating():
@@ -8809,7 +8905,8 @@ class MainWindow(QMainWindow):
             a = None
         return b, a
 
-    def _ortho_panels_from_xa_viewer(self, v, pane_label: str = "") -> list:
+    def _ortho_panels_from_xa_viewer(self, v, pane_label: str = "",
+                                     pane_name: str = "") -> list:
         """Build OrthogonalView panel specs for an XA viewer's currently-
         shown plane(s). A pane on "Bi" exports both planes (Front+Lateral);
         a pane on Lt/Rt exports just that single active plane — regardless
@@ -8842,6 +8939,8 @@ class MainWindow(QMainWindow):
             # Lateral); in multi-pane layouts label by source pane.
             if is_dual:
                 subtitle = planes[pi].name
+                if pane_name:               # 「ペイン名」 (user 2027-01-02)
+                    subtitle = f"{pane_name}{_PANE_SEP}{subtitle}"
             elif pane_label:
                 subtitle = pane_label
             else:
@@ -8903,9 +9002,14 @@ class MainWindow(QMainWindow):
             if v is None:
                 continue
             pane_label = t("Pane {n}", n=self._panes.index(pane) + 1)
+            se = self._pane_series(pane)
+            pane_name = (settings.load_pane_name(se.series_uid)
+                         if se is not None else "")
+            if pane_name:                   # 「ペイン名」 (user 2027-01-02)
+                pane_label = f"{pane_label}{_PANE_SEP}{pane_name}"
             if _is_xa(v):
                 panels.extend(self._ortho_panels_from_xa_viewer(
-                    v, pane_label
+                    v, pane_label, pane_name
                 ))
             else:
                 panels.extend(self._ortho_panel_view_only(v, pane_label))
@@ -9492,8 +9596,20 @@ class MainWindow(QMainWindow):
                 pass
         return out
 
+    def _info_tabs_pending(self) -> list:
+        """The docks 「◀ 情報タブを隠す」 tucked away that are still hidden."""
+        out = []
+        for d in (getattr(self, "_chrome_left_hidden", None) or []):
+            try:
+                if d.isHidden():
+                    out.append(d)
+            except RuntimeError:                     # (deleted)
+                pass
+        return out
+
     def _update_info_btn_text(self) -> None:
-        vis = any(d.isVisible() for d in self._chrome_left_docks())
+        vis = (not self._info_tabs_pending()
+               and any(d.isVisible() for d in self._chrome_left_docks()))
         self._info_btn.setText(
             t("◀ Hide Info Tabs") if vis else t("Show Info Tabs ▶"))
 
@@ -9501,24 +9617,80 @@ class MainWindow(QMainWindow):
         """Hide / show everything in the LEFT Studies/Tools frame together — the
         Studies tree and every Tools panel docked there. Hiding remembers which
         were shown so showing restores exactly those (a panel the user had closed
-        stays closed). Floating panels are untouched."""
+        stays closed). Floating panels are untouched.
+
+        While tucked away, a panel shown again by the app (e.g. LVモード brings
+        the Coronary Tree tab forward) brings the rest back with it
+        (_on_left_dock_vis); and a click with any tucked-away panel still
+        hidden always RESTORES — it used to take the one shown panel for the
+        「shown」 set, hide it, and from then on bring back only it: Studies
+        was gone for good (user 2027-01-02, SyncCT + 情報タブ 非表示・表示)."""
         docks = self._chrome_left_docks()
-        if any(d.isVisible() for d in docks):        # → hide the shown ones
+        pending = self._info_tabs_pending()
+        if not pending and any(d.isVisible() for d in docks):   # → hide
             self._chrome_left_hidden = [d for d in docks if d.isVisible()]
             # Only tucked away, not closed: the Coronary Tree tab keeps its
             # tree / Territory on the CT (_corotree_dock_hidden) — the VR
             # review used to vanish here (user 2026-12-13).
             self._info_tabs_collapsed = True
-            for d in self._chrome_left_hidden:
-                d.setVisible(False)
+            self._info_toggling = True
+            try:
+                for d in self._chrome_left_hidden:
+                    self._hook_left_dock_vis(d)
+                    d.setVisible(False)
+            finally:
+                self._info_toggling = False
         else:                                        # → restore what was hidden
-            self._info_tabs_collapsed = False
-            for d in (getattr(self, "_chrome_left_hidden", None) or docks):
+            self._info_tabs_restore(pending or docks)
+        self._update_info_btn_text()
+
+    def _info_tabs_restore(self, docks, front=None) -> None:
+        """Show *docks* again (the tucked-away set), *front* kept in front."""
+        self._info_tabs_collapsed = False
+        self._chrome_left_hidden = []
+        self._info_toggling = True
+        try:
+            for d in docks:
                 try:
                     d.setVisible(True)
                 except Exception:                    # noqa: BLE001
                     pass
-        self._update_info_btn_text()
+            if front is not None:
+                try:
+                    front.raise_()
+                except Exception:                    # noqa: BLE001
+                    pass
+        finally:
+            self._info_toggling = False
+
+    def _hook_left_dock_vis(self, d) -> None:
+        """Watch *d* being shown while the info tabs are tucked away (once).
+        By its Show event: the Coronary Tree dock's own visibilityChanged is
+        a different signal (a vessel shown / hidden)."""
+        if getattr(d, "_info_show_watch", None) is not None:
+            return
+        d._info_show_watch = _DockShowWatch(
+            d, lambda d=d: self._on_left_dock_vis(d, True))
+        d.installEventFilter(d._info_show_watch)
+
+    def _on_left_dock_vis(self, d, vis: bool) -> None:
+        """A tucked-away panel was shown by the app: bring the rest of the
+        tucked-away set back with it (after this event — it stays in front),
+        so it never sits alone with Studies missing."""
+        if not vis or getattr(self, "_info_toggling", False):
+            return
+        if d not in (getattr(self, "_chrome_left_hidden", None) or []):
+            return
+
+        def _restore():
+            pending = self._info_tabs_pending()
+            if pending:
+                self._info_tabs_restore(pending, front=d)
+            else:
+                self._info_tabs_collapsed = False
+                self._chrome_left_hidden = []
+            self._update_info_btn_text()
+        QTimer.singleShot(0, _restore)
 
     #: Non-modal tool windows opened as their OWN owner-less taskbar window.
     #: Attribute names on self; closed together with the main window below.
@@ -12079,9 +12251,16 @@ class MainWindow(QMainWindow):
         Missing fields are dropped; a missing series/instance number shows "?".
         (The pane prefixes "● Pane N - " itself.)
 
+        A series given a 「ペイン名」 (band right-click, user 2027-01-02)
+        shows that name ALONE — the user writes a name / date into it when
+        wanted; it is the user's own text, so Anonymize does not mask it.
+
         When Anonymize is ON the real patient name and date are MASKED — the
         literal placeholders "Name" and "Date" are shown instead (the
         series/instance numbers are not PHI and stay)."""
+        pname = settings.load_pane_name(getattr(series, "series_uid", ""))
+        if pname:
+            return pname
         if self._anon:
             name, date = t("Name"), t("Date")
         else:
@@ -12993,12 +13172,67 @@ class MainWindow(QMainWindow):
         """Re-apply each loaded pane's top-band title (e.g. after the Anonymize
         toggle, so Name/Date mask or unmask without reopening the series)."""
         for pane in self._panes:
-            if pane.current_viewer() is None:
+            if not pane.has_data():
                 continue
             uid = pane.shown_series_uid()
             se = self._series_by_uid.get(uid) if uid else None
             if se is not None:
                 pane._set_pane_title(self._pane_bar(se))
+
+    # ------------------------------------------------ pane name (2027-01-02)
+    def _pane_series(self, pane):
+        """The Series *pane* shows (live or slept), or None."""
+        if pane is None or not pane.has_data():
+            return None
+        uid = pane.shown_series_uid()
+        return self._series_by_uid.get(uid) if uid else None
+
+    def _pane_name_menu(self, pane) -> QMenu:
+        """The band's right-click menu: 「ペイン名を設定…」 / 「ペイン名を消去」
+        for the data the pane shows (the name belongs to the data)."""
+        menu = QMenu(self)
+        se = self._pane_series(pane)
+        cur = settings.load_pane_name(se.series_uid) if se is not None else ""
+        a_set = menu.addAction(t("Set pane name…"))
+        a_set.setEnabled(se is not None)
+        a_set.triggered.connect(lambda *_a, p=pane: self._pane_name_edit(p))
+        a_clr = menu.addAction(t("Clear pane name"))
+        a_clr.setEnabled(bool(cur))
+        a_clr.triggered.connect(
+            lambda *_a, s=se: s is not None and self._set_series_pane_name(s, ""))
+        return menu
+
+    def _pane_name_menu_exec(self, pane, pos) -> None:
+        self._set_active_pane(pane)
+        self._pane_name_menu(pane).exec(pos)
+
+    def _ask_pane_name(self, cur: str):
+        """(text, ok) from a one-line input (tests replace this)."""
+        from PyQt6.QtWidgets import QInputDialog
+        return QInputDialog.getText(
+            self, t("Pane name"),
+            t("Pane name for this data (shown in the pane band, the Info "
+              "list and Orthogonal-View; empty = none):"),
+            text=cur)
+
+    def _pane_name_edit(self, pane) -> None:
+        se = self._pane_series(pane)
+        if se is None:
+            return
+        name, ok = self._ask_pane_name(settings.load_pane_name(se.series_uid))
+        if ok:
+            self._set_series_pane_name(se, name)
+
+    def _set_series_pane_name(self, series, name: str) -> None:
+        """Save *name* for *series* ('' = none) and show it at once in every
+        pane showing that data and in the Info list."""
+        settings.save_pane_name(series.series_uid, name)
+        for pane in self._panes:
+            if pane.has_data() and pane.shown_series_uid() == series.series_uid:
+                pane._set_pane_title(self._pane_bar(series))
+        tree = getattr(self.browser, "tree", None)
+        if tree is not None and hasattr(tree, "refresh_pane_names"):
+            tree.refresh_pane_names()
 
     def _open_anon_settings(self) -> None:
         """Right-click on the Anonymous button → choose which tags the

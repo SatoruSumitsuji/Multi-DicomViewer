@@ -67,6 +67,10 @@ class Host(QMainWindow):
     _chrome_left_docks = MainWindow._chrome_left_docks
     _update_info_btn_text = MainWindow._update_info_btn_text
     _corotree_dock_hidden = MainWindow._corotree_dock_hidden
+    _info_tabs_pending = MainWindow._info_tabs_pending
+    _info_tabs_restore = MainWindow._info_tabs_restore
+    _hook_left_dock_vis = MainWindow._hook_left_dock_vis
+    _on_left_dock_vis = MainWindow._on_left_dock_vis
     corotree_dock_shown_changed = MainWindow.corotree_dock_shown_changed
 
     def __init__(self):

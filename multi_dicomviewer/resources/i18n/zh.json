@@ -2857,5 +2857,11 @@
   "この断面の Epi 候補点はすべて取り消しました（他の断面の Epi 線は消えません）。": "本断面的 Epi 候选点已全部撤销（其他断面的 Epi 线不会被删除）。",
   "この断面（{p}）の {k} 線を全て消去しますか？\n（他の断面の線と設定点は消えません）": "删除本断面（{p}）的全部 {k} 线吗？\n（其他断面的线和设置点不会被删除）",
   "tracing Epi (green) — right-click to finish": "正在描迹 Epi（绿色）— 右键结束",
-  "Epi 線の確定を取り消しました（描きかけに戻しました）。": "已撤销 Epi 线的确定（恢复为描迹中）。"
+  "Epi 線の確定を取り消しました（描きかけに戻しました）。": "已撤销 Epi 线的确定（恢复为描迹中）。",
+  "Set pane name…": "设置窗格名称…",
+  "Clear pane name": "清除窗格名称",
+  "Pane name": "窗格名称",
+  "Pane Name": "窗格名称",
+  "Pane name for this data (shown in the pane band, the Info list and Orthogonal-View; empty = none):": "此数据的窗格名称（显示在窗格标题栏、信息面板列表和 Orthogonal-View 中；留空 = 无）：",
+  "Show all tabs": "显示所有标签页"
 }

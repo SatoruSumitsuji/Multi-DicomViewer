@@ -1831,5 +1831,11 @@
   "LV/Coronary/Territory Tab": "LV/Coronary/Territory Tab",
   "Show the LV/Coronary/Territory tab (the active pane's CT analysis) — e.g. after it was closed": "LV/Coronary/Territory タブ（アクティブな画面の CT の解析）を表示します。閉じてしまったときなどに使います",
   "Spline:": "Spline:",
-  "tracing Epi (green) — right-click to finish": "心外膜(緑)をトレース中 — 右クリックで確定"
+  "tracing Epi (green) — right-click to finish": "心外膜(緑)をトレース中 — 右クリックで確定",
+  "Set pane name…": "ペイン名を設定…",
+  "Clear pane name": "ペイン名を消去",
+  "Pane name": "ペイン名",
+  "Pane Name": "ペイン名",
+  "Pane name for this data (shown in the pane band, the Info list and Orthogonal-View; empty = none):": "このデータのペイン名（ペインの帯・情報パネルの一覧・Orthogonal-View に表示。空欄 = なし）：",
+  "Show all tabs": "すべてのタブを再表示"
 }

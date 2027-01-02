@@ -50,11 +50,12 @@ items = [("---" if a.isSeparator() else a.text()) for a in tm.actions()]
 want = [t("Rupture-Predictor…"), t("Orthogonal-View…"), t("Coaxial Eval…"),
         t("MultiReg…"), t("SyncCT"), t("最少ブレ位相の自動選択…"),
         t("MultiPhase-LV…"), t("Calibration…"),
-        "---", t("Case Presentation…"), t("CoroTree Tab"),
-        t("LV/Coronary/Territory Tab"), t("DicomManager…"),
+        "---", t("DicomManager…"),
         t("Export Binary DICOM tag…"), t("JSON Anonymizer…")]
+# (Case Presentation / CoroTree Tab / LV/Coronary/Territory Tab moved to
+# 表示 ▸ the tab names, user 2027-01-02 — test_view_tab_menu.py)
 check("Tools: the order asked for", items == want, items)
-check("… CoroTree Tab shows the CoronaryTree tab",
+check("… 表示 ▸ Coronary Tree shows the CoronaryTree tab",
       (w._corotree_act.trigger() or True)
       and getattr(w, "_corotree_win", None) is not None
       and w._corotree_win.isVisible())
