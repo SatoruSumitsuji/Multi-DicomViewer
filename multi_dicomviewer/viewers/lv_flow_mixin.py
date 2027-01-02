@@ -37,23 +37,39 @@ class LVFlowMixin:
 
     # ------------------------------------------ Endo-Border(Auto) → all on
     def _lvv_auto_endo_click(self, *_a) -> None:
-        """Endo-Border(Auto) clicked: its own toggle, then — when it turns
-        ON — LV-Blood and Epi-Border on (after the blood pool it may compute
-        first). Turning it off changes nothing else (user 2027-01-02)."""
-        self._lvv_toggle_auto_endo()
-        if not self._lvv_auto_endo_btn.isChecked():
-            return                              # off / refused: nothing else
-        if self._lvv is None or self._lvv_epi_surf is None:
-            return                              # not ready (it said so)
-        self._lvv_force_epi_on()
-        then = getattr(self, "_lvv_calc_then", None)
-        if then is not None:                    # the blood pool is computing
-            def _after(f=then):
-                f()
-                self._lvv_force_blood_on()
-            self._lvv_calc_then = _after
+        """Endo-Border(Auto) clicked ON: LV-Blood first (as its own click:
+        the blood pool computed if stale, shown), then Epi-Border, then the
+        auto Endo (user 2027-01-02: LV-Blood applied after the Endo left the
+        right pane's blood drawn off its place until a click). Turning it
+        off changes nothing else."""
+        b = self._lvv_auto_endo_btn
+        on = b.isChecked() or bool(getattr(self, "_lv_endo_ghost", False))
+        if not on or self._lvv is None or self._lvv_epi_surf is None:
+            self._lvv_toggle_auto_endo()        # off / not ready: as before
             return
-        self._lvv_force_blood_on()
+
+        def _go():
+            self._lvv_force_blood_on()
+            self._lvv_force_epi_on()
+            b.setChecked(True)
+            self._lvv_toggle_auto_endo()
+        if self._lvv_blood_fresh():
+            _go()
+            return
+        # the blood pool first (shown as LV-Blood's own compute does); the
+        # Endo button waits off, so a failed compute leaves it off
+        b.setChecked(False)
+        self._lvv_mask_btn.setChecked(False)
+        self._lvv_calc(then=_go, display=True)
+
+    def _lvv_blood_fresh(self) -> bool:
+        """The computed blood pool matches the current inputs (HU range, …)."""
+        lvv = self._lvv
+        return bool(lvv is not None and lvv.get("last_ml") is not None
+                    and lvv.get("calc_sig") is not None
+                    and self._lvv_signature() == lvv.get("calc_sig")
+                    and (getattr(self, "_lvv_mask_vol", None) is not None
+                         or getattr(self, "_lvv_blood_comp", None) is not None))
 
     def _lvv_force_epi_on(self) -> None:
         b = self._lvv_epi_btn
@@ -71,6 +87,12 @@ class LVFlowMixin:
         self._lv_set_blood("lv")
         try:
             self._lvv_sync_noblood_btn()
+        except Exception:                       # noqa: BLE001
+            pass
+        try:
+            # re-slice now: a blood shown from the kept pool was drawn where
+            # the panes last sliced it until the next redraw (user 01-02)
+            self._refresh()
         except Exception:                       # noqa: BLE001
             pass
 
