@@ -122,6 +122,18 @@ from multi_dicomviewer.ui.measure_style_menu import (
 #: Coronary Tree list selection on the image: orange, 1.5x the line width
 _CORO_SEL_RGB = (255, 140, 0)
 
+#: The Coronary Tree's CPR lines on the MPR panes (user 2027-01-02: 実線と
+#: 点線の違いが見づらい / 画像を透明にしたときに見づらい): a wider line,
+#: stronger alphas, and the off-plane 点線 as clear dashes of a fixed
+#: on-screen length (px) — the same on Windows and Mac. Width in logical
+#: px (the selected line 1.5×); alphas 0–255 (in the slice / half or fully
+#: off it).
+CORO_LINE_W = 3.6
+CORO_DASH_PX = 8.0
+CORO_GAP_PX = 6.0
+CORO_A_FULL, CORO_A_HALF = 235, 170
+CORO_SEL_A_FULL, CORO_SEL_A_HALF = 255, 205
+
 _SPIN_SIGN = 1.0
 
 #: CrossLine CENTRE grab radius, in normalised pane space (1 = centre→edge). A
@@ -1711,10 +1723,10 @@ class _Overlay(QWidget):
                     or str(ves.get("color", "")).lower() in ("#888888", "#888")):
                 rgb = (235, 235, 235)
             sel = bool(ves.get("selected"))
-            a_full = 255 if sel else 210
-            a_half = 150 if sel else 90
+            a_full = CORO_SEL_A_FULL if sel else CORO_A_FULL
+            a_half = CORO_SEL_A_HALF if sel else CORO_A_HALF
             # Selected in the Coronary Tree list → orange, 1.5× wide.
-            width = 2.2 * 1.5 if sel else 2.2
+            width = CORO_LINE_W * 1.5 if sel else CORO_LINE_W
             if sel:
                 rgb = _CORO_SEL_RGB
             # One numpy pass for the whole centreline (Rotation / Paging
@@ -1741,8 +1753,14 @@ class _Overlay(QWidget):
                 if pen is None:
                     pen = QPen(QColor(rgb[0], rgb[1], rgb[2],
                                       a_full if k == 0 else a_half), width)
-                    if k == 2:                    # both off-plane → dotted
-                        pen.setStyle(Qt.PenStyle.DotLine)
+                    if k == 2:                    # both off-plane → 点線
+                        # clear dashes of a fixed on-screen length (Qt's
+                        # DotLine was dots of the pen width — with the old
+                        # faint alpha hard to tell from the solid line,
+                        # user 2027-01-02); flat caps keep the gaps open
+                        pen.setCapStyle(Qt.PenCapStyle.FlatCap)
+                        pen.setDashPattern([CORO_DASH_PX / width,
+                                            CORO_GAP_PX / width])
                     pens[k] = pen
                 p.setPen(pen)
                 p.drawPolyline(QPolygonF([
