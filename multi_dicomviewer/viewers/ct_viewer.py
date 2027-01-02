@@ -1820,6 +1820,10 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
             if self._owner._lv_sax_spline_menu(
                     self._which, e.position().x(), e.position().y()):
                 return
+            # an empty spot of the map pane while a Coronary Tree line is
+            # checked on the short axis = SaveNext (user 2027-01-02)
+            if self._owner._cpr_empty_right_save_next(self._which):
+                return
             if self._owner._meas_on:
                 return                        # right-click in measure mode = no-op
             self._owner._export_pane(         # not measuring → still-image export
@@ -4731,7 +4735,9 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
             t("確定したCPR線を連番の仮名（01.cpr.json, 02.cpr.json …）で保存して "
               "Coronary Tree に登録し、続けて次の線を描けるようにします。"
               "読み込んだ線・編集中の線は元のファイルに上書き。名前は最後に "
-              "Coronary Tree の DetailName / FixName →「ファイル名更新」で付けます。"))
+              "Coronary Tree の DetailName / FixName →「ファイル名更新」で付けます。"
+              "短軸で確認しているときは、右ペインの何もない所の右クリックでも"
+              "同じ動作になります。"))
         self._cpr_register_btn.clicked.connect(
             lambda _c=False: self._cpr_register_to_tree(fin=True))  # 状況 kept (12-03)
         # SaveNext = save + next line: the Save outline (grey when disabled)

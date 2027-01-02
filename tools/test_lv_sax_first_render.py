@@ -128,5 +128,4 @@ check("SAX entry: re-reslice right after the default scale",
 v._lv = None
 print("ALL PASS" if not fails else f"{len(fails)} FAILED")
 sys.stdout.flush()
-app.processEvents()
-os._exit(1 if fails else 0)
+os._exit(1 if fails else 0)   # (a last processEvents hung here, 2027-01-02)

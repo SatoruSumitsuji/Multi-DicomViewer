@@ -1122,6 +1122,46 @@ class CPRMixin:
         self._measure_finish_draft()
         return True
 
+    def _cpr_empty_right_save_next(self, which) -> bool:
+        """A right-click on an EMPTY spot of the map pane (no line, point or
+        mark under it: every menu before it has passed) while a Coronary
+        Tree line is open on the short axis to be checked = the SaveNext
+        button (user 2027-01-02). Not on the short-axis pane A (its point
+        menu), nor while a step is under way (Draw / ManualTrack / Draw
+        Point armed, Auto-Track waiting, 自動延長 / 中心点補正 running), a
+        line being set (its right-click confirms it first), a draw type
+        chosen (the 複数点の削除 lasso …), 側枝候補 or VR表示. Deferred
+        out of the mouse handler (the first SaveNext of a CT asks for its
+        folder). True when taken."""
+        c = getattr(self, "_cpr", None)
+        if c is None or which == "A" or which != c.get("src"):
+            return False
+        d = getattr(self, "_draft", None)
+        if (getattr(self, "_mode", "3D") != "3D"
+                or not getattr(self, "_meas_on", False)
+                or getattr(self, "_meas_type", None)
+                or not self._coro_work_on()
+                or self._cpr_src_measure() is None
+                or (isinstance(d, dict) and d.get("pts"))
+                or getattr(self, "_cpr_headless", None) is not None
+                or self._coro_exit_blocked()
+                or self._cpr_branch_on()
+                or self._cpr_vr_active()
+                or not self._cpr_can_save()):
+            return False
+        from PyQt6.QtCore import QTimer
+        cpr = c
+        QTimer.singleShot(0, lambda: self._cpr_empty_right_fire(cpr))
+        return True
+
+    def _cpr_empty_right_fire(self, cpr) -> None:
+        """The deferred SaveNext of _cpr_empty_right_save_next — only if the
+        same short axis is still open (not closed / saved meanwhile)."""
+        if getattr(self, "_cpr", None) is not cpr \
+                or self._coro_exit_blocked():
+            return
+        self._cpr_register_to_tree(fin=True)     # = the SaveNext button
+
     def _cpr_nothing_to_save(self) -> bool:
         """Save / SaveEdit / SaveNext / SaveExit with the short axis left
         open on a line that is gone (deleted): told 「保存する CPR 線が
@@ -2237,7 +2277,8 @@ class CPRMixin:
             "ます。右クリックで確定すると保存・登録して短軸を開き、近くの線"
             "（3 mm 以内）に接続します。最初の点の 3 mm 以内に他の線がないときは"
             "確認が出ます（位置調整で置き直せます）。もう一度押すと終了します"
-            "（2点以上あれば確定）"))
+            "（2点以上あれば確定）。短軸で確認したあとは、右ペインの何もない所"
+            "の右クリックで SaveNext と同じく保存して次の線へ進みます"))
         b.clicked.connect(lambda _=False: self._coro_manual_clicked())
         row.addWidget(b)
         return b

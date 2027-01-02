@@ -2186,7 +2186,6 @@
   "研究用DICOMビューワ": "研究用DICOM查看器",
   "確定": "确定",
   "確定したCPR線を Next と同じく連番の仮名で保存・登録してから、冠動脈MPR/短軸モードを終了します（保存先フォルダの選択をキャンセルした場合は終了しません）。": "与 Next 相同，以编号临时名保存并登记已确定的 CPR 线，然后退出冠状动脉 MPR/短轴模式（取消选择保存文件夹时不退出）。",
-  "確定したCPR線を連番の仮名（01.cpr.json, 02.cpr.json …）で保存して Coronary Tree に登録し、続けて次の線を描けるようにします。読み込んだ線・編集中の線は元のファイルに上書き。名前は最後に Coronary Tree の DetailName / FixName →「ファイル名更新」で付けます。": "将已确定的 CPR 线以编号临时名（01.cpr.json, 02.cpr.json …）保存并登记到 Coronary Tree，然后可以继续绘制下一条线。已读取或正在编辑的线覆盖其原文件。名称最后在 Coronary Tree 中用 DetailName / FixName →「更新文件名」设置。",
   "秒": "秒",
   "移動": "移动",
   "種別": "类型",
@@ -2686,7 +2685,6 @@
   "ManualTrack": "ManualTrack",
   "ManualTrack で描画中です。右クリックで線を確定してから AutoTrack を押してください。": "正在用 ManualTrack 绘制。请右键确认线后再按 AutoTrack。",
   "ManualTrack：冠動脈の上を近位から順にクリックして点を置き、右クリックで確定します（Rotation・Paging は Alt+ドラッグ）": "ManualTrack：从近端开始依次在冠状动脉上单击放置点，右键确定（Rotation/Paging 用 Alt+拖动）",
-  "ManualTrack：押してから冠動脈の上を近位から順にクリックして点を置きます（Auto-Track はしません。Center Correction がオンなら、置いた点を内腔の中心へ寄せます）。Rotation・Paging は Alt+ドラッグで使えます。右クリックで確定すると保存・登録して短軸を開き、近くの線（3 mm 以内）に接続します。最初の点の 3 mm 以内に他の線がないときは確認が出ます（位置調整で置き直せます）。もう一度押すと終了します（2点以上あれば確定）": "ManualTrack：按下后，从近端开始依次在冠状动脉上单击放置点（不进行 Auto-Track；Center Correction 开启时，放置的点会移到管腔中心）。Rotation/Paging 可用 Alt+拖动。右键确定后保存、登记并打开短轴，并连接到附近的线（3 mm 以内）。第一个点 3 mm 内没有其他线时会提示确认（选择“调整位置”可重新放置）。再按一次结束（有 2 个以上点时确定）",
   "ManualTrack：最初の点を、接続する線（3 mm 以内）の上に置き直してください": "ManualTrack：请把第一个点重新放在要连接的线上（3 mm 以内）",
   "No-LM（LM なし）にしました。AutoTrack を使えます。": "已设为 No-LM（无 LM）。可以使用 AutoTrack。",
   "位置調整": "调整位置",
@@ -2863,5 +2861,7 @@
   "Pane name": "窗格名称",
   "Pane Name": "窗格名称",
   "Pane name for this data (shown in the pane band, the Info list and Orthogonal-View; empty = none):": "此数据的窗格名称（显示在窗格标题栏、信息面板列表和 Orthogonal-View 中；留空 = 无）：",
-  "Show all tabs": "显示所有标签页"
+  "Show all tabs": "显示所有标签页",
+  "確定したCPR線を連番の仮名（01.cpr.json, 02.cpr.json …）で保存して Coronary Tree に登録し、続けて次の線を描けるようにします。読み込んだ線・編集中の線は元のファイルに上書き。名前は最後に Coronary Tree の DetailName / FixName →「ファイル名更新」で付けます。短軸で確認しているときは、右ペインの何もない所の右クリックでも同じ動作になります。": "将已确定的 CPR 线以编号临时名（01.cpr.json, 02.cpr.json …）保存并登记到 Coronary Tree，然后可以继续绘制下一条线。已读取或正在编辑的线覆盖其原文件。名称最后在 Coronary Tree 中用 DetailName / FixName →「更新文件名」设置。在短轴上检查时，在右侧窗格的空白处右键单击也执行相同操作。",
+  "ManualTrack：押してから冠動脈の上を近位から順にクリックして点を置きます（Auto-Track はしません。Center Correction がオンなら、置いた点を内腔の中心へ寄せます）。Rotation・Paging は Alt+ドラッグで使えます。右クリックで確定すると保存・登録して短軸を開き、近くの線（3 mm 以内）に接続します。最初の点の 3 mm 以内に他の線がないときは確認が出ます（位置調整で置き直せます）。もう一度押すと終了します（2点以上あれば確定）。短軸で確認したあとは、右ペインの何もない所の右クリックで SaveNext と同じく保存して次の線へ進みます": "ManualTrack：按下后，从近端开始依次在冠状动脉上单击放置点（不进行 Auto-Track；Center Correction 开启时，放置的点会移到管腔中心）。Rotation/Paging 可用 Alt+拖动。右键确定后保存、登记并打开短轴，并连接到附近的线（3 mm 以内）。第一个点 3 mm 内没有其他线时会提示确认（选择“调整位置”可重新放置）。再按一次结束（有 2 个以上点时确定）。在短轴上检查后，在右侧窗格的空白处右键单击，会像 SaveNext 一样保存并进入下一条线。"
 }

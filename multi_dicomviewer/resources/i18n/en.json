@@ -1009,7 +1009,6 @@
   "研究用DICOMビューワ": "Research DICOM Viewer",
   "確定": "Confirm",
   "確定したCPR線を Next と同じく連番の仮名で保存・登録してから、冠動脈MPR/短軸モードを終了します（保存先フォルダの選択をキャンセルした場合は終了しません）。": "Save and register the confirmed CPR line under the next serial name (as Next does), then leave coronary MPR / short-axis mode (it does not exit if the folder choice is cancelled).",
-  "確定したCPR線を連番の仮名（01.cpr.json, 02.cpr.json …）で保存して Coronary Tree に登録し、続けて次の線を描けるようにします。読み込んだ線・編集中の線は元のファイルに上書き。名前は最後に Coronary Tree の DetailName / FixName →「ファイル名更新」で付けます。": "Save the confirmed CPR line under a serial provisional name (01.cpr.json, 02.cpr.json …), register it in the Coronary Tree and get ready to draw the next line. A loaded or edited line overwrites its own file. Names are given at the end in the Coronary Tree (DetailName / FixName → Rename files).",
   "秒": "s",
   "移動": "Move",
   "種別": "Type",
@@ -1446,7 +1445,6 @@
   "LM を自動で作れませんでした（LMend から大動脈まで内腔を追えませんでした）。LM は ManualTrack で引いてください（LMend はそのままです）。": "The LM could not be created automatically (the lumen could not be followed from the LMend to the aorta). Draw the LM with ManualTrack (the LMend is kept).",
   "ManualTrack で描画中です。右クリックで線を確定してから AutoTrack を押してください。": "Drawing with ManualTrack. Confirm the line with a right-click, then press AutoTrack.",
   "ManualTrack：冠動脈の上を近位から順にクリックして点を置き、右クリックで確定します（Rotation・Paging は Alt+ドラッグ）": "ManualTrack: click points on the coronary artery from proximal on, then right-click to confirm (Rotation / Paging with Alt+drag)",
-  "ManualTrack：押してから冠動脈の上を近位から順にクリックして点を置きます（Auto-Track はしません。Center Correction がオンなら、置いた点を内腔の中心へ寄せます）。Rotation・Paging は Alt+ドラッグで使えます。右クリックで確定すると保存・登録して短軸を開き、近くの線（3 mm 以内）に接続します。最初の点の 3 mm 以内に他の線がないときは確認が出ます（位置調整で置き直せます）。もう一度押すと終了します（2点以上あれば確定）": "ManualTrack: press it, then click points on the coronary artery from proximal on (no Auto-Track; with Center Correction on, each point is moved to the lumen centre). Rotation / Paging work with Alt+drag. Right-click confirms: the line is saved and registered, its short axis opens and it is connected to a nearby line (within 3 mm). When no other line is within 3 mm of the first point you are asked (Adjust position lets you place it again). Press again to finish (confirmed when there are 2 points or more)",
   "ManualTrack：最初の点を、接続する線（3 mm 以内）の上に置き直してください": "ManualTrack: place the first point again on the line to connect to (within 3 mm)",
   "No-LM（LM なし）にしました。AutoTrack を使えます。": "Set to No-LM (no LM). AutoTrack can be used.",
   "位置調整": "Adjust Position",
@@ -1770,5 +1768,7 @@
   "全ての血管を消去しますか?\n（元の .cpr.json ファイルは削除されません）": "Remove all vessels?\n(The original .cpr.json files are not deleted.)",
   "この断面の Epi 候補点はすべて取り消しました（他の断面の Epi 線は消えません）。": "All Epi points on this plane are undone (the Epi lines of the other planes are not removed).",
   "この断面（{p}）の {k} 線を全て消去しますか？\n（他の断面の線と設定点は消えません）": "Remove the whole {k} line of this plane ({p})?\n(The lines and set points of the other planes stay.)",
-  "Epi 線の確定を取り消しました（描きかけに戻しました）。": "The Epi line's finish is undone (back to the trace)."
+  "Epi 線の確定を取り消しました（描きかけに戻しました）。": "The Epi line's finish is undone (back to the trace).",
+  "確定したCPR線を連番の仮名（01.cpr.json, 02.cpr.json …）で保存して Coronary Tree に登録し、続けて次の線を描けるようにします。読み込んだ線・編集中の線は元のファイルに上書き。名前は最後に Coronary Tree の DetailName / FixName →「ファイル名更新」で付けます。短軸で確認しているときは、右ペインの何もない所の右クリックでも同じ動作になります。": "Save the confirmed CPR line under a serial provisional name (01.cpr.json, 02.cpr.json …), register it in the Coronary Tree and get ready to draw the next line. A loaded or edited line overwrites its own file. Names are given at the end in the Coronary Tree (DetailName / FixName → Rename files). While the short axis is being checked, a right-click on an empty spot of the right pane does the same.",
+  "ManualTrack：押してから冠動脈の上を近位から順にクリックして点を置きます（Auto-Track はしません。Center Correction がオンなら、置いた点を内腔の中心へ寄せます）。Rotation・Paging は Alt+ドラッグで使えます。右クリックで確定すると保存・登録して短軸を開き、近くの線（3 mm 以内）に接続します。最初の点の 3 mm 以内に他の線がないときは確認が出ます（位置調整で置き直せます）。もう一度押すと終了します（2点以上あれば確定）。短軸で確認したあとは、右ペインの何もない所の右クリックで SaveNext と同じく保存して次の線へ進みます": "ManualTrack: press it, then click points on the coronary artery from proximal on (no Auto-Track; with Center Correction on, each point is moved to the lumen centre). Rotation / Paging work with Alt+drag. Right-click confirms: the line is saved and registered, its short axis opens and it is connected to a nearby line (within 3 mm). When no other line is within 3 mm of the first point you are asked (Adjust position lets you place it again). Press again to finish (confirmed when there are 2 points or more). After checking on the short axis, a right-click on an empty spot of the right pane saves and goes on to the next line, as SaveNext does."
 }

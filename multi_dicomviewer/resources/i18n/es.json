@@ -2186,7 +2186,6 @@
   "研究用DICOMビューワ": "Visor DICOM para investigación",
   "確定": "Confirmar",
   "確定したCPR線を Next と同じく連番の仮名で保存・登録してから、冠動脈MPR/短軸モードを終了します（保存先フォルダの選択をキャンセルした場合は終了しません）。": "Guarda y registra la línea CPR confirmada con el siguiente nombre numerado (como Siguiente) y sale del modo MPR coronario / eje corto (no sale si se cancela la elección de carpeta).",
-  "確定したCPR線を連番の仮名（01.cpr.json, 02.cpr.json …）で保存して Coronary Tree に登録し、続けて次の線を描けるようにします。読み込んだ線・編集中の線は元のファイルに上書き。名前は最後に Coronary Tree の DetailName / FixName →「ファイル名更新」で付けます。": "Guarda la línea CPR confirmada con un nombre provisional numerado (01.cpr.json, 02.cpr.json …), la registra en el Coronary Tree y deja listo el trazado de la siguiente. Una línea cargada o en edición sobrescribe su propio archivo. Los nombres se ponen al final en el Coronary Tree (DetailName / FixName → Renombrar archivos).",
   "秒": "s",
   "移動": "Mover",
   "種別": "Tipo",
@@ -2686,7 +2685,6 @@
   "ManualTrack": "ManualTrack",
   "ManualTrack で描画中です。右クリックで線を確定してから AutoTrack を押してください。": "Dibujando con ManualTrack. Confirme la línea con clic derecho y luego pulse AutoTrack.",
   "ManualTrack：冠動脈の上を近位から順にクリックして点を置き、右クリックで確定します（Rotation・Paging は Alt+ドラッグ）": "ManualTrack: haga clic en puntos sobre la coronaria desde proximal y confirme con clic derecho (Rotation / Paging con Alt+arrastrar)",
-  "ManualTrack：押してから冠動脈の上を近位から順にクリックして点を置きます（Auto-Track はしません。Center Correction がオンなら、置いた点を内腔の中心へ寄せます）。Rotation・Paging は Alt+ドラッグで使えます。右クリックで確定すると保存・登録して短軸を開き、近くの線（3 mm 以内）に接続します。最初の点の 3 mm 以内に他の線がないときは確認が出ます（位置調整で置き直せます）。もう一度押すと終了します（2点以上あれば確定）": "ManualTrack: púlselo y haga clic en puntos sobre la coronaria desde proximal (sin Auto-Track; con Center Correction activado, cada punto se lleva al centro de la luz). Rotation / Paging funcionan con Alt+arrastrar. El clic derecho confirma: la línea se guarda y registra, se abre su eje corto y se conecta a una línea cercana (a menos de 3 mm). Si no hay otra línea a menos de 3 mm del primer punto, se pregunta (Ajustar posición permite colocarlo de nuevo). Púlselo otra vez para terminar (se confirma con 2 puntos o más)",
   "ManualTrack：最初の点を、接続する線（3 mm 以内）の上に置き直してください": "ManualTrack: coloque de nuevo el primer punto sobre la línea a la que conectar (a menos de 3 mm)",
   "No-LM（LM なし）にしました。AutoTrack を使えます。": "Se definió No-LM (sin LM). Ya puede usar AutoTrack.",
   "位置調整": "Ajustar posición",
@@ -2863,5 +2861,7 @@
   "Pane name": "Nombre del panel",
   "Pane Name": "Nombre del panel",
   "Pane name for this data (shown in the pane band, the Info list and Orthogonal-View; empty = none):": "Nombre del panel para estos datos (se muestra en la barra del panel, la lista de Info y Orthogonal-View; vacío = ninguno):",
-  "Show all tabs": "Mostrar todas las pestañas"
+  "Show all tabs": "Mostrar todas las pestañas",
+  "確定したCPR線を連番の仮名（01.cpr.json, 02.cpr.json …）で保存して Coronary Tree に登録し、続けて次の線を描けるようにします。読み込んだ線・編集中の線は元のファイルに上書き。名前は最後に Coronary Tree の DetailName / FixName →「ファイル名更新」で付けます。短軸で確認しているときは、右ペインの何もない所の右クリックでも同じ動作になります。": "Guarda la línea CPR confirmada con un nombre provisional numerado (01.cpr.json, 02.cpr.json …), la registra en el Coronary Tree y deja listo el trazado de la siguiente. Una línea cargada o en edición sobrescribe su propio archivo. Los nombres se ponen al final en el Coronary Tree (DetailName / FixName → Renombrar archivos). Mientras se revisa el eje corto, un clic derecho en un lugar vacío del panel derecho hace lo mismo.",
+  "ManualTrack：押してから冠動脈の上を近位から順にクリックして点を置きます（Auto-Track はしません。Center Correction がオンなら、置いた点を内腔の中心へ寄せます）。Rotation・Paging は Alt+ドラッグで使えます。右クリックで確定すると保存・登録して短軸を開き、近くの線（3 mm 以内）に接続します。最初の点の 3 mm 以内に他の線がないときは確認が出ます（位置調整で置き直せます）。もう一度押すと終了します（2点以上あれば確定）。短軸で確認したあとは、右ペインの何もない所の右クリックで SaveNext と同じく保存して次の線へ進みます": "ManualTrack: púlselo y haga clic en puntos sobre la coronaria desde proximal (sin Auto-Track; con Center Correction activado, cada punto se lleva al centro de la luz). Rotation / Paging funcionan con Alt+arrastrar. El clic derecho confirma: la línea se guarda y registra, se abre su eje corto y se conecta a una línea cercana (a menos de 3 mm). Si no hay otra línea a menos de 3 mm del primer punto, se pregunta (Ajustar posición permite colocarlo de nuevo). Púlselo otra vez para terminar (se confirma con 2 puntos o más). Tras revisar en el eje corto, un clic derecho en un lugar vacío del panel derecho guarda y pasa a la siguiente línea, como SaveNext."
 }
