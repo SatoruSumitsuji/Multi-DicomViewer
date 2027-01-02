@@ -409,10 +409,11 @@ check("pygfx: set_coronary_vessel_hide_cb exists (main window wires it)",
       "def set_coronary_vessel_hide_cb" in _SRC["ct_viewer_pygfx.py"])
 check("VTK: list-selected vessel drawn orange 1.5x",
       "_CORO_SEL_RGB" in _SRC["ct_viewer.py"]
-      and "2.6 * 1.5" in _SRC["ct_viewer.py"])
+      and "CORO_LINE_W * 1.5" in _SRC["ct_viewer.py"])   # (2027-01-02)
 check("pygfx: list-selected vessel drawn orange 1.5x",
       "rgb = _CORO_SEL_RGB" in _SRC["ct_viewer_pygfx.py"]
-      and "2.2 * 1.5 if sel" in _SRC["ct_viewer_pygfx.py"])
+      and "wk = 1.5 if sel" in _SRC["ct_viewer_pygfx.py"]
+      and "wk * CORO_LINE_W" in _SRC["ct_viewer_pygfx.py"])   # (2027-01-02)
 
 # ---------------------------------------------------------------- tree tab
 from PyQt6.QtCore import QPoint  # noqa: E402
