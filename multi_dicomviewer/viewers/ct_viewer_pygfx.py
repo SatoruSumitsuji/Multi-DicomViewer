@@ -122,14 +122,13 @@ from multi_dicomviewer.ui.measure_style_menu import (
 #: Coronary Tree list selection on the image: orange, 1.5x the line width
 _CORO_SEL_RGB = (255, 140, 0)
 
-#: The Coronary Tree's CPR lines on the MPR panes (user 2027-01-02): ALL
-#: SOLID — no 点線 any more (on Windows the translucent short segments
-#: overlapped into beads, so every line read dotted) — and the stretch IN
-#: the slice (both ends ≤ 1 mm off the plane) WIDER than the rest. Opaque,
-#: so they stay clear with the image made transparent. Widths in logical
-#: px (the selected line 1.5×); the same on Windows and Mac.
-CORO_LINE_W = 4.0          # in the slice
-CORO_LINE_W_OFF = 2.0      # off it (or half off)
+#: The Coronary Tree's CPR lines on the MPR panes (user 2027-01-02): one
+#: look along the whole line — no 実線 / 点線 or width by the slice any
+#: more (the part in the slice lies on the vessel's bright lumen anyway);
+#: solid and opaque, so clear with the image made transparent (the
+#: translucent short segments overlapped into beads on Windows). Width in
+#: logical px (the selected line 1.5×); the same on Windows and Mac.
+CORO_LINE_W = 2.0
 CORO_ALPHA = 255
 
 _SPIN_SIGN = 1.0
@@ -1727,36 +1726,19 @@ class _Overlay(QWidget):
                 rgb = _CORO_SEL_RGB
             # One numpy pass for the whole centreline (Rotation / Paging
             # repaint this every step — a point-by-point projection + a pen
-            # per segment took ~200 ms for 30 lines, user 2027-01-02): the
-            # same projection; runs of one style (on-plane solid / half-off
-            # faint / off-plane dotted) drawn as one polyline each.
+            # per segment took ~200 ms for 30 lines, user 2027-01-02), drawn
+            # as ONE solid polyline: the same look along the whole line (no
+            # 実線 / 点線 or width by the slice any more, user 2027-01-02).
             try:
                 P3 = np.asarray(pts3d, float).reshape(-1, 3)
             except (TypeError, ValueError):
                 continue
             dP = P3 - _po
             sx, sy = v._world_to_screen_arr(key, dP @ _pu, dP @ _pv)
-            off = np.abs(dP @ _pn) > 1.0
-            # per segment: 0 = on-plane, 1 = one end off, 2 = both off
-            sty = off[:-1].astype(np.int8) + off[1:].astype(np.int8)
-            cut = np.flatnonzero(np.diff(sty)) + 1
-            starts = np.concatenate(([0], cut))
-            ends = np.concatenate((cut, [len(sty)]))
-            pens = {}
-            for s0, s1 in zip(starts.tolist(), ends.tolist()):
-                k = int(sty[s0])
-                pen = pens.get(k)
-                if pen is None:
-                    # all solid, opaque (user 2027-01-02): in the slice
-                    # wide, (half) off it thin
-                    pen = QPen(QColor(rgb[0], rgb[1], rgb[2], CORO_ALPHA),
-                               wk * (CORO_LINE_W if k == 0
-                                     else CORO_LINE_W_OFF))
-                    pens[k] = pen
-                p.setPen(pen)
-                p.drawPolyline(QPolygonF([
-                    QPointF(x, y) for x, y in zip(sx[s0:s1 + 1].tolist(),
-                                                  sy[s0:s1 + 1].tolist())]))
+            p.setPen(QPen(QColor(rgb[0], rgb[1], rgb[2], CORO_ALPHA),
+                          wk * CORO_LINE_W))
+            p.drawPolyline(QPolygonF([
+                QPointF(x, y) for x, y in zip(sx.tolist(), sy.tolist())]))
             # Name label at the proximal end (off by default — see _coro_names).
             name = ves.get("name", "")
             if name and ves.get("vid") in v._coro_names:

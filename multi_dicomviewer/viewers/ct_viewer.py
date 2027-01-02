@@ -184,14 +184,13 @@ from multi_dicomviewer.ui.measure_style_menu import (
 #: Coronary Tree list selection on the image: orange, 1.5x the line width
 _CORO_SEL_RGB = (255, 140, 0)
 
-#: The Coronary Tree's CPR lines on the MPR panes (user 2027-01-02): ALL
-#: SOLID — no 点線 any more (on Windows the translucent short segments
-#: overlapped into beads, so every line read dotted) — and the stretch IN
-#: the slice (both ends ≤ 1 mm off the plane) WIDER than the rest. Opaque,
-#: so they stay clear with the image made transparent. Widths in logical
-#: px (the selected line 1.5×); the same on Windows and Mac.
-CORO_LINE_W = 4.0          # in the slice
-CORO_LINE_W_OFF = 2.0      # off it (or half off)
+#: The Coronary Tree's CPR lines on the MPR panes (user 2027-01-02): one
+#: look along the whole line — no 実線 / 点線 or width by the slice any
+#: more (the part in the slice lies on the vessel's bright lumen anyway);
+#: solid and opaque, so clear with the image made transparent (the
+#: translucent short segments overlapped into beads on Windows). Width in
+#: logical px (the selected line 1.5×); the same on Windows and Mac.
+CORO_LINE_W = 2.0
 CORO_ALPHA = 255
 
 _TOOLS = ("ZOOM", "MOVE", "ROTATE", "SPIN", "PAGING", "THICK", "WL")
@@ -3061,7 +3060,7 @@ class _Pane:
         if hasattr(cva.GetProperty(), "SetRenderLinesAsTubes"):
             cva.GetProperty().SetRenderLinesAsTubes(True)
         self.ren.AddActor(cva)
-        self._meas_line_actors.append((CORO_LINE_W, cva))   # in the slice
+        self._meas_line_actors.append((CORO_LINE_W, cva))   # the lines
         self.coro_dash_mapper = vtkPolyDataMapper()
         self.coro_dash_mapper.SetInputData(vtkPolyData())
         self.coro_dash_mapper.ScalarVisibilityOn()
@@ -3070,11 +3069,11 @@ class _Pane:
         cvd = vtkActor()
         cvd.SetMapper(self.coro_dash_mapper)
         cvd.GetProperty().SetColor(0.85, 0.4, 0.4)
-        cvd.GetProperty().SetLineWidth(CORO_LINE_W_OFF)
+        cvd.GetProperty().SetLineWidth(CORO_LINE_W)
         if hasattr(cvd.GetProperty(), "SetRenderLinesAsTubes"):
             cvd.GetProperty().SetRenderLinesAsTubes(True)
         self.ren.AddActor(cvd)
-        self._meas_line_actors.append((CORO_LINE_W_OFF, cvd))   # off it (thin)
+        self._meas_line_actors.append((CORO_LINE_W, cvd))   # (kept empty)
         # guides on the MPR plane (user 2026-11-29): the Epi border (心外膜,
         # solid green) + the RCA想定空間 outline (dotted) — per-cell RGBA
         self.guide_mapper = vtkPolyDataMapper()
@@ -3087,8 +3086,8 @@ class _Pane:
         gda.GetProperty().SetLineWidth(1.6)
         self.ren.AddActor(gda)
         self._meas_line_actors.append((1.6, gda))
-        # The vessel selected in the Coronary Tree list: orange, 1.5× wide
-        # (in the slice wide + off it thin), on top of the other centrelines.
+        # The vessel selected in the Coronary Tree list: orange, 1.5× wide,
+        # on top of the other centrelines (the 2nd actor is kept empty).
         self.coro_sel_mappers = []
         for _dash in (False, True):
             _m = vtkPolyDataMapper()
@@ -3102,8 +3101,7 @@ class _Pane:
             if hasattr(_a.GetProperty(), "SetRenderLinesAsTubes"):
                 _a.GetProperty().SetRenderLinesAsTubes(True)
             self.ren.AddActor(_a)
-            self._meas_line_actors.append(
-                ((CORO_LINE_W_OFF if _dash else CORO_LINE_W) * 1.5, _a))
+            self._meas_line_actors.append((CORO_LINE_W * 1.5, _a))
             self.coro_sel_mappers.append(_m)
         # CT Territory target markers: pale-red filled dots at each Target point.
         self.coro_target_mapper = vtkPolyDataMapper()
@@ -13904,19 +13902,12 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
             # all points at once (user 2026-12-03 重い: point by point)
             D = np.asarray(pts3d, float).reshape(-1, 3) - _po
             out = np.stack([D @ _pu, D @ _pv], 1)
-            off = np.abs(D @ _pn) > 1.0
             seg = np.stack([out[:-1], out[1:]], 1)
-            either = off[:-1] | off[1:]
-            # all solid and opaque (user 2027-01-02): in the slice → the
-            # wide actor, (half) off it → the thin one ("dash" lists)
-            rgba = (rgb[0], rgb[1], rgb[2], CORO_ALPHA)
-            if either.any():
-                l_dash.append(seg[either])
-                l_dash_c.append(np.tile(rgba, (int(either.sum()), 1)))
-            inr = ~either
-            if inr.any():
-                l_solid.append(seg[inr])
-                l_solid_c.append(np.tile(rgba, (int(inr.sum()), 1)))
+            # one look along the whole line (user 2027-01-02): solid,
+            # opaque, no split by the slice (the "dash" lists stay empty)
+            l_solid.append(seg)
+            l_solid_c.append(np.tile((rgb[0], rgb[1], rgb[2], CORO_ALPHA),
+                                     (len(seg), 1)))
             if ves.get("vid") in self._coro_names:   # names off by default
                 labels.append((ves.get("name", ""),
                                (float(out[0, 0]), float(out[0, 1])), rgb, sel))
