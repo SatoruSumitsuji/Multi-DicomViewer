@@ -97,6 +97,7 @@ from multi_dicomviewer.i18n import t, tjoin
 from multi_dicomviewer.viewers.cpr_mixin import CPRMixin
 from multi_dicomviewer.viewers.lv_epi_template_mixin import LVEpiTemplateMixin
 from multi_dicomviewer.viewers.lv_epi_track_mixin import LVEpiTrackMixin
+from multi_dicomviewer.viewers.lv_flow_mixin import LVFlowMixin
 from multi_dicomviewer.viewers.lv_sax_smooth_mixin import LVSaxSmoothMixin
 from multi_dicomviewer.viewers.valve_auto_mixin import ValveAutoMixin
 from multi_dicomviewer.viewers.ct_mode_bar import CTModeBarMixin
@@ -3629,7 +3630,7 @@ class _ColorMapDialog(QDialog):
 
 # --------------------------------------------------------------- viewer
 class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
-               ValveAutoMixin, CTModeBarMixin, AbstractViewer):
+               ValveAutoMixin, CTModeBarMixin, LVFlowMixin, AbstractViewer):
     handles_modality = "CT"
     #: emitted by the series-navigation buttons ("first"/"prev"/"next"/"last")
     #: — the shell steps through this study's CT series (angio-style F/A nav)
@@ -5283,7 +5284,8 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
             t("Show the auto Endo border (from the blood pool, papillary filled) "
               "as a display-only overlay — free to rotate/spin. Recomputes for "
               "the current HU range."))
-        self._lvv_auto_endo_btn.clicked.connect(self._lvv_toggle_auto_endo)
+        self._lvv_auto_endo_btn.clicked.connect(   # + LV-Blood, Epi on
+            self._lvv_auto_endo_click)
         # LVD表示: show/hide the LV-diameter measurement. The LVD plane (MV
         # leaflet-tip level) is set MANUALLY — first press prompts to set it on
         # the long-axis centreline, next press captures that level. Once set the
@@ -5403,7 +5405,8 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         self._lv_save_btn = FitButton(t("Save"))
         self._lv_save_btn.setHelpToolTip(
             t("Save this sub-mode's border to a file"))
-        self._lv_save_btn.clicked.connect(self._lv_save)
+        self._lv_save_btn.clicked.connect(
+            lambda *_a: self._lv_save_exit("contour"))
         self._lv_load_btn = FitButton(t("Load"))
         self._lv_load_btn.setHelpToolTip(
             t("Load a previously-saved border and apply it"))
@@ -5516,7 +5519,8 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         self._lvv_save_btn = FitButton(t("Save"))
         self._lvv_save_btn.setHelpToolTip(
             t("Save the LV Vol landmarks, HU range, Epi surface and volume"))
-        self._lvv_save_btn.clicked.connect(self._lvv_save)
+        self._lvv_save_btn.clicked.connect(
+            lambda *_a: self._lv_save_exit("blood"))
         self._lvv_load_btn = FitButton(t("Load"))
         self._lvv_load_btn.setHelpToolTip(t("Load a saved LV Vol dataset"))
         self._lvv_load_btn.clicked.connect(self._lvv_load)
@@ -5597,10 +5601,8 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         self._lv_ve_save_btn.setHelpToolTip(t(
             "Save to a file. (MV-AoV+Apex: .MVAoVLv.json and "
             ".ApxLv.json of the same name.)"))
-        self._lv_ve_save_btn.clicked.connect(
-            lambda: self._lv_mvapex_save()
-            if (self._lv_valve_edit or "mitral") == "mitral"
-            else self._lv_save_valve(self._lv_valve_edit))
+        self._lv_ve_save_btn.clicked.connect(     # MV-AoV+Apex: → Exit
+            lambda *_a: self._lv_save_exit("valve"))
         r2ve.addWidget(self._lv_ve_save_btn)
         self._lv_ve_load_btn = FitButton(t("Load"))
         self._lv_ve_load_btn.setHelpToolTip(t(
@@ -10764,7 +10766,7 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
             QMessageBox.critical(self.window(), t("LV Vol (error)"),
                                  traceback.format_exc() or repr(exc))
 
-    def _lvv_save(self) -> None:
+    def _lvv_save(self, exit_after: bool = False) -> None:
         """Save the LV Vol dataset. If no volume yet, offer to save without it,
         compute-then-save, or cancel (mirrors the contour LV Save)."""
         from PyQt6.QtWidgets import QMessageBox
@@ -10773,6 +10775,11 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
             QMessageBox.information(self.window(), t("LV Vol"),
                                    t("Set the apex first."))
             return
+
+        def save():
+            # Save → Exit (user 2027-01-02) once the file is written
+            if self._lvv_do_save() and exit_after:
+                self._lv_submode_exit()
         if lvv.get("last_ml") is None:
             box = QMessageBox(self.window())
             box.setWindowTitle(t("LV Vol"))
@@ -10786,11 +10793,11 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
             box.exec()
             clicked = box.clickedButton()
             if clicked is b_yes:
-                self._lvv_calc(then=self._lvv_do_save)   # compute → then save
+                self._lvv_calc(then=save)   # compute → then save
             elif clicked is b_no:
-                self._lvv_do_save()
+                save()
             return
-        self._lvv_do_save()
+        save()
 
     def _lvv_restore_blood(self, bd) -> bool:
         """Decode an embedded blood mask (BldLv.json 'blood') into memory and
@@ -11068,7 +11075,7 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         except Exception:                                # noqa: BLE001
             return None
 
-    def _lvv_do_save(self) -> None:
+    def _lvv_do_save(self) -> bool:
         from PyQt6.QtWidgets import QFileDialog, QMessageBox
         import json
         import os
@@ -11100,6 +11107,7 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         self._lvv_saved_sig = self._lvv_content_sig(data)   # Exit: no warn
         QMessageBox.information(self.window(), t("LV Vol"),
                                t("Saved: {p}", p=os.path.basename(path)))
+        return True                          # written (Save → Exit)
 
     # ---- FullLV: the EpiLv + BldLv territory bundle ---------------------
     def _full_lv_snapshot(self) -> None:
@@ -17206,17 +17214,15 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
                 "rec": self._lv_measure_copy(m)}
         self._undo_record(lambda s=snap: self._lv_undo_create(s),
                           lambda s=snap: self._lv_redo_create(s))
+        self._undo_cmds[-1]["lv_create"] = (pane, snap["tag"])
+        self._undo_cmds[-1]["lv_snap"] = snap
 
     def _lv_undo_create(self, snap) -> bool:
         """Ctrl+Z on a created border → confirm, then delete it + its contour.
         Returns False if the user cancels (the border is kept)."""
-        from PyQt6.QtWidgets import QMessageBox
         if self._lv is None:
             return True
-        if QMessageBox.question(
-                self.window(), t("LV EF"),
-                t("This deletes the whole border. OK?")) \
-                != QMessageBox.StandardButton.Yes:
+        if not self._lv_undo_create_ask(snap):   # names the plane
             return False
         pane, tag = snap["pane"], tuple(snap["tag"])
         for i, mm in enumerate(list(self._measures.get(pane, []))):
@@ -17229,6 +17235,7 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         if self._lv_sax_active():
             self._redraw_lv(self._lv["sax_pane"])
             self.pane[self._lv["sax_pane"]].render()
+        self._lv_after_create_undo()      # 心基部心筋点 markers / guide follow
         return True
 
     def _lv_redo_create(self, snap) -> bool:
@@ -17251,6 +17258,7 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         if self._lv_sax_active():
             self._redraw_lv(self._lv["sax_pane"])
             self.pane[self._lv["sax_pane"]].render()
+        self._lv_after_create_undo()      # 心基部心筋点 markers / guide follow
         return True
 
     def _undo_last(self) -> None:
@@ -17268,6 +17276,8 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
             self._draft_pop_point()
             return
         if self._lv_pick_undo():          # MV+Apex Auto: drop the MV click
+            return
+        if self._lv_undo_stops_here():    # Epi: not another plane's line
             return
         if not getattr(self, "_undo_cmds", None) or self._undo_idx <= 0:
             return
@@ -20854,6 +20864,7 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         explicitly."""
         lv = self._lv
         if lv.get("target") in ("endo", "epi"):
+            fold = self._lv_fold_begin()      # the commit = ONE Ctrl+Z step
             self._lv_capture_current()
             # Add the MV terminal point NOW (previously only added on a plane
             # step), so the basal endpoint appears the instant the border is
@@ -20863,6 +20874,7 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
             if pas in ("endo", "epi") and lv.get("sax") is None:
                 self._lv_epi_mv_adjust(pas)    # Epi past the MV plane → move it
                 self._lv_snap_base_to_mv(pas)
+            self._lv_fold_end(fold)
             self._lv_update_text()
 
     def _lv_clear_confirm(self) -> None:
@@ -21796,7 +21808,7 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
             self.window(), t("LV EF"),
             t("Exported to {d}:\n{f}", d=outdir, f="\n".join(written)))
 
-    def _lv_save(self) -> None:
+    def _lv_save(self) -> bool:
         from PyQt6.QtWidgets import QFileDialog, QMessageBox
         import json
         import os
@@ -21900,6 +21912,7 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         lines.append(note)
         self._lv_result_lines = lines
         self._lv_update_text()
+        return True                          # written (Save → Exit)
 
     def _lv_load(self) -> None:
         from PyQt6.QtWidgets import QFileDialog, QMessageBox
@@ -24984,10 +24997,9 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         # cross-section shows its orientation (Blood/Endo, observation, …). Its
         # actor is in _overlay_actors, so it hides with the crosshair overlay.
         rcr = 0.7 * self._lv_ring_radius(key)
-        # Pane A's short-axis basis is NEGATED (u = −radial0), so the ○ must be
-        # mirrored the same way the ▲ are (apex_sgn), otherwise it lands on the
-        # reversed side vs the rest of the overlay / vs pane B.
-        ring_sgn = -1.0 if key == "A" else 1.0
+        # The SAME 3-D end of the panes' shared section line in both panes
+        # (user 2027-01-02: a fixed flip of pane A put them at opposite ends).
+        ring_sgn = self._dir_ring_sgn(key)
         rrx, rry = self._lv_ring_pos(key, ccx, ccy,
                                      ring_sgn * float(uh[0]),
                                      ring_sgn * float(uh[1]))

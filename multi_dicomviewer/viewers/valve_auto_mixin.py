@@ -1224,7 +1224,7 @@ class ValveAutoMixin:
             return None
         return fold.text().strip(), clean()
 
-    def _lv_mvapex_save(self) -> None:
+    def _lv_mvapex_save(self) -> bool:
         """Save MV + apex: one dialog, two files of the same name side by side
         (.MVAoVLv.json and .ApxLv.json). Only the MV is written when no apex."""
         from PyQt6.QtWidgets import QMessageBox
@@ -1268,6 +1268,7 @@ class ValveAutoMixin:
         if len(files) == 1:
             msg += "\n\n" + t("心尖部が未設定のため、MV だけ保存しました。")
         QMessageBox.information(self.window(), t("LV"), msg)
+        return True                          # written (Save → Exit)
 
     def _lv_mvapex_load(self) -> None:
         """Load an .MVAoVLv.json / old .MVLv.json (or .ApxLv.json) and its

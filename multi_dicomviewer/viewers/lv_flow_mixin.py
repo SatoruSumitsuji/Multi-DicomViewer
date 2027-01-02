@@ -1,0 +1,199 @@
+"""LV flow shortcuts shared by both CT viewers (Windows VTK / Mac pygfx).
+
+* Save → Exit (user 2027-01-02): 「Save」 of MV-AoV+Apex, 心外膜 (Epi) and
+  Blood/Endo goes on to that step's 「Exit」 once the file is written (a
+  cancelled / failed save stays in the step).
+* Endo-Border(Auto) (user 2027-01-02): a click turns LV-Blood and Epi-Border
+  on, whatever their state (No-Blood / All-Blood / off).
+* Epi trace Ctrl+Z (user 2027-01-02): once the plane's trace points are all
+  taken back, Ctrl+Z stops there — it no longer goes back into ANOTHER plane's
+  Epi line (that asked 「境界全てを消去します」 and removed it); deleting a
+  plane's line asks with the plane's number; afterwards the plane's 心基部心筋点
+  markers are shown again.
+"""
+from __future__ import annotations
+
+from multi_dicomviewer.i18n import t
+
+
+class LVFlowMixin:
+
+    # ------------------------------------------------------- Save → Exit
+    def _lv_save_exit(self, kind, *_a) -> None:
+        """A row's Save: *kind* = "valve" (MV-AoV+Apex), "contour" (Epi) or
+        "blood" (Blood/Endo). Exit follows a save that wrote its file."""
+        if kind == "valve":
+            which = getattr(self, "_lv_valve_edit", None) or "mitral"
+            if which != "mitral":               # another valve: save only
+                self._lv_save_valve(which)
+                return
+            if self._lv_mvapex_save():
+                self._lv_exit_valve()
+        elif kind == "contour":
+            if self._lv_save():
+                self._lv_submode_exit()
+        elif kind == "blood":
+            self._lvv_save(exit_after=True)
+
+    # ------------------------------------------ Endo-Border(Auto) → all on
+    def _lvv_auto_endo_click(self, *_a) -> None:
+        """Endo-Border(Auto) clicked: its own toggle, then — when it turns
+        ON — LV-Blood and Epi-Border on (after the blood pool it may compute
+        first). Turning it off changes nothing else (user 2027-01-02)."""
+        self._lvv_toggle_auto_endo()
+        if not self._lvv_auto_endo_btn.isChecked():
+            return                              # off / refused: nothing else
+        if self._lvv is None or self._lvv_epi_surf is None:
+            return                              # not ready (it said so)
+        self._lvv_force_epi_on()
+        then = getattr(self, "_lvv_calc_then", None)
+        if then is not None:                    # the blood pool is computing
+            def _after(f=then):
+                f()
+                self._lvv_force_blood_on()
+            self._lvv_calc_then = _after
+            return
+        self._lvv_force_blood_on()
+
+    def _lvv_force_epi_on(self) -> None:
+        b = self._lvv_epi_btn
+        if not b.isChecked() or not getattr(self, "_lvv_epi_show", False):
+            b.setChecked(True)
+            self._lvv_toggle_epi()
+
+    def _lvv_force_blood_on(self) -> None:
+        if self._lvv is None:
+            return
+        b = self._lvv_mask_btn
+        if b.isChecked() and getattr(self, "_lvv_mask_on", False):
+            return
+        b.setChecked(False)                     # so the setter turns it on
+        self._lv_set_blood("lv")
+        try:
+            self._lvv_sync_noblood_btn()
+        except Exception:                       # noqa: BLE001
+            pass
+
+    # --------------------------------- the crosshair's ○ (both panes alike)
+    def _dir_ring_sgn(self, key) -> float:
+        """±1 along pane *key*'s section (horizontal) line for its ○ marker.
+        The two panes' section lines are the same 3-D line (where the planes
+        cross); the ○ marks the SAME end of it in both (user 2027-01-02: the
+        left showed it at the RV end, the right at the other). Pane B keeps
+        its +uh end; pane A takes the end lying that way in 3-D."""
+        import math
+
+        import numpy as np
+        if key != "A":
+            return 1.0
+        try:
+            def h3(k):
+                cx, cy = self._cc(k)
+                a = math.radians(self._cross_ang[k])
+                P0 = np.asarray(self._out_to_world3d(k, cx, cy), float)
+                P1 = np.asarray(self._out_to_world3d(
+                    k, cx + math.cos(a), cy + math.sin(a)), float)
+                return P1 - P0
+            return -1.0 if float(h3("A") @ h3("B")) < 0.0 else 1.0
+        except Exception:                       # noqa: BLE001
+            return 1.0
+
+    # ------------------------------------------------ Epi trace Ctrl+Z
+    def _lv_plane_label(self, idx) -> str:
+        try:
+            n = len(self._lv["model"].plane_angles())
+        except Exception:                       # noqa: BLE001
+            return str(int(idx) + 1)
+        return "{}/{}".format(int(idx) % n + 1, n)
+
+    def _lv_undo_stops_here(self) -> bool:
+        """Ctrl+Z with no trace point left on the Epi long-axis trace: True
+        (stop, with a note) when the next command would delete the Epi /
+        Endo line of ANOTHER plane."""
+        try:
+            if not self._lv_at_ready():
+                return False
+            cmds = getattr(self, "_undo_cmds", None)
+            i = int(getattr(self, "_undo_idx", 0))
+            if not cmds or i <= 0:
+                return False
+            lc = cmds[i - 1].get("lv_create")
+            if lc is None:
+                return False
+            lv = self._lv
+            if lc[0] == lv.get("pane") and lc[1][0] == lv.get("plane_idx"):
+                return False                    # this plane's line: asks
+        except Exception:                       # noqa: BLE001
+            return False
+        self._lv_at_note(t(
+            "この断面の Epi 候補点はすべて取り消しました（他の断面の Epi 線は"
+            "消えません）。"))
+        return True
+
+    def _lv_undo_create_ask(self, snap) -> bool:
+        """The confirm before a plane's line goes (True = Yes)."""
+        from PyQt6.QtWidgets import QMessageBox
+        if snap.get("_asked"):                  # the folded step asked it
+            return True
+        tag = tuple(snap["tag"])
+        kind = "Endo" if tag[1] == "endo" else "Epi"
+        msg = t("この断面（{p}）の {k} 線を全て消去しますか？\n"
+                "（他の断面の線と設定点は消えません）",
+                p=self._lv_plane_label(tag[0]), k=kind)
+        return QMessageBox.question(self.window(), t("LV EF"), msg) \
+            == QMessageBox.StandardButton.Yes
+
+    # A finished line = ONE Ctrl+Z step (user 2027-01-02): the commit also
+    # converges the line onto the MV-AoV point (a geometry step, and the MV
+    # move of the ring method); recorded apart, the first Ctrl+Z took only
+    # that convergence back — nothing seemed to happen, the line still on the
+    # pane — and the next asked to delete the line.
+    def _lv_fold_begin(self):
+        """Before a commit: the ids of the commands up to now."""
+        cmds = getattr(self, "_undo_cmds", None) or []
+        return {id(c) for c in cmds[:int(getattr(self, "_undo_idx", 0))]}
+
+    def _lv_fold_end(self, before) -> None:
+        """After it: the commit's create + the steps after it → one step.
+        Undo asks once, then takes back the steps and the line; redo puts
+        the line and the steps back."""
+        cmds = getattr(self, "_undo_cmds", None)
+        if not cmds or before is None:
+            return
+        new = [c for c in cmds if id(c) not in before]
+        if len(new) < 2 or "lv_create" not in new[0] \
+                or any("lv_create" in c for c in new[1:]):
+            return
+        first, rest = new[0], new[1:]
+        snap = first.get("lv_snap")
+
+        def undo(first=first, rest=rest, snap=snap):
+            if snap is not None and not self._lv_undo_create_ask(snap):
+                return False
+            for c in reversed(rest):
+                c["undo"]()
+            if snap is not None:
+                snap["_asked"] = True
+            try:
+                return first["undo"]()
+            finally:
+                if snap is not None:
+                    snap.pop("_asked", None)
+
+        def redo(first=first, rest=rest):
+            res = first["redo"]()
+            for c in rest:
+                c["redo"]()
+            return res
+        at = cmds.index(first)
+        cmds[at:] = [{"undo": undo, "redo": redo,
+                      "lv_create": first["lv_create"], "lv_snap": snap}]
+        self._undo_idx = len(cmds)
+
+    def _lv_after_create_undo(self) -> None:
+        """After a line went / came back: the plane's 心基部心筋点 markers and
+        the step's guide follow (they were left hidden)."""
+        try:
+            self._lv_at_sync_btn()
+        except Exception:                       # noqa: BLE001
+            pass

@@ -2853,5 +2853,7 @@
   "表示をリセットしました（全てのペイン）": "Vista restablecida (todos los paneles)",
   "投影角度をコピーしました: {a}": "Ángulo de proyección copiado: {a}",
   "投影角度を貼り付けました: {a}": "Ángulo de proyección pegado: {a}",
-  "全ての血管を消去しますか?\n（元の .cpr.json ファイルは削除されません）": "¿Borrar todos los vasos?\n(Los archivos .cpr.json originales no se eliminan.)"
+  "全ての血管を消去しますか?\n（元の .cpr.json ファイルは削除されません）": "¿Borrar todos los vasos?\n(Los archivos .cpr.json originales no se eliminan.)",
+  "この断面の Epi 候補点はすべて取り消しました（他の断面の Epi 線は消えません）。": "Se han deshecho todos los puntos Epi de este plano (las líneas Epi de los otros planos no se eliminan).",
+  "この断面（{p}）の {k} 線を全て消去しますか？\n（他の断面の線と設定点は消えません）": "¿Eliminar toda la línea {k} de este plano ({p})?\n(Las líneas y los puntos fijados de los otros planos se conservan.)"
 }
