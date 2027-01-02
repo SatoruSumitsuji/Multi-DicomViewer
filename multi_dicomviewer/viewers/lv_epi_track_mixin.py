@@ -9,7 +9,8 @@ last two points, until the CT difference fades (the septum, the inferior
 wall), a stop point lies ahead within the circle (the first point, the apex,
 the MV-AoV point, a point already set), or the plane ends. Then go on by
 hand (or press AutoTrack again from two new points) and finish the line as
-usual (double / right click) — it is splined as any Epi trace. Ctrl+Z takes
+usual (right click; a double-click does not finish it — user 2027-01-02) —
+it is splined as any Epi trace. Ctrl+Z takes
 back a whole AutoTrack run in one step (Ctrl+Y puts it back).
 
 The trace's points before it is finished (user 2026-12-25): a right-drag on

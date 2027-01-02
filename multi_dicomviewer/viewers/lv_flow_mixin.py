@@ -155,32 +155,50 @@ class LVFlowMixin:
 
     def _lv_fold_end(self, before) -> None:
         """After it: the commit's create + the steps after it → one step.
-        Undo asks once, then takes back the steps and the line; redo puts
-        the line and the steps back."""
+        An Epi line finished from a trace (user 2027-01-02): undo takes back
+        the steps and the line and gives the trace back as it was before the
+        finish (no question; the points then go one Ctrl+Z each); redo
+        finishes it again. Other lines: undo asks, then takes back the steps
+        and the line; redo puts them back."""
+        draft = self.__dict__.pop("_lv_pre_draft", None)
         cmds = getattr(self, "_undo_cmds", None)
         if not cmds or before is None:
             return
         new = [c for c in cmds if id(c) not in before]
-        if len(new) < 2 or "lv_create" not in new[0] \
+        if not new or "lv_create" not in new[0] \
                 or any("lv_create" in c for c in new[1:]):
             return
+        if len(new) < 2 and draft is None:
+            return                              # one step already
         first, rest = new[0], new[1:]
         snap = first.get("lv_snap")
 
-        def undo(first=first, rest=rest, snap=snap):
-            if snap is not None and not self._lv_undo_create_ask(snap):
+        def undo(first=first, rest=rest, snap=snap, draft=draft):
+            if draft is None and snap is not None \
+                    and not self._lv_undo_create_ask(snap):
                 return False
             for c in reversed(rest):
                 c["undo"]()
             if snap is not None:
                 snap["_asked"] = True
             try:
-                return first["undo"]()
+                res = first["undo"]()
             finally:
                 if snap is not None:
                     snap.pop("_asked", None)
+            if draft is not None and res is not False:
+                self._lv_restore_draft(draft)
+            return res
 
-        def redo(first=first, rest=rest):
+        def redo(first=first, rest=rest, draft=draft):
+            if draft is not None:
+                d = getattr(self, "_draft", None)
+                if d is not None and (
+                        d.get("pane") != draft.get("pane")
+                        or len(d.get("pts") or []) != len(draft["pts"])):
+                    return False                # the trace was edited since
+                self._draft = None
+                self._draft_redo = []
             res = first["redo"]()
             for c in rest:
                 c["redo"]()
@@ -189,6 +207,47 @@ class LVFlowMixin:
         cmds[at:] = [{"undo": undo, "redo": redo,
                       "lv_create": first["lv_create"], "lv_snap": snap}]
         self._undo_idx = len(cmds)
+
+    # ---------------- Epi: no double-click finish; the trace back on Ctrl+Z
+    def _lv_epi_dbl_blocked(self, which) -> bool:
+        """A plain double-click on the Epi long-axis trace pane does not finish
+        the line (user 2027-01-02: a slip converged it) — right-click (or the
+        point's 「Epi線確定」) does."""
+        try:
+            return bool(self._lv_at_ready()) and self._lv.get("pane") == which
+        except Exception:                       # noqa: BLE001
+            return False
+
+    def _lv_draft_snap(self):
+        """A copy of the Epi trace about to be finished (Ctrl+Z gives it
+        back), or None (not the Epi long-axis trace)."""
+        import copy
+        try:
+            if not self._lv_at_ready():
+                return None
+            d = getattr(self, "_draft", None)
+            if not d or d.get("type") != "polyline" \
+                    or d.get("pane") != self._lv.get("pane"):
+                return None
+            return copy.deepcopy(d)
+        except Exception:                       # noqa: BLE001
+            return None
+
+    def _lv_restore_draft(self, draft) -> None:
+        import copy
+        d = copy.deepcopy(draft)
+        self._draft = d
+        self._draft_redo = []
+        try:
+            self._lv_at_fail_hide()
+        except Exception:                       # noqa: BLE001
+            pass
+        self._redraw_meas(d["pane"])
+        self._lv_after_create_undo()
+        try:
+            self._lv_at_note(t("Epi 線の確定を取り消しました（描きかけに戻しました）。"))
+        except Exception:                       # noqa: BLE001
+            pass
 
     def _lv_after_create_undo(self) -> None:
         """After a line went / came back: the plane's 心基部心筋点 markers and

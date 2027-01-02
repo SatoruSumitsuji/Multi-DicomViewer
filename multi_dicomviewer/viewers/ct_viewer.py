@@ -2328,6 +2328,8 @@ class _PaneCanvas(QVTKRenderWindowInteractor):
                     and d is not None and d.get("pane") == self._which
                     and d.get("type") == "polyline"):
                 return
+            if self._owner._lv_epi_dbl_blocked(self._which):
+                return                    # Epi: right-click finishes (01-02)
             self._owner._measure_finish_draft()
             return
         # NOTE: a double-click near a CPR overlay line is a plain RECENTRE (below),
@@ -17849,6 +17851,7 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
         if d and d["type"] in ("polyline", "polygon") \
                 and len(d["pts"]) >= 2:
             redraw = self._lv_valve_redraw_wants(d["type"])
+            pre = self._lv_draft_snap()           # Epi: Ctrl+Z gives it back
             self._commit_draft()
             if redraw:
                 return                           # MV / AoV redraw, not a border
@@ -17856,7 +17859,9 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
             # per-plane sequence advances endo → epi (both on THIS plane before
             # the user steps to the next long-axis plane).
             if self._lv is not None and self._lv.get("phase") == "contour":
+                self._lv_pre_draft = pre
                 self._lv_on_border_committed()
+                self.__dict__.pop("_lv_pre_draft", None)
                 # Force the full re-render so the spline + endo/epi colour appear
                 # AT ONCE — a right-click finish otherwise left the border un-
                 # smoothed / still the draft colour until the next F/A plane step.
@@ -22560,6 +22565,9 @@ class CTViewer(LVEpiTemplateMixin, LVEpiTrackMixin, LVSaxSmoothMixin, CPRMixin,
             m = lv["model"]
             head = (t("tracing Endo (red) — double-click to finish")
                     if pas == "endo"
+                    # the Epi long-axis trace: right-click finishes (01-02)
+                    else t("tracing Epi (green) — right-click to finish")
+                    if self._lv_at_ready()
                     else t("tracing Epi (green) — double-click to finish"))
             if pas == "epi":
                 # the start of the plane's trace: base ends

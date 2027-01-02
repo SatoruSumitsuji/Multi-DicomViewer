@@ -591,8 +591,9 @@ def run(cls, tag):
         float(m.plane_angles()[0]) % 360.0]) for b_ in (BL, BS)]
     check(f"{tag}: … a trace with both base ends gets no second one",
           n_be == [1, 1], n_be)
-    # Ctrl+Z on a plane's line just finished (user 2027-01-02: asked
-    # 「境界全てを消去します」, then the 心基部心筋点 stayed hidden)
+    # Ctrl+Z right after a plane's line was finished (user 2027-01-02: a
+    # slip finished it; back to the trace as it was, no question)
+    src6 = [np.asarray(q, float) for q in src]
     check(f"{tag}: plane 6 finished → no markers", markers() == []
           and v._lv_has_border(pane, "epi"), markers())
     asked = []
@@ -600,51 +601,98 @@ def run(cls, tag):
     def ask(_parent, _title, text, *_a, **_k):
         asked.append(text)
         return QMessageBox.StandardButton.Yes
-    QMessageBox.question = staticmethod(ask)
-    v._undo_last()
-    QMessageBox.question = staticmethod(
-        lambda *a, **k: QMessageBox.StandardButton.Ok)
-    check(f"{tag}: Ctrl+Z → asks with the plane's number",
-          len(asked) == 1 and asked[0] == t(
-              "この断面（{p}）の {k} 線を全て消去しますか？\n"
-              "（他の断面の線と設定点は消えません）", p="6/6", k="Epi"),
-          asked)
-    check(f"{tag}: … Yes → this plane's line goes",
-          not v._lv_has_border(pane, "epi"))
-    check(f"{tag}: … its 心基部心筋点 markers are shown again",
-          len(markers()) == 2 and v._lv_at_ref_step() == "trace",
-          (markers(), v._lv_at_ref_step()))
-    check(f"{tag}: … and the step's window", guide_has("trace"))
-    # the trace begun and taken back → Ctrl+Z stops: plane 5's line stays
-    click(epi_pt(1, 60.0))
-    check(f"{tag}: (a trace begun on plane 6)", v._draft is not None
-          and len(v._draft["pts"]) == 2)
-    v._undo_last()
-    v._undo_last()
-    n_lines = sum(1 for k_ in m.epi_planes)
-    asked.clear()
-    QMessageBox.question = staticmethod(ask)
+
+    def undo(n=1):
+        QMessageBox.question = staticmethod(ask)
+        try:
+            for _ in range(n):
+                v._undo_last()
+        finally:
+            QMessageBox.question = staticmethod(
+                lambda *a, **k: QMessageBox.StandardButton.Ok)
+
+    def is_src6():
+        d_ = v._draft
+        return (d_ is not None and len(d_["pts3d"]) == len(src6)
+                and len(d_["pts"]) == len(src6)
+                and all(dist(a_, b_) < 1e-6
+                        for a_, b_ in zip(d_["pts3d"], src6)))
     NOTES.clear()
-    v._undo_last()
-    v._undo_last()
-    QMessageBox.question = staticmethod(
-        lambda *a, **k: QMessageBox.StandardButton.Ok)
-    check(f"{tag}: … points all taken back, more Ctrl+Z → no question, "
-          "plane 5's line kept", not asked
-          and sum(1 for k_ in m.epi_planes) == n_lines, (asked, n_lines))
+    undo()
+    check(f"{tag}: Ctrl+Z → no question, the line goes, the trace is back "
+          "as before the finish (no added base end / MV-AoV point)",
+          not asked and not v._lv_has_border(pane, "epi") and is_src6(),
+          (asked, None if v._draft is None else len(v._draft["pts3d"])))
+    check(f"{tag}: … markers shown (drawing step), a note",
+          len(markers()) == 2 and v._lv_at_ref_step() == "draw"
+          and any(t("Epi 線の確定を取り消しました（描きかけに戻しました）。")
+                  in n for n in NOTES), (markers(), NOTES))
+    v._redo_last()
+    Pl6 = np.asarray(m.epi_planes[float(m.plane_angles()[5]) % 360.0], float)
+    check(f"{tag}: Ctrl+Y → finished again, converged as before",
+          v._draft is None and v._lv_has_border(pane, "epi")
+          and markers() == [] and dist(Pl6[0], MVP) < 1.0
+          and dist(Pl6[-1], MVP) < 1.0, np.round(Pl6[[0, -1]] - APEX, 1))
+    undo()
+    undo(len(src6))
+    check(f"{tag}: … back again, then one point per Ctrl+Z → no trace",
+          not asked and (v._draft is None or not v._draft.get("pts"))
+          and v._lv_at_ref_step() == "trace" and len(markers()) == 2,
+          (asked, v._lv_at_ref_step()))
+    check(f"{tag}: … the step's window", guide_has("trace"))
+    n_lines = len(m.epi_planes)
+    NOTES.clear()
+    undo(2)
+    check(f"{tag}: … more Ctrl+Z → no question, the other planes' lines kept",
+          not asked and len(m.epi_planes) == n_lines, (asked, n_lines))
     check(f"{tag}: … a note says so", any(t(
         "この断面の Epi 候補点はすべて取り消しました（他の断面の Epi 線は"
         "消えません）。") in n for n in NOTES), NOTES)
-    check(f"{tag}: … markers kept", len(markers()) == 2)
-    # Ctrl+Y brings plane 6's line back → its markers go
+    # a plain double-click does not finish the Epi line (right-click does)
     v._draft = None
-    v._redo_last()
-    check(f"{tag}: Ctrl+Y → plane 6's line back, markers go",
-          v._lv_has_border(pane, "epi") and markers() == [], markers())
-    Pl6 = np.asarray(m.epi_planes[float(m.plane_angles()[5]) % 360.0], float)
-    check(f"{tag}: … converged as before (both ends on the MV-AoV point)",
-          dist(Pl6[0], MVP) < 1.0 and dist(Pl6[-1], MVP) < 1.0,
-          np.round(Pl6[[0, -1]] - APEX, 1))
+    click(epi_pt(1, 60.0))
+    click(epi_pt(1, 45.0))
+    n_pts = len(v._draft["pts"])
+    xd, yd = scr(epi_pt(1, 30.0))
+    if hasattr(v, "_on_dblclick"):                       # pygfx
+        v._on_dblclick(pane, {"x": xd, "y": yd, "button": 1,
+                              "buttons": (), "modifiers": ()})
+    else:                                                # VTK
+        from PyQt6.QtCore import QEvent, QPointF, Qt
+        from PyQt6.QtGui import QMouseEvent
+        canvas.mouseDoubleClickEvent(QMouseEvent(
+            QEvent.Type.MouseButtonDblClick, QPointF(xd, yd),
+            canvas.mapToGlobal(QPointF(xd, yd)), Qt.MouseButton.LeftButton,
+            Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+    app.processEvents()
+    check(f"{tag}: a double-click → the trace goes on (not finished)",
+          v._draft is not None and len(v._draft["pts"]) == n_pts
+          and not v._lv_has_border(pane, "epi"),
+          (v._draft is None, v._lv_has_border(pane, "epi")))
+    check(f"{tag}: … the pane text says right-click finishes",
+          any(t("tracing Epi (green) — right-click to finish") in ln
+              for ln in v._lv_status_lines())
+          and not any(t("tracing Epi (green) — double-click to finish") in ln
+                      for ln in v._lv_status_lines()),
+          v._lv_status_lines())
+    # a line not finished from a trace: Ctrl+Z asks, with the plane's number
+    v._draft = None
+    orig_snap = v._lv_draft_snap
+    v._lv_draft_snap = lambda: None
+    try:
+        finish_on(5, [(1, 45), (1, 0), (-1, 45)], 1)
+    finally:
+        v._lv_draft_snap = orig_snap
+    undo()
+    check(f"{tag}: a line not from a trace: Ctrl+Z asks with the plane's "
+          "number", len(asked) == 1 and asked[0] == t(
+              "この断面（{p}）の {k} 線を全て消去しますか？\n"
+              "（他の断面の線と設定点は消えません）", p="6/6", k="Epi"),
+          asked)
+    check(f"{tag}: … Yes → the line goes, its 心基部心筋点 markers back",
+          not v._lv_has_border(pane, "epi") and len(markers()) == 2
+          and v._lv_at_ref_step() == "trace",
+          (markers(), v._lv_at_ref_step()))
     v.hide()
     app.processEvents()
     check(f"{tag}: the viewer hidden → the window goes", not guide()[0])

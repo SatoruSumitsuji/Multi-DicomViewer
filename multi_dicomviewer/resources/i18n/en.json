@@ -1769,5 +1769,6 @@
   "投影角度を貼り付けました: {a}": "Projection angle pasted: {a}",
   "全ての血管を消去しますか?\n（元の .cpr.json ファイルは削除されません）": "Remove all vessels?\n(The original .cpr.json files are not deleted.)",
   "この断面の Epi 候補点はすべて取り消しました（他の断面の Epi 線は消えません）。": "All Epi points on this plane are undone (the Epi lines of the other planes are not removed).",
-  "この断面（{p}）の {k} 線を全て消去しますか？\n（他の断面の線と設定点は消えません）": "Remove the whole {k} line of this plane ({p})?\n(The lines and set points of the other planes stay.)"
+  "この断面（{p}）の {k} 線を全て消去しますか？\n（他の断面の線と設定点は消えません）": "Remove the whole {k} line of this plane ({p})?\n(The lines and set points of the other planes stay.)",
+  "Epi 線の確定を取り消しました（描きかけに戻しました）。": "The Epi line's finish is undone (back to the trace)."
 }
