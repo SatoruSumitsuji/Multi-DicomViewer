@@ -2,7 +2,8 @@
 """CPR tab: 「全表示」「全非表示」 right of 保存, before 全消去 (user
 2026-12-19) — every listed CPR line of every loaded CT shown / hidden at
 once (each row's 表示 check follows); 全表示 also turns the tree overlay
-on. 全消去 is set apart from 全非表示 (a gap) so it is not hit by mistake.
+on. 全消去 comes right after 全非表示 (user 2027-01-02: no gap — it asks
+first, the question saying the .cpr.json files are not deleted).
 Fake HOME, made-up lines, no dialogs.
 
     python tools/test_corotree_show_hide_all.py
@@ -65,7 +66,7 @@ w._load_cpr_paths([cpr("RCA", "ct-b", 60.0)])
 w.show()
 app.processEvents()
 
-# ---- the row: 保存 → 全表示 → 全非表示 → (gap) → 全消去 --------------------
+# ---- the row: 保存 → 全表示 → 全非表示 → 全消去 (no gap) ---------------------
 row = None
 lay = w._clear_all_btn.parentWidget().layout()
 for i in range(lay.count()):
@@ -81,14 +82,10 @@ if row is not None:
         elif it.spacerItem() is not None:
             sz = it.spacerItem().sizeHint().width()
             seq.append(("gap", sz) if sz else "stretch")
-want = [t("保存"), t("全表示"), t("全非表示"),
-        ("gap", ctw.CoronaryTreeWindow._CLEAR_ALL_GAP_PX), t("全消去")]
+want = [t("保存"), t("全表示"), t("全非表示"), t("全消去")]
 k = seq.index(t("保存")) if t("保存") in seq else -1
-check("保存 → 全表示 → 全非表示 → gap → 全消去",
-      k >= 0 and seq[k:k + 5] == want, seq)
-check("the gap is clearly wider than between buttons (>= 20 px)",
-      ctw.CoronaryTreeWindow._CLEAR_ALL_GAP_PX >= 20
-      and row is not None and row.spacing() < 20)
+check("保存 → 全表示 → 全非表示 → 全消去, no gap before 全消去",
+      k >= 0 and seq[k:k + 4] == want, seq)
 check("tooltips", w._show_all_btn.toolTip() and w._hide_all_btn.toolTip())
 
 
@@ -145,6 +142,23 @@ check("… the tree overlay turned on", w._overlay_on)
 check("… all reported shown, overlay pushed",
       sorted(emitted) == sorted((v, True) for _u, v in V) and pushed, emitted)
 check("nothing removed (not 全消去)", len(all_vids()) == 3)
+
+# 全消去 asks first, saying the .cpr.json files are not deleted; No = kept
+asked = []
+
+
+def _q(_parent, _title, text, *a, **k):
+    asked.append(str(text))
+    return QMessageBox.StandardButton.No
+
+
+QMessageBox.question = staticmethod(_q)
+w._clear_all()
+check("全消去 asks: 「元の .cpr.json ファイルは削除されません」 in it",
+      len(asked) == 1 and asked[0] == t(
+          "全ての血管を消去しますか?\n（元の .cpr.json ファイルは削除されません）")
+      and ".cpr.json" in asked[0], asked)
+check("… No: nothing removed", len(all_vids()) == 3)
 
 # empty list: no-op, no error
 w2 = ctw.CoronaryTreeWindow(None)

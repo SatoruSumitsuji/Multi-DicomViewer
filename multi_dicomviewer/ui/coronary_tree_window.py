@@ -702,8 +702,8 @@ class CoronaryTreeWindow(SnapDock):
              lambda: self._set_all_shown(True), False),
             (t("全非表示"), t("一覧の全ての CPR 線を非表示にします（全ての CT）"),
              lambda: self._set_all_shown(False), False),
-            # 全消去 set apart so it is not hit by mistake (user 2026-12-19)
-            self._CLEAR_ALL_GAP_PX,
+            # 全消去 right after it (user 2027-01-02: the gap set 2026-12-19
+            # is not needed — it asks before clearing)
             (t("全消去"), t("全ての血管を消去 (.cpr.json は残る)"),
              self._clear_all, False),
         ])
@@ -4911,9 +4911,6 @@ class CoronaryTreeWindow(SnapDock):
         self._populate()
         self.treeChanged.emit()
 
-    #: the gap (px) between 全非表示 and 全消去 (user 2026-12-19)
-    _CLEAR_ALL_GAP_PX = 24
-
     def _set_all_shown(self, on: bool) -> None:
         """全表示 / 全非表示 (user 2026-12-19): every listed CPR line of every
         loaded CT shown / hidden at once — as ticking each row's 表示 (its
@@ -4948,7 +4945,9 @@ class CoronaryTreeWindow(SnapDock):
             return
         if QMessageBox.question(
                 self, t("全消去"),
-                t("全ての血管を消去しますか?")) == QMessageBox.StandardButton.Yes:
+                t("全ての血管を消去しますか?\n"
+                  "（元の .cpr.json ファイルは削除されません）")
+        ) == QMessageBox.StandardButton.Yes:
             for b in self._by_uid.values():
                 _old = b["tree"]
                 self._note_list_removed(b, list(_old.vessels))

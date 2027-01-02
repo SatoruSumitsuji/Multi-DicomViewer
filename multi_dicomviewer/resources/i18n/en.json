@@ -1766,5 +1766,6 @@
   "ペイン {n} の選択を解除しました": "Pane {n} no longer chosen",
   "表示をリセットしました（全てのペイン）": "Display reset (all panes)",
   "投影角度をコピーしました: {a}": "Projection angle copied: {a}",
-  "投影角度を貼り付けました: {a}": "Projection angle pasted: {a}"
+  "投影角度を貼り付けました: {a}": "Projection angle pasted: {a}",
+  "全ての血管を消去しますか?\n（元の .cpr.json ファイルは削除されません）": "Remove all vessels?\n(The original .cpr.json files are not deleted.)"
 }

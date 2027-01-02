@@ -2852,5 +2852,6 @@
   "ペイン {n} の選択を解除しました": "Panel {n} ya no está elegido",
   "表示をリセットしました（全てのペイン）": "Vista restablecida (todos los paneles)",
   "投影角度をコピーしました: {a}": "Ángulo de proyección copiado: {a}",
-  "投影角度を貼り付けました: {a}": "Ángulo de proyección pegado: {a}"
+  "投影角度を貼り付けました: {a}": "Ángulo de proyección pegado: {a}",
+  "全ての血管を消去しますか?\n（元の .cpr.json ファイルは削除されません）": "¿Borrar todos los vasos?\n(Los archivos .cpr.json originales no se eliminan.)"
 }
